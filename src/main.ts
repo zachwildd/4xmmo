@@ -5,7 +5,8 @@ import type { Camera } from './render/scene.ts';
 import { Wake } from './render/wake.ts';
 import type { PlayerInput } from './sim/game.ts';
 import { goOverboard } from './sim/character.ts';
-import { createGame, dropItems, interact, orderFire, stepGame } from './sim/game.ts';
+import { createGame, dropItems, interact, orderFire, stepGame, holdInteract } from './sim/game.ts';
+import { BRIG, GALLEON, SLOOP } from './sim/classes.ts';
 import { ITEMS } from './sim/items.ts';
 import type { ItemId } from './sim/items.ts';
 import { clamp } from './sim/math.ts';
@@ -32,9 +33,11 @@ resize();
 // &at=x,y (debug) starts at the helm at that point instead of on the home beach.
 const params = new URLSearchParams(location.search);
 function newGame() {
-  if (!params.has('at')) return createGame();
+  // &ship=sloop|galleon (debug) sails a different class.
+  const cls = { sloop: SLOOP, galleon: GALLEON }[params.get('ship') ?? ''] ?? BRIG;
+  if (!params.has('at')) return createGame(1, 'home', cls);
   const [x, y] = (params.get('at') || '').split(',').map(Number);
-  return createGame(1, { x: x || 0, y: y || 0 });
+  return createGame(1, { x: x || 0, y: y || 0 }, cls);
 }
 // &loot=1 (debug) scatters some of everything in the sea around the player's ship.
 function debugLoot(): void {
@@ -68,7 +71,7 @@ const help = document.getElementById('help')!;
 const HELP = {
   ship:
     '<b>W / S</b> raise / lower sails · <b>A / D</b> rudder · <b>Q / E</b> fire port / starboard · ' +
-    '<b>Space</b> fire both · <b>F</b> leave the helm · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
+    '<b>Space</b> fire both · <b>F</b> leave the helm · <b>Hold F</b> dock / cast off / jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
   deck: '<b>W A S D</b> walk the deck · <b>F</b> take the helm (at the wheel) · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
   foot: '<b>W A S D</b> walk / swim · <b>Left click</b> attack toward the cursor · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
 };
@@ -78,7 +81,8 @@ function refreshHelp(): void {
 refreshHelp();
 
 // --- Input ------------------------------------------------------------------
-// Tap F for the context action; hold it to jump overboard from anywhere aboard.
+// Tap F for the context action. Hold it at the helm to dock or cast off when a
+// harbour allows, and otherwise to jump overboard from anywhere aboard.
 const HOLD_MS = 450;
 let fDownAt: number | null = null;
 const held = new Set<string>();
@@ -93,7 +97,7 @@ window.addEventListener('keydown', (e) => {
   switch (e.code) {
     case 'KeyW':
     case 'ArrowUp':
-      if (atHelm) ship.sailNotch = Math.min(SAIL_NOTCHES, ship.sailNotch + 1);
+      if (atHelm && !ship.mooring) ship.sailNotch = Math.min(SAIL_NOTCHES, ship.sailNotch + 1);
       break;
     case 'KeyS':
     case 'ArrowDown':
@@ -169,14 +173,14 @@ window.addEventListener('blur', () => {
   fDownAt = null;
 });
 
-/** 0..1 progress of the hold-F-to-jump gesture. Jumps when it completes. */
+/** 0..1 progress of the hold-F gesture. When it completes the ship docks or casts off, or the player jumps. */
 function updateHold(now: number): number {
   if (fDownAt === null) return 0;
   const p = (now - fDownAt) / HOLD_MS;
   if (p < 1) return p;
   fDownAt = null;
   if (game.character.aboard) {
-    goOverboard(game.character, game.player);
+    holdInteract(game);
     refreshHelp();
   }
   return 0;
@@ -239,6 +243,11 @@ for (let i = 0; i < (Number(params.get('warp')) || 0) / STEP; i++) {
     orderFire(game.player, 1);
   }
   step({ turn: warpTurn, attack: params.has('attack') });
+}
+// &dock=1 (debug) holds F once the warp is done, then lets the ship settle for &settle seconds.
+if (params.has('dock')) {
+  holdInteract(game);
+  for (let i = 0; i < (Number(params.get('settle')) || 0) / STEP; i++) step({ turn: 0 });
 }
 // &deck=x,y leaves the helm after the warp and walks the deck that direction for &walk seconds.
 // &ashore=x,y goes over the side instead and swims / walks that direction.

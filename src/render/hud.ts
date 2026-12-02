@@ -5,6 +5,10 @@ import type { Game, GameEvent } from '../sim/game.ts';
 import { ITEMS, storageStacks, storageUsed } from '../sim/items.ts';
 import type { Storage } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
+import { holdAction } from '../sim/game.ts';
+import { dockCheck, freeBerths } from '../sim/harbor.ts';
+import type { DockRefusal } from '../sim/harbor.ts';
+import { HARBORS } from '../sim/world.ts';
 import { SAIL_NOTCHES, shipSpeed } from '../sim/ship.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Camera } from './scene.ts';
@@ -22,6 +26,10 @@ const ACTION_LABEL: Record<Action, string> = {
   'take-helm': 'Take the helm',
   overboard: 'Jump overboard',
   board: 'Climb aboard',
+};
+const REFUSAL: Record<DockRefusal, (cls: string) => string> = {
+  full: () => 'Harbour full: every berth is taken',
+  'too-big': (cls) => `No free berth is long enough for a ${cls}`,
 };
 const FONT = 'system-ui, sans-serif';
 const PANEL_H = 192;
@@ -66,7 +74,17 @@ export function drawHud(
   // Say what F will do, except at the helm where the help bar already covers it.
   const action = availableAction(c, ship);
   // While F is being held, show the jump filling up instead.
-  if (hold > 0.15 && c.aboard) drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL.overboard, hold);
+  // Holding F does something different by a harbour: say what, or why it can't.
+  const holdDoes = holdAction(game);
+  const check = c.atHelm ? dockCheck(game.ships, ship) : null;
+  let holdLabel = ACTION_LABEL.overboard;
+  if (holdDoes === 'cast-off') holdLabel = `Cast off from ${HARBORS[ship.mooring!.harbor].name}`;
+  else if (holdDoes === 'dock') holdLabel = `Dock at ${check!.harbor.name}`;
+  if (check) drawHarborNote(ctx, w / 2, h - 106, check.harbor.name, freeBerths(game.ships, check.harbor), check.harbor.berths.length, check.refusal ? REFUSAL[check.refusal](ship.cls.name) : null);
+  if (holdDoes === 'refused') {
+    // Nothing to hold for: the note above explains.
+  } else if (hold > 0.15 && c.aboard) drawPrompt(ctx, w / 2, h - 72, 'F', holdLabel, hold);
+  else if (holdDoes === 'dock' || holdDoes === 'cast-off') drawPrompt(ctx, w / 2, h - 72, 'F', `Hold to ${holdLabel[0].toLowerCase()}${holdLabel.slice(1)}`);
   else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
 
   drawCargo(ctx, w - 16 - 190, 204, ship.hold, c.pack);
@@ -167,6 +185,10 @@ export function notify(e: GameEvent): void {
     const text = e.into === 'hold' ? `Hold full: no room for ${ITEMS[e.item].name}` : `Too big to carry: ${ITEMS[e.item].name}`;
     const full = e.into === 'pack' && !ITEMS[e.item].bulk;
     toasts.push({ key: 'no-room', text: full ? `Pack full: can't take ${ITEMS[e.item].name}` : text, color: WARN, at: now, qty: 0 });
+  } else if (e.type === 'docked') {
+    toasts.push({ key: 'harbor', text: `Docked at ${e.harbor}`, color: TEXT, at: now, qty: 0 });
+  } else if (e.type === 'cast-off') {
+    toasts.push({ key: 'harbor', text: `Cast off from ${e.harbor}`, color: TEXT, at: now, qty: 0 });
   } else if (e.type === 'player-die') {
     toasts.push({ key: 'died', text: 'You were killed. What you carried lies where you fell.', color: BAD, at: now + 1500, qty: 0 });
   }
@@ -309,6 +331,21 @@ function drawFootPanel(
   ctx.fillRect(px, y + 104, W - 28, 8);
   ctx.fillStyle = frac < 0.35 ? BAD : '#8fe38a';
   ctx.fillRect(px, y + 104, (W - 28) * frac, 8);
+}
+
+/** The harbour in range: its name and free berths, and in red why the ship can't dock, if it can't. */
+function drawHarborNote(ctx: CanvasRenderingContext2D, cx: number, cy: number, name: string, free: number, total: number, refusal: string | null): void {
+  const text = refusal ?? `${name} · ${free} of ${total} berths free`;
+  ctx.font = `600 13px ${FONT}`;
+  const tw = ctx.measureText(text).width;
+  ctx.fillStyle = PANEL;
+  ctx.beginPath();
+  ctx.roundRect(cx - tw / 2 - 12, cy - 13, tw + 24, 26, 8);
+  ctx.fill();
+  ctx.fillStyle = refusal ? BAD : TEXT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, cx, cy + 1);
 }
 
 /** A key-cap hint for something the player can do right now. */
@@ -480,6 +517,10 @@ function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, ship: Sh
   if (ship.sailNotch === 0 && ship.sail < 0.02) {
     status = 'Sails furled';
     color = DIM;
+  }
+  if (ship.mooring) {
+    status = ship.mooring.t < 1 ? 'Docking' : 'Moored';
+    color = ship.mooring.t < 1 ? TEXT : DIM;
   }
   if (ship.aground) {
     status = 'Aground!';

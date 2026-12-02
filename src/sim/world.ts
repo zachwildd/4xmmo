@@ -1,4 +1,3 @@
-import { BRIG } from './classes.ts';
 import { hash2 } from './math.ts';
 import type { Ship } from './ship.ts';
 
@@ -88,8 +87,30 @@ export interface Pier {
   island: Island;
 }
 
+/** One slot in a harbour: a stretch of pier edge a ship can lie alongside. */
+export interface Berth {
+  /** The middle of the berth, on the edge of the pier. */
+  x: number;
+  y: number;
+  /** Unit vector pointing away from the pier, toward where the ship lies. */
+  nx: number;
+  ny: number;
+  /** The way a moored ship's bow points. */
+  heading: number;
+  /** The longest ship that fits. */
+  maxLength: number;
+}
+
+/** A structure with a limited number of berths where ships can be kept. */
+export interface Harbor {
+  id: number;
+  name: string;
+  pier: Pier;
+  berths: Berth[];
+}
+
 /** Closest point on a pier's centreline, and the distance to it. */
-function pierClosest(p: Pier, x: number, y: number): { x: number; y: number; d: number } {
+export function pierClosest(p: Pier, x: number, y: number): { x: number; y: number; d: number } {
   const ax = p.x1 - p.x0;
   const ay = p.y1 - p.y0;
   const t = Math.max(0, Math.min(1, ((x - p.x0) * ax + (y - p.y0) * ay) / (ax * ax + ay * ay)));
@@ -98,7 +119,7 @@ function pierClosest(p: Pier, x: number, y: number): { x: number; y: number; d: 
   return { x: cx, y: cy, d: Math.hypot(x - cx, y - cy) };
 }
 
-/** Where a new game starts: the home island, its pier, the ship's berth and where the player stands. */
+/** Where a new game starts: the home island, its harbour and where the player stands. */
 function makeHome() {
   const island = islandInCell(0, 0)!;
   const angle = Math.PI / 2; // the pier runs due south off the beach
@@ -112,19 +133,34 @@ function makeHome() {
   });
   const width = 4;
   const start = at(shore - 8);
-  const end = at(shore + 45);
+  const end = at(shore + 80);
   const pier: Pier = { x0: start.x, y0: start.y, x1: end.x, y1: end.y, width, island };
+  // Berths lie along both sides of the pier, bows pointing out to sea: two long
+  // enough for a brig on the east side, two sloop-sized ones on the west.
+  const berth = (out: number, side: 1 | -1, maxLength: number): Berth => ({
+    ...at(shore + out, (side * width) / 2),
+    nx: dy * side,
+    ny: -dx * side,
+    heading: angle,
+    maxLength,
+  });
+  const harbor: Harbor = {
+    id: 0,
+    name: 'Home Harbour',
+    pier,
+    berths: [berth(29, 1, 30), berth(63, 1, 30), berth(24, -1, 22), berth(50, -1, 22)],
+  };
   return {
     island,
     pier,
-    /** Alongside the outer end of the pier, bow pointing out to sea. */
-    berth: { ...at(shore + 29, width / 2 + 0.5 + BRIG.beam / 2), heading: angle },
+    harbor,
     /** On the beach at the foot of the pier, looking down it. */
     spawn: { ...at(shore - 12), facing: angle },
   };
 }
 export const HOME = makeHome();
 export const PIERS: Pier[] = [HOME.pier];
+export const HARBORS: Harbor[] = [HOME.harbor];
 
 /** Can a person stand here? Islands and piers count. */
 export function onLand(x: number, y: number): boolean {

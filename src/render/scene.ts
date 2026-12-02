@@ -7,8 +7,9 @@ import { hash2, TAU } from '../sim/math.ts';
 import { BOAR, SWING_TIME } from '../sim/monsters.ts';
 import type { Monster } from '../sim/monsters.ts';
 import type { Ship } from '../sim/ship.ts';
-import { CELL, islandInCell, islandRadius, onLand, PIERS } from '../sim/world.ts';
-import type { Pier } from '../sim/world.ts';
+import { berthTaken } from '../sim/harbor.ts';
+import { CELL, HARBORS, islandInCell, islandRadius, onLand, PIERS } from '../sim/world.ts';
+import type { Harbor, Pier } from '../sim/world.ts';
 import type { Island } from '../sim/world.ts';
 import type { Effects } from './effects.ts';
 import type { Wake } from './wake.ts';
@@ -78,6 +79,7 @@ export function drawScene(
     fillBlob(ctx, isl, 0.55, '#5a8f4a');
     drawDecor(ctx, isl, x0, y0, x1, y1);
   }
+  for (const harbor of HARBORS) drawBerths(ctx, harbor, game.ships);
   for (const pier of PIERS) drawPier(ctx, pier);
   for (const d of game.drops) {
     if (d.x > x0 - 5 && d.x < x1 + 5 && d.y > y0 - 5 && d.y < y1 + 5) drawDrop(ctx, d, t, cam.zoom);
@@ -167,6 +169,33 @@ function drawDrop(ctx: CanvasRenderingContext2D, d: Drop, t: number, zoom: numbe
 }
 
 /** A plank walkway on posts. */
+/** Each berth: a dashed outline on the water for a free slot, and bollards on the pier edge. */
+function drawBerths(ctx: CanvasRenderingContext2D, harbor: Harbor, ships: Ship[]): void {
+  harbor.berths.forEach((b, i) => {
+    const len = b.maxLength;
+    const wid = len * 0.3;
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.rotate(b.heading);
+    // Which side of the pier the water is on, in the berth's own frame.
+    const side = Math.sign(-Math.sin(b.heading) * b.nx + Math.cos(b.heading) * b.ny);
+    if (!berthTaken(ships, harbor, i)) {
+      ctx.strokeStyle = 'rgba(235, 248, 252, 0.4)';
+      ctx.lineWidth = 0.25;
+      ctx.setLineDash([1.6, 1.6]);
+      ctx.strokeRect(-len / 2, side > 0 ? 0.5 : -0.5 - wid, len, wid);
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = '#2e1c0f';
+    for (const x of [-len / 2 + 2, len / 2 - 2]) {
+      ctx.beginPath();
+      ctx.arc(x, side * 0.35, 0.5, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  });
+}
+
 function drawPier(ctx: CanvasRenderingContext2D, p: Pier): void {
   const len = Math.hypot(p.x1 - p.x0, p.y1 - p.y0);
   const hw = p.width / 2;

@@ -1,9 +1,10 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
 import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
 import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
-import { createGame, dropItems, GUN_RANGE, interact, orderFire, stepGame } from '../src/sim/game.ts';
+import { createGame, dropItems, GUN_RANGE, holdAction, holdInteract, interact, orderFire, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageUsed } from '../src/sim/items.ts';
 import { BOAR, CRAB, spawnMonster } from '../src/sim/monsters.ts';
+import { berthPose, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
 import { createShip, shipSpeed, stepShip, topSpeed } from '../src/sim/ship.ts';
 import { collideShip, HOME, islandInCell, nearIsland, onLand } from '../src/sim/world.ts';
 
@@ -570,6 +571,92 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     d.g.character.x += 60;
     run(d.g, 8);
     check('monsters respawn once the player has moved away', whileNear === 0 && d.g.monsters.length === 1, `${whileNear} while camping the spot, ${d.g.monsters.length} after leaving`);
+  }
+}
+
+// --- Harbour -----------------------------------------------------------------------
+{
+  const H = HOME.harbor;
+  const run = (g: ReturnType<typeof createGame>, sec: number) => { for (let i = 0; i < sec / STEP; i++) stepGame(g, { turn: 0 }, STEP); };
+  /** A game with the player at the helm in open water just off the end of the harbour pier. */
+  const approach = (cls = BRIG, dist = 30) => {
+    const g = createGame(1, { x: H.pier.x1 + dist, y: H.pier.y1 - 10 }, cls);
+    g.maxEnemies = 0; g.ships.length = 1; g.ai.clear();
+    g.player.sailNotch = 0;
+    return g;
+  };
+  /** Tie a dummy ship up in a berth. */
+  const fill = (g: ReturnType<typeof createGame>, berth: number) => {
+    const s = createShip(0, 0, g.nextId++, SLOOP);
+    moor(s, H, berth, true);
+    g.ships.push(s);
+    return s;
+  };
+
+  // A new game starts with the ship tied up, and a moored ship goes nowhere.
+  {
+    const g = createGame();
+    const p = g.player;
+    const at = { x: p.x, y: p.y };
+    p.sailNotch = 3;
+    run(g, 10);
+    check('the ship starts moored in the home harbour and stays put', p.mooring?.berth === 0 && Math.hypot(p.x - at.x, p.y - at.y) < 1e-6 && freeBerths(g.ships, H) === H.berths.length - 1, `moved ${Math.hypot(p.x - at.x, p.y - at.y).toFixed(2)} m under full sail; ${freeBerths(g.ships, H)} of ${H.berths.length} berths free`);
+  }
+
+  // Out at sea, holding F is still the jump overboard.
+  {
+    const g = createGame(1, SPAWN);
+    check('away from a harbour, holding F jumps overboard', dockCheck(g.ships, g.player) === null && holdAction(g) === 'overboard', `hold action: ${holdAction(g)}`);
+  }
+
+  // Close in, hold F: the ship is hauled into the nearest berth that fits and held there.
+  {
+    const far = approach(BRIG, DOCK_RANGE + 10);
+    const g = approach();
+    const offered = holdAction(g);
+    holdInteract(g);
+    run(g, DOCK_TIME + 0.5);
+    const p = g.player;
+    const pose = berthPose(H.berths[p.mooring?.berth ?? 0], p.cls);
+    const off = Math.hypot(p.x - pose.x, p.y - pose.y);
+    check('a ship in range docks with a hold of F and ends up lying in a berth', holdAction(far) === 'overboard' && offered === 'dock' && p.mooring?.berth === 1 && p.mooring.t === 1 && off < 1e-6 && g.character.atHelm && g.events.some((e) => e.type === 'docked'), `offered ${offered}; berth ${p.mooring?.berth}, ${off.toFixed(2)} m from its place; out of range offers ${holdAction(far)}`);
+
+    // Cast off and sail away; the berth is free again.
+    const before = freeBerths(g.ships, H);
+    const second = holdAction(g);
+    holdInteract(g);
+    p.sailNotch = 3;
+    run(g, 10);
+    const gone = Math.hypot(p.x - pose.x, p.y - pose.y);
+    check('holding F again casts off and frees the berth', second === 'cast-off' && !p.mooring && gone > 40 && freeBerths(g.ships, H) === before + 1, `sailed ${gone.toFixed(0)} m in 10 s; ${before} then ${freeBerths(g.ships, H)} berths free`);
+  }
+
+  // Only a berth long enough will do.
+  {
+    const sloop = approach(SLOOP);
+    const galleon = approach(GALLEON);
+    const gCheck = dockCheck(galleon.ships, galleon.player);
+    holdInteract(galleon);
+    holdInteract(sloop);
+    const brig = approach();
+    fill(brig, 0); fill(brig, 1); // both long berths taken, short ones free
+    const bCheck = dockCheck(brig.ships, brig.player);
+    const sloop2 = approach(SLOOP);
+    fill(sloop2, 0); fill(sloop2, 1);
+    check('a ship docks only if a free berth is long enough for it', sloop.player.mooring !== null && gCheck?.refusal === 'too-big' && !galleon.player.mooring && galleon.character.aboard && galleon.events.some((e) => e.type === 'dock-refused') && bCheck?.refusal === 'too-big' && dockCheck(sloop2.ships, sloop2.player)?.refusal === null, `sloop docks; galleon: ${gCheck?.refusal}; brig with only short berths free: ${bCheck?.refusal}; sloop there: ok`);
+  }
+
+  // Berths are limited: when all are taken nobody else gets in, until one is vacated.
+  {
+    const g = approach(SLOOP);
+    const hulks = H.berths.map((_, i) => fill(g, i));
+    const full = dockCheck(g.ships, g.player);
+    const offered = holdAction(g);
+    holdInteract(g);
+    const refused = !g.player.mooring;
+    hulks[2].sinking = 0.1; // one of them goes down at its berth
+    const after = dockCheck(g.ships, g.player);
+    check('a full harbour turns ships away until a berth is vacated', full?.refusal === 'full' && offered === 'refused' && refused && freeBerths(g.ships, H) === 1 && after?.berth === 2, `all ${H.berths.length} taken: ${full?.refusal}; after one sinks: berth ${after?.berth} offered`);
   }
 }
 

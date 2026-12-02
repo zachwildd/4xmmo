@@ -2,6 +2,7 @@ import { approach, wrapAngle } from './math.ts';
 import { BRIG } from './classes.ts';
 import type { ShipClass } from './classes.ts';
 import { createStorage } from './items.ts';
+import type { Mooring } from './harbor.ts';
 import type { Storage } from './items.ts';
 
 // World units are metres, seconds, radians. Heading 0 = east, clockwise on screen (y down).
@@ -63,6 +64,8 @@ export interface Ship {
   batteries: [Battery, Battery];
   /** Cargo. Spills into the sea when the ship sinks. */
   hold: Storage;
+  /** The harbour berth the ship is tied up in, if any. A moored ship does not move. */
+  mooring: Mooring | null;
 }
 
 export interface ShipInput {
@@ -92,6 +95,7 @@ export function createShip(x: number, y: number, id = 0, cls: ShipClass = BRIG):
       { reload: 0, next: -1, timer: 0 },
     ],
     hold: createStorage(cls.holdCapacity),
+    mooring: null,
   };
 }
 

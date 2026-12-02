@@ -5,13 +5,15 @@ import type { ItemId, Storage } from './items.ts';
 import { approach, makeRng, TAU } from './math.ts';
 import { homeSpawns, spawnMonster, stepLand } from './monsters.ts';
 import type { Monster, MonsterSpawn } from './monsters.ts';
-import { createCharacter, interact as characterInteract, stepCharacter } from './character.ts';
+import { createCharacter, goOverboard, interact as characterInteract, stepCharacter } from './character.ts';
 import type { Action, Character } from './character.ts';
 import { BRIG, ENEMY_CLASSES } from './classes.ts';
 import type { ShipClass } from './classes.ts';
 import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
 import type { Ship } from './ship.ts';
-import { collideShip, HOME, nearIsland } from './world.ts';
+import { berthPose, castOff, dockCheck, moor, stepMooring } from './harbor.ts';
+import type { DockRefusal } from './harbor.ts';
+import { collideShip, HARBORS, HOME, nearIsland } from './world.ts';
 
 // --- Gunnery tuning -----------------------------------------------------------
 const MUZZLE_SPEED = 120;
@@ -47,6 +49,9 @@ export type GameEvent =
   | { type: 'monster-die'; x: number; y: number }
   | { type: 'player-hit'; x: number; y: number }
   | { type: 'player-die'; x: number; y: number }
+  | { type: 'docked'; harbor: string }
+  | { type: 'cast-off'; harbor: string }
+  | { type: 'dock-refused'; harbor: string; reason: DockRefusal }
   | { type: 'pickup'; item: ItemId; qty: number; into: 'hold' | 'pack' }
   | { type: 'no-room'; item: ItemId; into: 'hold' | 'pack' };
 
@@ -110,13 +115,15 @@ export interface PlayerInput {
  * island with their ship berthed at the pier; a point puts them at the helm of
  * their ship at that spot, under sail (used by tests and debugging).
  */
-export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 'home'): Game {
+export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 'home', cls: ShipClass = BRIG): Game {
   const atHome = start === 'home';
-  const berth = atHome ? HOME.berth : start;
-  const player = createShip(berth.x, berth.y, 0, BRIG);
+  const berth = atHome ? berthPose(HOME.harbor.berths[0], cls) : start;
+  const player = createShip(berth.x, berth.y, 0, cls);
   if (atHome) {
-    player.heading = HOME.berth.heading;
+    // The ship starts tied up in the home harbour (if it fits the berth).
+    player.heading = HOME.harbor.berths[0].heading;
     player.sailNotch = 0;
+    if (cls.length <= HOME.harbor.berths[0].maxLength) moor(player, HOME.harbor, 0, true);
   }
   const game: Game = {
     time: 0,
@@ -224,6 +231,39 @@ function spawnEnemy(game: Game, cls: ShipClass = pickClass(game)): void {
 }
 
 /** The interact key: leave or take the helm, jump overboard, or climb aboard. */
+/** What holding F would do right now. */
+export type HoldAction = 'dock' | 'cast-off' | 'overboard' | 'refused';
+
+export function holdAction(game: Game): HoldAction | null {
+  const c = game.character;
+  if (!c.aboard) return null;
+  if (!c.atHelm) return 'overboard';
+  if (game.player.mooring) return 'cast-off';
+  const check = dockCheck(game.ships, game.player);
+  if (!check) return 'overboard';
+  return check.refusal ? 'refused' : 'dock';
+}
+
+/** Carry out the hold-F action: dock, cast off, or jump overboard. */
+export function holdInteract(game: Game): HoldAction | null {
+  const action = holdAction(game);
+  const ship = game.player;
+  if (action === 'overboard') goOverboard(game.character, ship);
+  else if (action === 'cast-off') {
+    const harbor = HARBORS[ship.mooring!.harbor];
+    castOff(ship);
+    game.events.push({ type: 'cast-off', harbor: harbor.name });
+  } else if (action === 'dock' || action === 'refused') {
+    const check = dockCheck(game.ships, ship)!;
+    if (check.refusal) game.events.push({ type: 'dock-refused', harbor: check.harbor.name, reason: check.refusal });
+    else {
+      moor(ship, check.harbor, check.berth);
+      game.events.push({ type: 'docked', harbor: check.harbor.name });
+    }
+  }
+  return action;
+}
+
 export function interact(game: Game): Action | null {
   return characterInteract(game.character, game.player);
 }
@@ -416,6 +456,12 @@ export function stepGame(game: Game, input: PlayerInput, dt: number): void {
     } else {
       const ai = game.ai.get(s.id);
       if (ai) turn = aiTurn(s, ai, game.player, game.rng, dt);
+    }
+    if (s.mooring && s.sinking === 0) {
+      // Tied up in harbour: held in the berth, going nowhere.
+      stepMooring(s, dt);
+      stepBatteries(game, s, dt);
+      continue;
     }
     stepShip(s, { turn }, dt);
     collideShip(s, dt);
