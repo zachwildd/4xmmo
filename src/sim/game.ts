@@ -362,6 +362,9 @@ function putAshore(c: Character): void {
 export function addPlayer(game: Game, name: string, cls: ShipClass = BRIG): Player {
   const ship = createShip(0, 0, game.nextId++, cls);
   bringHome(game, ship);
+  // Enough to try building: a few chests, a storehouse or a small harbour.
+  addItem(ship.hold, 'timber', 24);
+  addItem(ship.hold, 'iron', 8);
   game.ships.push(ship);
   const character = createCharacter(ship);
   putAshore(character);

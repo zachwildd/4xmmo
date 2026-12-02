@@ -1,96 +1,241 @@
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
-import { MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, TICK_HZ } from './protocol.ts';
-import type { ClientMessage, ServerMessage } from './protocol.ts';
-import { registerShips } from './ships.ts';
-import { World } from './world.ts';
-import type { Player } from './world.ts';
+import { encode, MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, TICK_HZ, toText } from '../src/net/wire.ts';
+import type { ClientMessage, ServerMessage } from '../src/net/wire.ts';
+import { ENEMY_CLASSES } from '../src/sim/classes.ts';
+import { applyCommand } from '../src/sim/commands.ts';
+import { addPlayer, createWorld, removePlayer, stepGame } from '../src/sim/game.ts';
+import type { Game, GameEvent, Player } from '../src/sim/game.ts';
+import { berthPose, moor } from '../src/sim/harbor.ts';
+import { syncWorld } from '../src/sim/structures.ts';
+import { getHarbor } from '../src/sim/world.ts';
+import { MemoryStore, PostgresStore } from './store.ts';
+import type { SavedPlayer, Store } from './store.ts';
 
-// The game server: one authoritative world, stepped at a fixed rate, with
-// clients connected by WebSocket. Clients send controls; the server sends back
-// what the world looks like. Nothing a client says is taken as fact.
+// The game server. One process holds the one world and steps it at a fixed
+// rate using the same rules the prototype plays by (src/sim). Clients send
+// controls and commands; the server sends back what each may see. Nothing a
+// client says is taken as fact. PostgreSQL keeps what must outlive a restart.
+
+interface Session {
+  ws: WebSocket;
+  account: number;
+  player: Player;
+  /** Last input applied, echoed back so a client can tell how far behind it is seeing. */
+  ack: number;
+  events: GameEvent[];
+  /** The structures as last sent, to send them again only when they change. */
+  structures: string;
+}
 
 export interface Server {
-  world: World;
+  game: Game;
   port: number;
+  /** Write everything to the store now. */
+  save(): Promise<void>;
   close(): Promise<void>;
 }
 
-export function startServer(port: number): Promise<Server> {
-  const world = new World();
-  registerShips(world);
+const SAVE_EVERY = 10; // seconds
 
-  const sockets = new Map<WebSocket, Player | null>();
-  const send = (ws: WebSocket, msg: ServerMessage) => ws.send(JSON.stringify(msg));
-  const wss = new WebSocketServer({ port });
+function snapshotPlayer(p: Player): SavedPlayer {
+  const { ship: s, character: c } = p;
+  return {
+    cls: s.cls.name,
+    kills: p.kills,
+    ship: { x: s.x, y: s.y, heading: s.heading, hp: s.hp, hold: { ...s.hold.items }, mooring: s.mooring ? { harbor: s.mooring.harbor, berth: s.mooring.berth } : null },
+    character: { x: c.x, y: c.y, facing: c.facing, aboard: c.aboard, atHelm: c.atHelm, lx: c.lx, ly: c.ly, hp: c.hp, pack: { ...c.pack.items } },
+  };
+}
+
+/** Put a returning player back where they were. Their ship arrives stopped, sails furled. */
+function restore(game: Game, p: Player, saved: SavedPlayer): void {
+  const { ship: s, character: c } = p;
+  p.kills = saved.kills;
+  s.hp = Math.max(1, Math.min(s.maxHp, saved.ship.hp));
+  s.hold.items = { ...saved.ship.hold };
+  const at = saved.ship.mooring;
+  const harbor = at ? getHarbor(at.harbor) : undefined;
+  if (at && harbor && harbor.berths[at.berth] && !game.ships.some((o) => o !== s && o.mooring?.harbor === at.harbor && o.mooring.berth === at.berth)) {
+    // Back into the berth she was left in.
+    s.mooring = null;
+    const pose = berthPose(harbor.berths[at.berth], s.cls);
+    Object.assign(s, pose);
+    moor(s, harbor, at.berth, true);
+  } else if (!at) {
+    s.mooring = null;
+    s.x = saved.ship.x;
+    s.y = saved.ship.y;
+    s.heading = saved.ship.heading;
+  } // else: her berth is gone or taken, so she stays where joining put her, at home.
+  Object.assign(c, { ...saved.character, pack: c.pack, vx: 0, vy: 0 });
+  c.pack.items = { ...saved.character.pack };
+  c.hp = Math.max(1, Math.min(c.maxHp, saved.character.hp));
+}
+
+export async function startServer(port: number, store: Store): Promise<Server> {
+  await store.init();
+  const game = createWorld(Date.now() % 2 ** 31);
+  const world = await store.loadWorld();
+  if (world) {
+    game.structures = world.structures;
+    game.nextId = Math.max(game.nextId, world.nextId);
+    syncWorld(game);
+  }
+
+  const sessions = new Map<WebSocket, Session>();
+  const byAccount = new Map<number, Session>();
+  const send = (ws: WebSocket, msg: ServerMessage) => ws.readyState === ws.OPEN && ws.send(toText(msg));
+  const wss = new WebSocketServer({ port, maxPayload: 16 * 1024, perMessageDeflate: true });
+
+  function leave(session: Session): void {
+    if (sessions.get(session.ws) !== session) return;
+    sessions.delete(session.ws);
+    byAccount.delete(session.account);
+    const state = snapshotPlayer(session.player);
+    removePlayer(game, session.player);
+    store.savePlayer(session.account, state).catch((e) => console.error('could not save a leaving player:', e));
+  }
+
+  async function join(ws: WebSocket, msg: Extract<ClientMessage, { t: 'hello' }>): Promise<void> {
+    if (msg.v !== PROTOCOL_VERSION) return void send(ws, { t: 'error', reason: `protocol ${PROTOCOL_VERSION} expected` });
+    if (typeof msg.token !== 'string' || msg.token.length < 16 || msg.token.length > 200) return void send(ws, { t: 'error', reason: 'bad token' });
+    const name = String(msg.name ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 20) || 'Sailor';
+    const account = await store.account(msg.token, name);
+    if (ws.readyState !== ws.OPEN || sessions.has(ws)) return;
+    // The same account signing in again takes over from the old connection.
+    const old = byAccount.get(account.id);
+    if (old) {
+      send(old.ws, { t: 'error', reason: 'signed in elsewhere' });
+      leave(old);
+      old.ws.close();
+    }
+    if (game.players.length >= MAX_PLAYERS) return void send(ws, { t: 'error', reason: 'server full' });
+    const saved = old ? snapshotPlayer(old.player) : account.state;
+    const player = addPlayer(game, account.name, ENEMY_CLASSES.find((c) => c.name === saved?.cls));
+    if (saved) restore(game, player, saved);
+    const session: Session = { ws, account: account.id, player, ack: 0, events: [], structures: '' };
+    sessions.set(ws, session);
+    byAccount.set(account.id, session);
+    send(ws, { t: 'welcome', v: PROTOCOL_VERSION, you: player.id, name: player.name, tickHz: TICK_HZ, snapshotHz: SNAPSHOT_HZ });
+  }
 
   wss.on('connection', (ws) => {
-    sockets.set(ws, null);
+    let joining = false;
     ws.on('message', (data) => {
       let msg: ClientMessage;
       try {
         msg = JSON.parse(String(data));
       } catch {
-        return send(ws, { t: 'error', reason: 'not JSON' });
+        return void send(ws, { t: 'error', reason: 'not JSON' });
       }
-      const player = sockets.get(ws) ?? null;
+      if (typeof msg !== 'object' || msg === null) return;
+      const session = sessions.get(ws);
       if (msg.t === 'hello') {
-        if (player) return;
-        if (msg.v !== PROTOCOL_VERSION) return send(ws, { t: 'error', reason: `protocol ${PROTOCOL_VERSION} expected` });
-        if (world.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', reason: 'server full' });
-        const joined = world.addPlayer(String(msg.name ?? '').slice(0, 24) || 'Sailor');
-        sockets.set(ws, joined);
-        send(ws, { t: 'welcome', v: PROTOCOL_VERSION, you: joined.id, entity: joined.entity, tickHz: TICK_HZ, snapshotHz: SNAPSHOT_HZ });
-      } else if (msg.t === 'input' && player) {
-        // Only ever newer input, and only numbers.
-        if (typeof msg.seq !== 'number' || msg.seq <= player.input.seq) return;
-        player.input = { seq: msg.seq, turn: Number(msg.turn) || 0, sail: Number(msg.sail) || 0 };
+        if (session || joining) return;
+        joining = true;
+        join(ws, msg)
+          .catch((e) => {
+            console.error('sign-in failed:', e);
+            send(ws, { t: 'error', reason: 'could not sign in' });
+          })
+          .finally(() => (joining = false));
+      } else if (!session) {
+        return;
+      } else if (msg.t === 'input') {
+        if (typeof msg.seq !== 'number' || msg.seq <= session.ack) return;
+        session.ack = msg.seq;
+        // The rules limit these to what a hand can do; here they only need to be the right shape.
+        session.player.input = { turn: Number(msg.turn) || 0, moveX: Number(msg.moveX) || 0, moveY: Number(msg.moveY) || 0, attack: msg.attack === true, aim: typeof msg.aim === 'number' ? msg.aim : undefined };
+      } else if (msg.t === 'cmd') {
+        applyCommand(game, session.player, msg.cmd);
       }
     });
     ws.on('close', () => {
-      const player = sockets.get(ws);
-      if (player) world.removePlayer(player.id);
-      sockets.delete(ws);
+      const session = sessions.get(ws);
+      if (session) leave(session);
     });
+    ws.on('error', () => ws.terminate());
   });
 
-  // Fixed-step loop: catch up on however many ticks are due, then send snapshots at their own rate.
+  let saving: Promise<void> = Promise.resolve();
+  function save(): Promise<void> {
+    // Copy now, write after: the world moves on while the database works.
+    const players = [...sessions.values()].map((s) => [s.account, snapshotPlayer(s.player)] as const);
+    const saved = { nextId: game.nextId, structures: structuredClone(game.structures) };
+    saving = saving
+      .then(async () => {
+        await store.saveWorld(saved);
+        for (const [id, state] of players) await store.savePlayer(id, state);
+      })
+      .catch((e) => console.error('save failed:', e));
+    return saving;
+  }
+
+  // Fixed-step loop: catch up on however many ticks are due; snapshots go out at their own rate.
   const dt = 1 / TICK_HZ;
   const every = TICK_HZ / SNAPSHOT_HZ;
+  let tick = 0;
   let last = performance.now();
   let owed = 0;
+  let sinceSave = 0;
   const timer = setInterval(() => {
     const now = performance.now();
     owed = Math.min(owed + (now - last) / 1000, 0.25);
     last = now;
     while (owed >= dt) {
-      world.step(dt);
       owed -= dt;
-      if (world.tick % every !== 0) continue;
-      for (const [ws, player] of sockets) {
-        if (player) send(ws, { t: 'snap', tick: world.tick, ack: player.input.seq, ents: world.snapshot(player) });
+      stepGame(game, null, dt);
+      tick++;
+      // Hand out what happened: to the one it concerns, or to everyone.
+      for (const e of game.events) for (const s of sessions.values()) if (e.to === undefined || e.to === s.player.id) s.events.push(e);
+      game.events.length = 0;
+      if (tick % every === 0) {
+        const structures = JSON.stringify(game.structures);
+        for (const s of sessions.values()) {
+          send(s.ws, encode(game, s.player, tick, s.ack, s.events, structures !== s.structures));
+          s.structures = structures;
+          s.events = [];
+        }
+      }
+      sinceSave += dt;
+      if (sinceSave >= SAVE_EVERY) {
+        sinceSave = 0;
+        void save();
       }
     }
   }, 1000 / TICK_HZ / 2);
 
-  return new Promise((resolve) => {
-    wss.on('listening', () => {
-      resolve({
-        world,
-        port,
-        close: () =>
-          new Promise<void>((done) => {
-            clearInterval(timer);
-            for (const ws of sockets.keys()) ws.terminate();
-            wss.close(() => done());
-          }),
-      });
-    });
-  });
+  await new Promise<void>((resolve) => wss.on('listening', resolve));
+  return {
+    game,
+    port,
+    save,
+    close: async () => {
+      clearInterval(timer);
+      await save();
+      for (const ws of sessions.keys()) ws.terminate();
+      await new Promise<void>((done) => wss.close(() => done()));
+      await saving;
+    },
+  };
 }
 
 // Run directly: `npm run server`.
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT) || 8080;
-  startServer(port).then(() => console.log(`game server listening on ws://localhost:${port} (${TICK_HZ} ticks/s, ${SNAPSHOT_HZ} snapshots/s, up to ${MAX_PLAYERS} players)`));
+  const url = process.env.DATABASE_URL ?? 'postgres://game:game@localhost:54329/game';
+  const store = process.env.STORE === 'memory' ? new MemoryStore() : new PostgresStore(url);
+  startServer(port, store).then(
+    (server) => {
+      console.log(`game server on ws://localhost:${port} · ${TICK_HZ} ticks/s · ${SNAPSHOT_HZ} snapshots/s · up to ${MAX_PLAYERS} players · ${process.env.STORE === 'memory' ? 'nothing saved (memory)' : 'saving to PostgreSQL'}`);
+      const stop = () => server.close().then(() => store.close()).then(() => process.exit(0));
+      process.on('SIGINT', stop);
+      process.on('SIGTERM', stop);
+    },
+    (e) => {
+      console.error(`could not start: ${e.message}\nIs the database up? Start it with: npm run db`);
+      process.exit(1);
+    },
+  );
 }

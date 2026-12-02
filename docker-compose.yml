@@ -1,0 +1,19 @@
+# The game's database for local development: `npm run db` starts it.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: game
+      POSTGRES_PASSWORD: game
+      POSTGRES_DB: game
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U game -d game"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "54329:5432"
+    volumes:
+      - gamedb:/var/lib/postgresql/data
+volumes:
+  gamedb:

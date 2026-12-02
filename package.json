@@ -10,15 +10,19 @@
     "typecheck": "tsc",
     "test:sim": "node scripts/sim-check.ts",
     "server": "node server/main.ts",
-    "test:server": "node scripts/server-check.ts"
+    "test:server": "node scripts/server-check.ts",
+    "db": "docker compose up -d --wait db",
+    "test:server:db": "docker compose exec -T db psql -q -U game -d game -c 'DROP DATABASE IF EXISTS game_test' -c 'CREATE DATABASE game_test' && DATABASE_URL=postgres://game:game@localhost:54329/game_test node scripts/server-check.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
     "typescript": "^5.6.0",
     "vite": "^6.0.0"
   },
   "dependencies": {
+    "pg": "^8.23.1",
     "ws": "^8.23.1"
   }
 }

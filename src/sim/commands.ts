@@ -1,0 +1,86 @@
+import { transfer } from './items.ts';
+import type { ItemId } from './items.ts';
+import { ITEMS } from './items.ts';
+import { holdInteract, interact, orderFire } from './game.ts';
+import type { Game, Player } from './game.ts';
+import { act } from './inspect.ts';
+import type { Ref } from './inspect.ts';
+import { SAIL_NOTCHES } from './ship.ts';
+import { BUILDABLE, cancelJob, counterpart, hasJob, markDemolish, markUpgrade, nearContainer, placeGhost } from './structures.ts';
+import type { StructureKind } from './structures.ts';
+
+// Commands: everything a player can do besides holding the controls. A
+// single-player client applies them to its own game; an online client sends
+// them to the server, which applies them here on that player's behalf. Either
+// way this is the only door, so it checks everything it is handed.
+
+export type Command =
+  | { c: 'sail'; d: 1 | -1 }
+  | { c: 'fire'; side: 0 | 1 }
+  /** The F key: take or leave the helm, climb aboard. */
+  | { c: 'interact' }
+  /** Hold F: dock, cast off, or jump overboard. */
+  | { c: 'hold' }
+  | { c: 'place'; kind: StructureKind; x: number; y: number }
+  | { c: 'upgrade' | 'demolish' | 'cancel'; id: number }
+  /** One of the actions the detail view offered on something. */
+  | { c: 'act'; ref: Ref; id: string }
+  /** Move items between an open container and whatever it trades with: `in` puts them into the container. */
+  | { c: 'transfer'; structure: number; item: ItemId; qty: number; dir: 'in' | 'out' };
+
+const REF_KINDS = ['monster', 'drop', 'ship', 'structure'];
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** Carry out a command for a player. Anything malformed or not allowed is ignored. */
+export function applyCommand(game: Game, who: Player, raw: unknown): void {
+  if (typeof raw !== 'object' || raw === null) return;
+  const cmd = raw as Record<string, unknown>;
+  const ship = who.ship;
+  const atHelm = who.character.atHelm && ship.sinking === 0;
+  switch (cmd.c) {
+    case 'sail':
+      if (!atHelm) return;
+      if (cmd.d === 1 && !ship.mooring) ship.sailNotch = Math.min(SAIL_NOTCHES, ship.sailNotch + 1);
+      if (cmd.d === -1) ship.sailNotch = Math.max(0, ship.sailNotch - 1);
+      return;
+    case 'fire':
+      if (atHelm && (cmd.side === 0 || cmd.side === 1)) orderFire(ship, cmd.side);
+      return;
+    case 'interact':
+      interact(game, who);
+      return;
+    case 'hold':
+      holdInteract(game, who);
+      return;
+    case 'place':
+      if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as StructureKind)) placeGhost(game, cmd.kind as StructureKind, cmd.x, cmd.y);
+      return;
+    case 'upgrade':
+    case 'demolish':
+    case 'cancel': {
+      const s = game.structures.find((o) => o.id === cmd.id);
+      if (!s) return;
+      if (cmd.c === 'upgrade') markUpgrade(s);
+      else if (cmd.c === 'demolish') markDemolish(game, s);
+      else if (hasJob(s)) cancelJob(game, s);
+      return;
+    }
+    case 'act': {
+      const ref = cmd.ref as Ref | undefined;
+      if (!ref || !REF_KINDS.includes(ref.kind) || !num(ref.id) || typeof cmd.id !== 'string') return;
+      act(game, { kind: ref.kind, id: ref.id }, cmd.id, who);
+      return;
+    }
+    case 'transfer': {
+      // Only with the container you are standing at.
+      const s = nearContainer(game, who);
+      if (!s || s.id !== cmd.structure || !s.storage) return;
+      if (typeof cmd.item !== 'string' || !(cmd.item in ITEMS) || !num(cmd.qty) || cmd.qty < 1) return;
+      const other = counterpart(game, s, who).storage;
+      const qty = Math.floor(cmd.qty);
+      if (cmd.dir === 'in') transfer(other, s.storage, cmd.item as ItemId, qty);
+      else if (cmd.dir === 'out') transfer(s.storage, other, cmd.item as ItemId, qty);
+      return;
+    }
+  }
+}

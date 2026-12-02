@@ -1,0 +1,122 @@
+import { createHash } from 'node:crypto';
+import pg from 'pg';
+import type { ItemId } from '../src/sim/items.ts';
+import type { Structure } from '../src/sim/structures.ts';
+
+// What outlives a server restart, and where it is kept. The game runs from
+// memory; this is read when the server starts and when someone signs in, and
+// written every few seconds and when someone leaves.
+
+type Items = Partial<Record<ItemId, number>>;
+
+/** A player as they were when last seen. */
+export interface SavedPlayer {
+  cls: string;
+  kills: number;
+  ship: { x: number; y: number; heading: number; hp: number; hold: Items; mooring: { harbor: number; berth: number } | null };
+  character: { x: number; y: number; facing: number; aboard: boolean; atHelm: boolean; lx: number; ly: number; hp: number; pack: Items };
+}
+
+/** The parts of the world that players have changed. */
+export interface SavedWorld {
+  nextId: number;
+  structures: Structure[];
+}
+
+export interface Account {
+  id: number;
+  name: string;
+  state: SavedPlayer | null;
+}
+
+export interface Store {
+  init(): Promise<void>;
+  /** Find the account this secret belongs to, or open one. */
+  account(token: string, name: string): Promise<Account>;
+  savePlayer(id: number, state: SavedPlayer): Promise<void>;
+  loadWorld(): Promise<SavedWorld | null>;
+  saveWorld(world: SavedWorld): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** Only a fingerprint of the secret is kept, so the database alone cannot sign anyone in. */
+const fingerprint = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/** Forgets everything when the process ends. For tests. */
+export class MemoryStore implements Store {
+  private accounts = new Map<string, Account>();
+  private world: SavedWorld | null = null;
+  async init(): Promise<void> {}
+  async account(token: string, name: string): Promise<Account> {
+    const key = fingerprint(token);
+    let a = this.accounts.get(key);
+    if (!a) this.accounts.set(key, (a = { id: this.accounts.size + 1, name, state: null }));
+    return a;
+  }
+  async savePlayer(id: number, state: SavedPlayer): Promise<void> {
+    for (const a of this.accounts.values()) if (a.id === id) a.state = structuredClone(state);
+  }
+  async loadWorld(): Promise<SavedWorld | null> {
+    return this.world;
+  }
+  async saveWorld(world: SavedWorld): Promise<void> {
+    this.world = structuredClone(world);
+  }
+  async close(): Promise<void> {}
+}
+
+export class PostgresStore implements Store {
+  private pool: pg.Pool;
+  constructor(url: string) {
+    this.pool = new pg.Pool({ connectionString: url, max: 4 });
+  }
+
+  async init(): Promise<void> {
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS accounts (
+        id          SERIAL PRIMARY KEY,
+        token_hash  TEXT NOT NULL UNIQUE,
+        name        TEXT NOT NULL,
+        state       JSONB,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+        seen_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS world (
+        key         TEXT PRIMARY KEY,
+        data        JSONB NOT NULL,
+        saved_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+      );`);
+  }
+
+  async account(token: string, name: string): Promise<Account> {
+    // One statement, so two sign-ins with the same new secret cannot open two accounts.
+    const r = await this.pool.query(
+      `INSERT INTO accounts (token_hash, name) VALUES ($1, $2)
+       ON CONFLICT (token_hash) DO UPDATE SET seen_at = now()
+       RETURNING id, name, state`,
+      [fingerprint(token), name],
+    );
+    return { id: r.rows[0].id, name: r.rows[0].name, state: r.rows[0].state };
+  }
+
+  async savePlayer(id: number, state: SavedPlayer): Promise<void> {
+    await this.pool.query('UPDATE accounts SET state = $2, seen_at = now() WHERE id = $1', [id, JSON.stringify(state)]);
+  }
+
+  async loadWorld(): Promise<SavedWorld | null> {
+    const r = await this.pool.query("SELECT data FROM world WHERE key = 'main'");
+    return r.rows[0]?.data ?? null;
+  }
+
+  async saveWorld(world: SavedWorld): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO world (key, data) VALUES ('main', $1)
+       ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, saved_at = now()`,
+      [JSON.stringify(world)],
+    );
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end();
+  }
+}

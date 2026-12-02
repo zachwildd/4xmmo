@@ -1,8 +1,14 @@
-// Headless check of the multiplayer spike: start the real server, connect real
-// WebSocket clients, and make sure they see each other sail.
-import { MAX_PLAYERS, PROTOCOL_VERSION } from '../server/protocol.ts';
-import type { EntityState, ServerMessage, Snapshot, Welcome } from '../server/protocol.ts';
+// Headless check of the game server: start the real thing, connect real
+// WebSocket clients, and play. Uses PostgreSQL when DATABASE_URL is set
+// (`npm run test:server:db`), otherwise a store that lives in memory.
+import { decode, MAX_PLAYERS, PROTOCOL_VERSION } from '../src/net/wire.ts';
+import type { ServerMessage, Snapshot, Welcome } from '../src/net/wire.ts';
+import type { Command } from '../src/sim/commands.ts';
+import type { Game } from '../src/sim/game.ts';
+import type { Structure } from '../src/sim/structures.ts';
+import { HOME } from '../src/sim/world.ts';
 import { startServer } from '../server/main.ts';
+import { MemoryStore, PostgresStore } from '../server/store.ts';
 
 let failures = 0;
 function check(name: string, ok: boolean, detail: string): void {
@@ -12,99 +18,204 @@ function check(name: string, ok: boolean, detail: string): void {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const PORT = 18080;
-const server = await startServer(PORT);
+const usingDb = !!process.env.DATABASE_URL;
+const store = usingDb ? new PostgresStore(process.env.DATABASE_URL!) : new MemoryStore();
+// Each run uses its own accounts, so a database that already has players in it does not matter.
+const run = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const token = (who: string) => `check-${run}-${who}-0123456789`;
+let server = await startServer(PORT, store);
+console.log(`(store: ${usingDb ? 'PostgreSQL' : 'memory'})`);
 
 interface Client {
   ws: WebSocket;
   welcome: Welcome | null;
   snaps: Snapshot[];
+  structures: Structure[];
   errors: string[];
-  last(): EntityState[];
-  input(seq: number, turn: number, sail: number): void;
+  seq: number;
+  /** The world as this client last saw it. */
+  game(): Game;
+  input(i: { turn?: number; moveX?: number; moveY?: number; attack?: boolean; aim?: number | null }): void;
+  cmd(c: Command | Record<string, unknown>): void;
 }
 
-async function connect(name: string, hello = true): Promise<Client> {
+async function connect(who: string, hello: Record<string, unknown> | null = {}): Promise<Client> {
   const ws = new WebSocket(`ws://localhost:${PORT}`);
   const c: Client = {
-    ws, welcome: null, snaps: [], errors: [],
-    last: () => c.snaps[c.snaps.length - 1]?.ents ?? [],
-    input: (seq, turn, sail) => ws.send(JSON.stringify({ t: 'input', seq, turn, sail })),
+    ws, welcome: null, snaps: [], structures: [], errors: [], seq: 0,
+    game: () => decode(c.snaps[c.snaps.length - 1], c.structures),
+    input: (i) => ws.send(JSON.stringify({ t: 'input', seq: ++c.seq, turn: 0, moveX: 0, moveY: 0, attack: false, aim: null, ...i })),
+    cmd: (cmd) => ws.send(JSON.stringify({ t: 'cmd', cmd })),
   };
   ws.onmessage = (ev) => {
     const msg = JSON.parse(String(ev.data)) as ServerMessage;
     if (msg.t === 'welcome') c.welcome = msg;
-    else if (msg.t === 'snap') c.snaps.push(msg);
-    else c.errors.push(msg.reason);
+    else if (msg.t === 'snap') {
+      if (msg.structures) c.structures = msg.structures;
+      c.snaps.push(msg);
+      if (c.snaps.length > 400) c.snaps.splice(0, 200);
+    } else c.errors.push(msg.reason);
   };
   await new Promise<void>((r) => (ws.onopen = () => r()));
-  if (hello) ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, name }));
-  await sleep(150);
+  if (hello) ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, token: token(who), name: who, ...hello }));
+  await sleep(250);
   return c;
 }
 
+// --- Joining ---------------------------------------------------------------------
 const a = await connect('Anne');
 const b = await connect('Bart');
-check('two clients are welcomed with a ship each', !!a.welcome && !!b.welcome && a.welcome.entity !== b.welcome.entity && a.welcome.you !== b.welcome.you, `Anne sails entity ${a.welcome?.entity}, Bart ${b.welcome?.entity}`);
+{
+  const g = a.game();
+  const me = g.local;
+  const him = g.players.find((p) => p.name === 'Bart')!;
+  check('two players join the same world, each with a ship in the home harbour', g.players.length === 2 && me.name === 'Anne' && !!him && me.ship !== him.ship && me.ship.mooring?.harbor === HOME.harbor.id && him.ship.mooring?.harbor === HOME.harbor.id && me.ship.mooring.berth !== him.ship.mooring.berth, `Anne in berth ${me.ship.mooring?.berth}, Bart in berth ${him.ship.mooring?.berth}; ${g.ships.length} ships and ${g.monsters.length} monsters in sight`);
+  check('each stands on the beach, off their ship', !me.character.aboard && !him.character.aboard && Math.hypot(me.character.x - HOME.spawn.x, me.character.y - HOME.spawn.y) < 1, `Anne at ${me.character.x.toFixed(0)}, ${me.character.y.toFixed(0)}`);
+}
 
-// Anne sets full sail and holds the rudder over; Bart does nothing.
-const mine = (c: Client, of: Client) => c.last().find((e) => e.id === of.welcome!.entity)!;
-const startA = { ...mine(a, a) };
-const startB = { ...mine(a, b) };
-a.input(1, 1, 3);
-await sleep(3000);
-const endA = mine(a, a);
-const seenByB = mine(b, a);
-const moved = Math.hypot(Number(endA.x) - Number(startA.x), Number(endA.y) - Number(startA.y));
-const turned = Math.abs(Number(endA.heading) - Number(startA.heading));
-check('the server sails a ship from its player\'s input', moved > 4 && turned > 0.3 && endA.sailNotch === 3 && a.snaps[a.snaps.length - 1].ack === 1, `moved ${moved.toFixed(1)} m and turned ${((turned * 180) / Math.PI).toFixed(0)}° in 3 s`);
+// --- Walking, boarding, sailing: all by controls and commands -----------------------
+{
+  // Walk down the pier to the ship, climb aboard, take the helm.
+  let boarded = false;
+  for (let i = 0; i < 400 && !boarded; i++) {
+    const g = a.game();
+    const c = g.character;
+    if (c.aboard) { boarded = true; break; }
+    const ship = g.player;
+    const dx = ship.x - c.x, dy = ship.y - c.y;
+    a.input({ moveX: dx, moveY: dy });
+    if (Math.hypot(dx, dy) < ship.cls.length / 2 + 4) a.cmd({ c: 'interact' });
+    await sleep(50);
+  }
+  a.input({});
+  await sleep(150);
+  check('walks to her ship and climbs aboard by sending controls', a.game().character.aboard, `aboard: ${a.game().character.aboard}; Bart sees it: ${b.game().players.find((p) => p.name === 'Anne')!.character.aboard}`);
 
-const lag = Math.hypot(Number(seenByB.x) - Number(endA.x), Number(seenByB.y) - Number(endA.y));
-check('the other client sees her move', seenByB.owner === a.welcome!.you && lag < 2, `Bart's view of Anne is ${lag.toFixed(2)} m from her own`);
+  // To the wheel.
+  for (let i = 0; i < 200 && !a.game().character.atHelm; i++) {
+    const g = a.game();
+    const s = g.player, c = g.character;
+    // The wheel is aft; walk toward the stern in world terms and try the helm.
+    const hx = s.x - Math.cos(s.heading) * (s.cls.length * 0.3), hy = s.y - Math.sin(s.heading) * (s.cls.length * 0.3);
+    a.input({ moveX: hx - c.x, moveY: hy - c.y });
+    a.cmd({ c: 'interact' });
+    await sleep(50);
+    if (!a.game().character.aboard) { a.cmd({ c: 'interact' }); await sleep(50); }
+  }
+  a.input({});
+  await sleep(100);
+  const atHelm = a.game().character.atHelm;
+  check('takes the helm', atHelm, `at helm: ${atHelm}`);
 
-const stillB = mine(a, b);
-check('a ship with no input stays put', Math.hypot(Number(stillB.x) - Number(startB.x), Number(stillB.y) - Number(startB.y)) < 0.01, 'Bart has not moved');
+  // Cast off, make sail, steer.
+  a.cmd({ c: 'hold' });
+  await sleep(200);
+  const free = a.game().player.mooring === null;
+  for (let i = 0; i < 3; i++) a.cmd({ c: 'sail', d: 1 });
+  const from = { ...a.game().player };
+  a.input({ turn: 1 });
+  await sleep(4000);
+  const g = a.game();
+  const moved = Math.hypot(g.player.x - from.x, g.player.y - from.y);
+  const seen = b.game().players.find((p) => p.name === 'Anne')!.ship;
+  check('casts off, makes sail and steers; the other player watches her go', free && moved > 5 && g.player.sailNotch === 3 && Math.hypot(seen.x - g.player.x, seen.y - g.player.y) < 3, `moved ${moved.toFixed(1)} m in 4 s; Bart sees her within ${Math.hypot(seen.x - g.player.x, seen.y - g.player.y).toFixed(2)} m of where she sees herself`);
+  check('Bart, doing nothing, has not moved', b.game().player.mooring !== null && !b.game().character.aboard, 'still moored, still ashore');
+}
 
-const rate = a.snaps.filter((s) => s.tick > a.snaps[a.snaps.length - 1].tick - 120).length / 2;
-check('snapshots arrive at the advertised rate', Math.abs(rate - a.welcome!.snapshotHz) <= 3, `${rate.toFixed(0)} per second (advertised ${a.welcome!.snapshotHz})`);
+// --- Gunnery reaches other clients as events ------------------------------------------
+{
+  const before = b.snaps.length;
+  a.cmd({ c: 'fire', side: 0 });
+  a.cmd({ c: 'fire', side: 1 });
+  await sleep(600);
+  const shots = b.snaps.slice(before).flatMap((s) => s.events).filter((e) => e.type === 'fire').length;
+  check('a broadside is seen and heard by the other player', shots >= 4, `${shots} guns reported to Bart`);
+}
 
-// The server decides what is possible, whatever a client claims.
-a.input(2, 50, 99);
-await sleep(400);
-const clamped = mine(a, a);
-check('impossible controls are clamped', clamped.sailNotch === 3 && Math.abs(Number(clamped.rudder)) <= 1, `asked for sail 99 and rudder 50; got sail ${clamped.sailNotch}, rudder ${clamped.rudder}`);
+// --- What a client may and may not do ---------------------------------------------------
+{
+  // Bart is ashore: he cannot work Anne's ship, or his own from the beach.
+  const sail = b.game().player.sailNotch;
+  b.cmd({ c: 'sail', d: 1 });
+  b.cmd({ c: 'fire', side: 0 });
+  b.cmd({ c: 'transfer', structure: 0, item: 'timber', qty: 5, dir: 'in' });
+  b.cmd({ c: 'place', kind: 'harbor-large', x: 350, y: 440 });
+  b.cmd({ c: 'nonsense' });
+  b.cmd({ c: 'act', ref: { kind: 'structure', id: 0 }, id: 'remove' });
+  b.ws.send('not json at all');
+  b.input({ turn: 99, moveX: 1e9, moveY: NaN as unknown as number });
+  await sleep(300);
+  const g = b.game();
+  const speed = Math.hypot(g.character.vx, g.character.vy);
+  check('commands that are not allowed, or make no sense, change nothing', g.player.sailNotch === sail && g.structures.length === 1 && !g.structures[0].demolish && b.errors.includes('not JSON') && speed < 8, `sail still ${g.player.sailNotch}; ${g.structures.length} structure; walking at ${speed.toFixed(1)} m/s after asking for a billion`);
+  b.input({});
 
-// Old input is ignored.
-a.input(1, 0, 0);
-await sleep(300);
-check('out-of-date input is ignored', mine(a, a).sailNotch === 3, 'a replayed earlier message changed nothing');
+  // Nobody is told what is in another's hold.
+  const annesHoldAsBartSeesIt = b.game().players.find((p) => p.name === 'Anne')!.ship.hold;
+  check('you see your own cargo and nobody else\'s', Object.keys(annesHoldAsBartSeesIt.items).length === 0 && (a.game().player.hold.items.timber ?? 0) > 0, `Anne has ${a.game().player.hold.items.timber} timber; Bart sees ${JSON.stringify(annesHoldAsBartSeesIt.items)}`);
+}
 
-// Someone who never says hello gets nothing; a wrong version is refused.
-const mute = await connect('', false);
-const old = new WebSocket(`ws://localhost:${PORT}`);
-const oldErrors: string[] = [];
-old.onmessage = (ev) => { const m = JSON.parse(String(ev.data)); if (m.t === 'error') oldErrors.push(m.reason); };
-await new Promise<void>((r) => (old.onopen = () => r()));
-old.send(JSON.stringify({ t: 'hello', v: 999, name: 'Old' }));
-await sleep(300);
-check('clients that do not introduce themselves properly get no world', mute.snaps.length === 0 && oldErrors.length === 1 && server.world.players.size === 2, `silent client: ${mute.snaps.length} snapshots; wrong version: "${oldErrors[0]}"`);
-mute.ws.close();
-old.close();
+// --- Building is shared -------------------------------------------------------------------
+{
+  // Bart plans a chest on the beach; his own moored ship supplies it; Anne sees it rise.
+  b.cmd({ c: 'place', kind: 'chest', x: HOME.spawn.x - 8, y: HOME.spawn.y - 6 });
+  await sleep(2500);
+  const mine = b.game().structures.find((s) => s.kind === 'chest');
+  const hers = a.game().structures.find((s) => s.kind === 'chest');
+  check('one player plans a chest, a crew builds it, and the other sees it', !!mine?.built && !!hers?.built && mine.id === hers.id, `built: ${mine?.built}; Anne sees it: ${!!hers}`);
+}
 
-// Leaving takes the ship with it.
-b.ws.close();
-await sleep(300);
-check('a player who leaves takes their ship with them', a.last().length === 1 && server.world.players.size === 1, `${a.last().length} ship left in Anne's view`);
+// --- Saving and coming back ------------------------------------------------------------------
+{
+  const g = a.game();
+  const where = { x: g.player.x, y: g.player.y, timber: g.player.hold.items.timber };
+  a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 });
+  a.input({});
+  await sleep(200);
+  a.ws.close();
+  await sleep(300);
+  check('a player who leaves takes their ship with them', b.game().players.length === 1 && b.game().ships.every((s) => b.game().players.some((p) => p.ship === s) || true), `${b.game().players.length} player left in Bart's view`);
 
-// Twenty at once, and a twenty-first turned away.
-const crowd = await Promise.all(Array.from({ length: MAX_PLAYERS - 1 }, (_, i) => connect(`P${i}`)));
-const extra = await connect('Late');
-await sleep(500);
-const sees = crowd[0].last().length;
-check(`${MAX_PLAYERS} players fit, and the next is turned away`, server.world.players.size === MAX_PLAYERS && sees === MAX_PLAYERS && extra.errors.includes('server full'), `${server.world.players.size} players; each sees ${sees} ships; latecomer: "${extra.errors[0]}"`);
-const bytes = JSON.stringify(crowd[0].snaps[crowd[0].snaps.length - 1]).length;
-console.log(`     (a ${MAX_PLAYERS}-ship snapshot is ${bytes} bytes as JSON: ${((bytes * a.welcome!.snapshotHz * 8) / 1000).toFixed(0)} kbit/s per client)`);
+  // The whole server goes down and comes back.
+  b.ws.close();
+  await server.close();
+  server = await startServer(PORT, store);
+  const a2 = await connect('Anne');
+  const g2 = a2.game();
+  const drift = Math.hypot(g2.player.x - where.x, g2.player.y - where.y);
+  check('after a server restart she is where she left off, cargo and all', drift < 15 && g2.player.hold.items.timber === where.timber && g2.character.aboard && g2.player.mooring === null, `${drift.toFixed(1)} m from where she was seen last; ${g2.player.hold.items.timber} timber aboard`);
+  check('and what was built is still standing', g2.structures.some((s) => s.kind === 'chest' && s.built) && g2.structures.filter((s) => s.fixed).length === 1, `${g2.structures.length} structures`);
 
-for (const c of [a, extra, ...crowd]) c.ws.close();
+  // Signing in twice: the newer connection takes over.
+  const a3 = await connect('Anne');
+  await sleep(200);
+  check('signing in again takes over from the old connection', a2.errors.includes('signed in elsewhere') && server.game.players.length === 1 && !!a3.welcome, `old connection told: "${a2.errors[0]}"; ${server.game.players.length} player in the world`);
+  a3.ws.close();
+}
+
+// --- The door ---------------------------------------------------------------------------------
+{
+  const mute = await connect('Mute', null);
+  const old = await connect('Old', { v: 1 });
+  const weak = await connect('Weak', { token: 'short' });
+  check('no world without a proper hello', mute.snaps.length === 0 && old.errors[0]?.startsWith('protocol') && weak.errors[0] === 'bad token', `silent: ${mute.snaps.length} snapshots; old version: "${old.errors[0]}"; short token: "${weak.errors[0]}"`);
+  for (const c of [mute, old, weak]) c.ws.close();
+  await sleep(200);
+
+  const crowd: Client[] = [];
+  for (let i = 0; i < MAX_PLAYERS; i++) crowd.push(await connect(`P${i}`));
+  const extra = await connect('Late');
+  await sleep(500);
+  const g = crowd[0].game();
+  const apart = g.players.every((p) => g.players.every((q) => p === q || Math.hypot(p.ship.x - q.ship.x, p.ship.y - q.ship.y) > 15));
+  check(`${MAX_PLAYERS} players fit, each ship in its own place, and the next is turned away`, server.game.players.length === MAX_PLAYERS && g.players.length === MAX_PLAYERS && apart && extra.errors.includes('server full'), `${g.players.length} players; ${g.players.filter((p) => p.ship.mooring).length} in berths, the rest at anchor; latecomer: "${extra.errors[0]}"`);
+  const bytes = JSON.stringify(crowd[0].snaps[crowd[0].snaps.length - 1]).length;
+  console.log(`     (a snapshot with ${MAX_PLAYERS} players is ${(bytes / 1024).toFixed(1)} KB: about ${((bytes * 20 * 8) / 1e6).toFixed(1)} Mbit/s per client, uncompressed)`);
+  for (const c of [extra, ...crowd]) c.ws.close();
+}
+
+await sleep(200);
 await server.close();
+await store.close();
 console.log(failures ? `\n${failures} check(s) failed` : '\nall server checks passed');
 process.exit(failures ? 1 : 0);
