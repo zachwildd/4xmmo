@@ -80,7 +80,7 @@ const HELP = {
   foot: '<b>W A S D</b> walk / swim · <b>Left click</b> attack toward the cursor · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
 };
 const BUILD_HELP =
-  '<b>1–4</b> pick · <b>Left click</b> place / mark (drag to place several) · <b>Right click</b> cancel a plan · <b>Q</b> empty hand · <b>B / Esc</b> leave build mode · <b>W A S D</b> still move';
+  '<b>1–4</b> pick · <b>Left click</b> place / mark · <b>Drag</b> move the view · <b>Right click</b> cancel a plan · <b>Q</b> empty hand · <b>B / Esc</b> leave build mode · <b>W A S D</b> still move';
 function refreshHelp(): void {
   help.innerHTML = (build.on ? BUILD_HELP : HELP[mode()] + ' · <b>Hold B</b> build').replaceAll(' · ', ' &nbsp;·&nbsp; ');
 }
@@ -104,7 +104,19 @@ function debugBuild(): void {
 // Hold B to enter. Inside it the mouse plans construction instead of fighting:
 // pick a structure and click to leave a ghost, or mark what is there to be
 // upgraded or removed. The ship's crew does the building (see sim/structures.ts).
-const build: { on: boolean; tool: Tool | null; dragging: boolean } = { on: false, tool: null, dragging: false };
+const build = {
+  on: false,
+  tool: null as Tool | null,
+  /** The left button is down: a click if it comes up without moving, a camera drag if it moves. */
+  pressed: false,
+  dragged: false,
+  pressX: 0,
+  pressY: 0,
+  /** How far the camera has been dragged away from the character, in metres. */
+  panX: 0,
+  panY: 0,
+};
+const DRAG_PIXELS = 5;
 let bDownAt: number | null = null;
 refreshHelp();
 
@@ -161,7 +173,10 @@ function useTool(): void {
 function setBuild(on: boolean): void {
   build.on = on;
   build.tool = null;
-  build.dragging = false;
+  build.pressed = false;
+  build.dragged = false;
+  build.panX = 0;
+  build.panY = 0;
   mouseDown = false;
   refreshHelp();
 }
@@ -259,9 +274,19 @@ function aimAngle(): number {
   return Math.atan2(wy - game.character.y, wx - game.character.x);
 }
 window.addEventListener('mousemove', (e) => {
+  const fromX = mouse.x;
+  const fromY = mouse.y;
   trackMouse(e);
-  // Dragging with a structure in hand lays a row of them, as far as each fits.
-  if (build.on && build.dragging && build.tool === 'chest') useTool();
+  if (!build.on || !build.pressed) return;
+  // Once the pointer has moved far enough it is a drag: the view slides with it.
+  if (!build.dragged && Math.hypot(mouse.x - build.pressX, mouse.y - build.pressY) < DRAG_PIXELS) return;
+  const dx = (build.dragged ? mouse.x - fromX : mouse.x - build.pressX) / cam.zoom;
+  const dy = (build.dragged ? mouse.y - fromY : mouse.y - build.pressY) / cam.zoom;
+  build.dragged = true;
+  build.panX -= dx;
+  build.panY -= dy;
+  cam.x -= dx;
+  cam.y -= dy;
 });
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
@@ -276,14 +301,19 @@ canvas.addEventListener('contextmenu', (e) => {
 canvas.addEventListener('mousedown', (e) => {
   trackMouse(e);
   if (e.button === 0 && build.on) {
-    build.dragging = true;
-    useTool();
+    build.pressed = true;
+    build.dragged = false;
+    build.pressX = mouse.x;
+    build.pressY = mouse.y;
   } else if (e.button === 0) mouseDown = true;
 });
 window.addEventListener('mouseup', (e) => {
   if (e.button === 0) {
     mouseDown = false;
-    build.dragging = false;
+    // Released without dragging: that was a click, so use what is in hand.
+    if (build.on && build.pressed && !build.dragged) useTool();
+    build.pressed = false;
+    build.dragged = false;
   }
 });
 
@@ -431,8 +461,8 @@ function frame(now: number): void {
   const focus = c.atHelm ? game.player : c;
   const lead = c.atHelm ? 0.6 : 0.25;
   const k = 1 - Math.exp(-3 * frameDt);
-  cam.x += (focus.x + focus.vx * lead - cam.x) * k;
-  cam.y += (focus.y + focus.vy * lead - cam.y) * k;
+  cam.x += (focus.x + focus.vx * lead + build.panX - cam.x) * k;
+  cam.y += (focus.y + focus.vy * lead + build.panY - cam.y) * k;
   const targetZoom = zoom[mode()];
   cam.zoom *= Math.pow(targetZoom / cam.zoom, 1 - Math.exp(-4 * frameDt));
 
