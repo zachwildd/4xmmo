@@ -77,6 +77,13 @@ export function removeItem(s: Storage, id: ItemId, qty: number): number {
   return n;
 }
 
+/** Move up to `qty` of an item between containers. Returns how many moved (limited by stock and by room). */
+export function transfer(from: Storage, to: Storage, id: ItemId, qty: number): number {
+  const n = addItem(to, id, Math.min(qty, from.items[id] ?? 0));
+  removeItem(from, id, n);
+  return n;
+}
+
 /** Damage of the best weapon in a container, or 0 if there is none. */
 export function bestWeapon(s: Storage): number {
   let best = 0;

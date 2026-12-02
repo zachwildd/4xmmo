@@ -2,9 +2,10 @@
 import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
 import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
 import { createGame, dropItems, GUN_RANGE, holdAction, holdInteract, interact, orderFire, stepGame } from '../src/sim/game.ts';
-import { addItem, createStorage, storageUsed } from '../src/sim/items.ts';
+import { addItem, createStorage, storageStacks, storageUsed, transfer } from '../src/sim/items.ts';
 import { BOAR, CRAB, spawnMonster } from '../src/sim/monsters.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
+import { counterpart, nearContainer, sources, STOREHOUSE_RANGE } from '../src/sim/structures.ts';
 import { cancelJob, checkPlacement, jobProgress, markDemolish, markUpgrade, placeGhost, STRUCTURES, SUPPLY_RANGE, supplier, upgradeBlock } from '../src/sim/structures.ts';
 import { createShip, shipSpeed, stepShip, topSpeed } from '../src/sim/ship.ts';
 import { collideShip, getHarbor, HARBORS, HOME, islandInCell, islandRadius, nearIsland, onLand } from '../src/sim/world.ts';
@@ -779,6 +780,58 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const g2 = createGame();
     check('a new game starts with only the home harbour', HARBORS.length === 1 && g2.structures.length === 0, `${HARBORS.length} harbour`);
   }
+}
+
+// --- Storehouses -------------------------------------------------------------------
+{
+  const run = (g: ReturnType<typeof createGame>, sec: number) => { for (let i = 0; i < sec / STEP; i++) stepGame(g, { turn: 0 }, STEP); };
+  const g = createGame();
+  g.maxEnemies = 0; g.ships.length = 1; g.ai.clear();
+  const hold = g.player.hold;
+  const isl = HOME.island;
+
+  // Built like anything else, from the moored ship.
+  const house = placeGhost(g, 'storehouse', 350, 440)!;
+  const plannedSupplies = sources(g, { x: isl.x, y: isl.y - 100 }).length;
+  run(g, 6);
+  check('a storehouse is built from the ship and starts empty', house.built && house.storage?.capacity === 2500 && storageUsed(house.storage) === 0 && plannedSupplies === 0 && (hold.items.timber ?? 0) === 14, `capacity ${house.storage?.capacity}; hold left with ${hold.items.timber} timber, ${hold.items.iron} iron`);
+
+  // With the ship lying in its area, the storehouse trades with the hold; otherwise with the pack.
+  const other = counterpart(g, house);
+  for (const st of storageStacks(hold)) transfer(hold, house.storage!, st.id, st.qty);
+  const stored = { timber: house.storage!.items.timber ?? 0, iron: house.storage!.items.iron ?? 0 };
+  check('a storehouse unloads a ship lying anywhere in its area', other.storage === hold && storageUsed(hold) === 0 && stored.timber === 14 && stored.iron === 6, `took ${stored.timber} timber and ${stored.iron} iron from a ship ${Math.hypot(g.player.x - house.x, g.player.y - house.y).toFixed(0)} m away`);
+
+  // It supplies sites the ship could never reach, with the hold empty.
+  const far = placeGhost(g, 'chest', isl.x, isl.y - 100)!;
+  const dist = Math.hypot(far.x - house.x, far.y - house.y);
+  run(g, 2);
+  check('a storehouse supplies building sites across the island', far.built && supplier(g, far) === null && (house.storage!.items.timber ?? 0) === 12 && dist > SUPPLY_RANGE, `chest built ${dist.toFixed(0)} m from the storehouse and ${Math.hypot(g.player.x - far.x, g.player.y - far.y).toFixed(0)} m from the ship`);
+
+  // But its reach is a distance, not "the island".
+  const edge = sources(g, { x: house.x + STOREHOUSE_RANGE - 1, y: house.y }).length;
+  const beyond = sources(g, { x: house.x + STOREHOUSE_RANGE + SUPPLY_RANGE + 200, y: house.y }).length;
+  check('a storehouse reaches a fixed distance', edge >= 1 && beyond === 0, `reach ${STOREHOUSE_RANGE} m`);
+
+  // Improving it holds more and keeps what it held; it can pay for that out of its own stock.
+  house.storage!.items.timber = 40; house.storage!.items.iron = 14;
+  markUpgrade(house);
+  run(g, 8);
+  const second = { kind: house.kind, cap: house.storage!.capacity, timber: house.storage!.items.timber };
+  markUpgrade(house);
+  run(g, 20);
+  check('each upgrade holds more and keeps the contents', second.kind === 'storehouse-2' && second.cap === 8000 && second.timber === 26 && house.kind === 'storehouse-3' && house.storage!.capacity === 25000 && storageUsed(house.storage!) === 0 && upgradeBlock(house) !== '', `2500 → ${second.cap} → ${house.storage!.capacity}; timber 40 → ${second.timber} → ${house.storage!.items.timber ?? 0}`);
+
+  // Opening it: only when standing at it, and with the pack when no ship lies in reach.
+  const c = g.character;
+  const away = nearContainer(g);
+  c.x = house.x; c.y = house.y + 5;
+  const at = nearContainer(g);
+  g.character.aboard = true; g.character.atHelm = true;
+  castOff(g.player); g.player.sailNotch = 3;
+  run(g, 3);
+  g.character.aboard = false; g.character.atHelm = false;
+  check('a container opens only when you stand at it, and trades with your pack when no ship is stopped in reach', away === null && at === house && counterpart(g, house).storage === c.pack, `counterpart with the ship under way: ${counterpart(g, house).name}`);
 }
 
 // --- Starting at home ----------------------------------------------------------------

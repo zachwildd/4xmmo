@@ -8,9 +8,12 @@ import { goOverboard } from './sim/character.ts';
 import { createGame, dropItems, interact, orderFire, stepGame, holdInteract } from './sim/game.ts';
 import { BRIG, GALLEON, SLOOP } from './sim/classes.ts';
 import type { BuildView, Tool } from './build.ts';
-import { TOOL_ORDER } from './render/hud.ts';
+import { hudClick, TOOL_ORDER } from './render/hud.ts';
+import { storageStacks, transfer } from './sim/items.ts';
+import { availableAction } from './sim/character.ts';
 import { cancelJob, checkPlacement, demolishBlock, hasJob, markDemolish, markUpgrade, placeGhost, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
-import type { StructureKind } from './sim/structures.ts';
+import { nearContainer } from './sim/structures.ts';
+import type { Structure, StructureKind } from './sim/structures.ts';
 import { ITEMS } from './sim/items.ts';
 import type { ItemId } from './sim/items.ts';
 import { clamp } from './sim/math.ts';
@@ -80,7 +83,7 @@ const HELP = {
   foot: '<b>W A S D</b> walk / swim · <b>Left click</b> attack toward the cursor · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
 };
 const BUILD_HELP =
-  '<b>1–4</b> pick · <b>Left click</b> place / mark · <b>Drag</b> move the view · <b>Right click</b> cancel a plan · <b>Q</b> empty hand · <b>B / Esc</b> leave build mode · <b>W A S D</b> still move';
+  '<b>1–5</b> pick · <b>Left click</b> place / mark · <b>Drag</b> move the view · <b>Right click</b> cancel a plan · <b>Q</b> empty hand · <b>B / Esc</b> leave build mode · <b>W A S D</b> still move';
 function refreshHelp(): void {
   help.innerHTML = (build.on ? BUILD_HELP : HELP[mode()] + ' · <b>Hold B</b> build').replaceAll(' · ', ' &nbsp;·&nbsp; ');
 }
@@ -118,6 +121,8 @@ const build = {
 };
 const DRAG_PIXELS = 5;
 let bDownAt: number | null = null;
+/** The chest or storehouse whose contents are on screen. */
+let openContainer: Structure | null = null;
 refreshHelp();
 
 function mouseWorld(): { x: number; y: number } {
@@ -193,7 +198,9 @@ window.addEventListener('keydown', (e) => {
   held.add(e.code);
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   if (!first) return;
+  if (e.code === 'Escape' && openContainer) openContainer = null;
   if (e.code === 'KeyB') {
+    openContainer = null;
     if (build.on) setBuild(false);
     else bDownAt = performance.now();
     return;
@@ -233,6 +240,8 @@ window.addEventListener('keydown', (e) => {
       // Aboard, F waits to see if it is a tap or a hold. In the water there is
       // nothing to hold for, so it acts at once.
       if (game.character.aboard) fDownAt = performance.now();
+      else if (openContainer) openContainer = null;
+      else if (nearContainer(game) && !availableAction(game.character, game.player)) openContainer = nearContainer(game);
       else {
         interact(game);
         refreshHelp();
@@ -305,6 +314,9 @@ canvas.addEventListener('mousedown', (e) => {
     build.dragged = false;
     build.pressX = mouse.x;
     build.pressY = mouse.y;
+  } else if (e.button === 0 && openContainer) {
+    // With a container open the mouse works the panel, not the fists.
+    hudClick(mouse.x, mouse.y, e.shiftKey);
   } else if (e.button === 0) mouseDown = true;
 });
 window.addEventListener('mouseup', (e) => {
@@ -417,9 +429,16 @@ if (params.has('zoom')) {
 }
 
 debugBuild();
+// &work=N lets the planned work happen for N seconds; &open=1 then opens the container the player stands at
+// (after &stock=1 has moved the whole hold into it).
+for (let i = 0; i < (Number(params.get('work')) || 0) / STEP; i++) step({ turn: 0 });
+if (params.has('open')) {
+  openContainer = nearContainer(game);
+  if (openContainer && params.has('stock')) {
+    for (const st of storageStacks(game.player.hold)) transfer(game.player.hold, openContainer.storage!, st.id, st.qty - 3);
+  }
+}
 if (params.has('build')) {
-  // Let the planned work happen, then show build mode.
-  for (let i = 0; i < (Number(params.get('work')) || 0) / STEP; i++) step({ turn: 0 });
   for (const part of (params.get('then') || '').split(';').filter(Boolean)) {
     const [kind, at] = part.split('@');
     const [x, y] = at.split(',').map(Number);
@@ -466,9 +485,11 @@ function frame(now: number): void {
   const targetZoom = zoom[mode()];
   cam.zoom *= Math.pow(targetZoom / cam.zoom, 1 - Math.exp(-4 * frameDt));
 
+  // Walk away from an open container, or lose it, and it closes.
+  if (openContainer && nearContainer(game) !== openContainer) openContainer = null;
   const view = buildView();
   drawScene(ctx, width, height, dpr, cam, game, wakes, effects, view);
-  drawHud(ctx, width, height, dpr, game, cam, hold, view, entering);
+  drawHud(ctx, width, height, dpr, game, cam, hold, view, entering, openContainer);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

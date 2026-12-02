@@ -2,12 +2,13 @@ import { availableAction } from '../sim/character.ts';
 import type { Action } from '../sim/character.ts';
 import type { Character } from '../sim/character.ts';
 import type { Game, GameEvent } from '../sim/game.ts';
-import { ITEMS, storageStacks, storageUsed } from '../sim/items.ts';
+import { ITEMS, storageStacks, storageUsed, transfer } from '../sim/items.ts';
 import type { Storage } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
 import type { BuildView, Tool } from '../build.ts';
-import { BUILDABLE, costEntries, hasJob, STRUCTURES, SUPPLY_RANGE, supplier } from '../sim/structures.ts';
-import type { Cost } from '../sim/structures.ts';
+import { BUILDABLE, costEntries, hasJob, sources, STRUCTURES, SUPPLY_RANGE } from '../sim/structures.ts';
+import { counterpart, nearContainer } from '../sim/structures.ts';
+import type { Cost, Structure } from '../sim/structures.ts';
 import { holdAction } from '../sim/game.ts';
 import { dockCheck, freeBerths } from '../sim/harbor.ts';
 import type { DockRefusal } from '../sim/harbor.ts';
@@ -50,6 +51,8 @@ export function drawHud(
   build: BuildView | null = null,
   /** 0..1 progress of the hold-B-to-enter-build-mode gesture. */
   entering = 0,
+  /** The chest or storehouse the player has open. */
+  container: Structure | null = null,
 ): void {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = game.player;
@@ -92,6 +95,11 @@ export function drawHud(
   } else if (hold > 0.15 && c.aboard) drawPrompt(ctx, w / 2, h - 72, 'F', holdLabel, hold);
   else if (holdDoes === 'dock' || holdDoes === 'cast-off') drawPrompt(ctx, w / 2, h - 72, 'F', `Hold to ${holdLabel[0].toLowerCase()}${holdLabel.slice(1)}`);
   else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
+
+  const box = !c.aboard && !build ? nearContainer(game) : null;
+  if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 72, 'F', `Open ${STRUCTURES[box.kind].name.toLowerCase()}`);
+  regions.length = 0;
+  if (container) drawTransfer(ctx, w, h, game, container);
 
   if (entering > 0.15) drawPrompt(ctx, w / 2, h - 72, 'B', 'Build mode', entering);
   drawJobs(ctx, w / 2, build ? 152 : 30, game);
@@ -347,6 +355,116 @@ function drawFootPanel(
   ctx.fillRect(px, y + 104, (W - 28) * frac, 8);
 }
 
+// --- The transfer panel ---------------------------------------------------------------
+// Two lists side by side: what you brought (the ship's hold, or your pack) and
+// what the container holds. Click a row to move one across, shift-click to move
+// the whole stack, or use the buttons to move everything.
+
+interface Region {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  act: (all: boolean) => void;
+}
+const regions: Region[] = [];
+
+/** Give a click to the open panel. Returns true if the panel took it. */
+export function hudClick(x: number, y: number, shift: boolean): boolean {
+  for (const r of regions) {
+    if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+      r.act(shift);
+      return true;
+    }
+  }
+  return false;
+}
+
+function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game: Game, s: Structure): void {
+  const other = counterpart(game, s);
+  const sides = [
+    { name: other.name, storage: other.storage, to: s.storage! },
+    { name: STRUCTURES[s.kind].name, storage: s.storage!, to: other.storage },
+  ];
+  const COL = 250;
+  const ROW = 26;
+  const rows = Math.max(4, ...sides.map((side) => storageStacks(side.storage).length));
+  const W = COL * 2 + 48;
+  const H = 96 + rows * ROW + 50;
+  const x0 = w / 2 - W / 2;
+  const y0 = Math.max(60, h / 2 - H / 2 - 30);
+  ctx.fillStyle = 'rgba(8, 24, 36, 0.92)';
+  ctx.beginPath();
+  ctx.roundRect(x0, y0, W, H, 12);
+  ctx.fill();
+  // The panel swallows clicks so a stray one does not throw a punch.
+  regions.push({ x: x0, y: y0, w: W, h: H, act: () => {} });
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = DIM;
+  ctx.font = `12px ${FONT}`;
+  ctx.fillText('Click to move one · Shift-click to move the stack · F or Esc to close', w / 2, y0 + H - 16);
+
+  sides.forEach((side, i) => {
+    const x = x0 + 16 + i * (COL + 16);
+    const used = storageUsed(side.storage);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = TEXT;
+    ctx.font = `700 14px ${FONT}`;
+    ctx.fillText(side.name, x, y0 + 26);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = DIM;
+    ctx.font = `12px ${FONT}`;
+    ctx.fillText(`${used} / ${side.storage.capacity}`, x + COL, y0 + 26);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.fillRect(x, y0 + 40, COL, 4);
+    ctx.fillStyle = TEXT;
+    ctx.fillRect(x, y0 + 40, COL * Math.min(1, used / side.storage.capacity), 4);
+
+    const stacks = storageStacks(side.storage);
+    if (!stacks.length) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = DIM;
+      ctx.font = `13px ${FONT}`;
+      ctx.fillText('Empty', x, y0 + 56 + ROW / 2);
+    }
+    stacks.forEach((st, r) => {
+      const y = y0 + 56 + r * ROW;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+      ctx.fillRect(x, y, COL, ROW - 3);
+      ctx.fillStyle = `rgb(${ITEMS[st.id].color})`;
+      ctx.fillRect(x + 8, y + 6, 11, 11);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = TEXT;
+      ctx.font = `13px ${FONT}`;
+      ctx.fillText(ITEMS[st.id].name, x + 28, y + ROW / 2 - 1);
+      ctx.textAlign = 'right';
+      ctx.fillText(`${st.qty}  ${i === 0 ? '›' : '‹'}`, x + COL - 8, y + ROW / 2 - 1);
+      regions.push({ x, y, w: COL, h: ROW - 3, act: (all) => void transfer(side.storage, side.to, st.id, all ? st.qty : 1) });
+    });
+
+    // Move everything across.
+    const by = y0 + 56 + rows * ROW + 6;
+    ctx.fillStyle = 'rgba(40, 110, 190, 0.9)';
+    ctx.beginPath();
+    ctx.roundRect(x, by, COL, 28, 6);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = `600 13px ${FONT}`;
+    ctx.fillText(i === 0 ? 'Store everything  ›' : '‹  Take everything', x + COL / 2, by + 14);
+    regions.push({
+      x,
+      y: by,
+      w: COL,
+      h: 28,
+      act: () => {
+        for (const st of storageStacks(side.storage)) transfer(side.storage, side.to, st.id, st.qty);
+      },
+    });
+  });
+}
+
 function costText(cost: Cost): string {
   return costEntries(cost).map(([item, n]) => `${n} ${ITEMS[item].name}`).join(', ');
 }
@@ -355,17 +473,17 @@ function costText(cost: Cost): string {
 function drawJobs(ctx: CanvasRenderingContext2D, cx: number, cy: number, game: Game): void {
   const jobs = game.structures.filter(hasJob);
   if (!jobs.length) return;
-  const served = jobs.filter((s) => supplier(game, s));
+  const served = jobs.filter((s) => sources(game, s, s.demolish ? s : null).length > 0);
   const missing = served.find((s) => s.missing)?.missing;
   const working = served.some((s) => s.demolish || !s.missing);
   const n = `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'}`;
   let text = `Crew at work · ${n} planned`;
   let color = TEXT;
   if (!served.length) {
-    text = `${n} planned · stop your ship within ${SUPPLY_RANGE} m to supply them`;
+    text = `${n} planned · no storehouse in reach: stop your ship within ${SUPPLY_RANGE} m`;
     color = WARN;
   } else if (!working && missing) {
-    text = `${n} planned · no ${ITEMS[missing].name} in the hold`;
+    text = `${n} planned · out of ${ITEMS[missing].name}`;
     color = WARN;
   }
   ctx.font = `600 13px ${FONT}`;
@@ -406,7 +524,7 @@ function drawBuild(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Cam
   ctx.strokeRect(2, 2, w - 4, h - 4);
 
   // Tool bar.
-  const SW = 150;
+  const SW = 146;
   const GAP = 8;
   const total = TOOLS.length * SW + (TOOLS.length - 1) * GAP;
   const y = 84;

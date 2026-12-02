@@ -8,7 +8,7 @@ import { BOAR, SWING_TIME } from '../sim/monsters.ts';
 import type { Monster } from '../sim/monsters.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { BuildView } from '../build.ts';
-import { harborOf, hasJob, jobProgress, STRUCTURES } from '../sim/structures.ts';
+import { harborOf, hasJob, jobProgress, STRUCTURES, SUPPLY_RANGE, supplier } from '../sim/structures.ts';
 import type { Structure, StructureKind } from '../sim/structures.ts';
 import { berthTaken } from '../sim/harbor.ts';
 import { CELL, HARBORS, islandInCell, islandRadius, onLand, PIERS } from '../sim/world.ts';
@@ -98,8 +98,28 @@ export function drawScene(
     ctx.strokeStyle = build.ok ? (build.tool === 'demolish' ? 'rgba(255, 110, 100, 0.9)' : 'rgba(140, 235, 140, 0.9)') : 'rgba(255, 255, 255, 0.5)';
     ctx.lineWidth = 2 / cam.zoom;
     ctx.beginPath();
-    ctx.arc(s.x, s.y, STRUCTURES[s.kind].site === 'land' ? 1.5 : 6, 0, TAU);
+    ctx.arc(s.x, s.y, STRUCTURES[s.kind].site === 'land' ? (STRUCTURES[s.kind].radius ?? 1) + 0.7 : 6, 0, TAU);
     ctx.stroke();
+  }
+  if (build) {
+    // Where building sites are supplied from: around the stopped ship, and around every storehouse.
+    ctx.lineWidth = 1.5 / cam.zoom;
+    ctx.setLineDash([8 / cam.zoom, 6 / cam.zoom]);
+    ctx.strokeStyle = 'rgba(110, 190, 255, 0.55)';
+    if (supplier(game, game.player)) {
+      ctx.beginPath();
+      ctx.arc(game.player.x, game.player.y, SUPPLY_RANGE, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(216, 169, 58, 0.6)';
+    const reach: { x: number; y: number; r: number }[] = game.structures.filter((s) => STRUCTURES[s.kind].supplyRange).map((s) => ({ x: s.x, y: s.y, r: STRUCTURES[s.kind].supplyRange! }));
+    if (build.placement && build.tool && STRUCTURES[build.tool as StructureKind]?.supplyRange) reach.push({ x: build.placement.x, y: build.placement.y, r: STRUCTURES[build.tool as StructureKind].supplyRange! });
+    for (const c of reach) {
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.r, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
   }
   for (const d of game.drops) {
     if (d.x > x0 - 5 && d.x < x1 + 5 && d.y > y0 - 5 && d.y < y1 + 5) drawDrop(ctx, d, t, cam.zoom);
@@ -198,9 +218,10 @@ function drawGhost(ctx: CanvasRenderingContext2D, kind: StructureKind, at: { x: 
   ctx.fillStyle = `rgba(${rgb}, 0.35)`;
   ctx.strokeStyle = `rgba(${rgb}, 0.9)`;
   if (STRUCTURES[kind].site === 'land') {
-    ctx.lineWidth = 0.08;
-    ctx.fillRect(at.x - 0.6, at.y - 0.45, 1.2, 0.9);
-    ctx.strokeRect(at.x - 0.6, at.y - 0.45, 1.2, 0.9);
+    const [w, h] = STRUCTURES[kind].size ?? [1.2, 0.9];
+    ctx.lineWidth = Math.max(0.08, w * 0.03);
+    ctx.fillRect(at.x - w / 2, at.y - h / 2, w, h);
+    ctx.strokeRect(at.x - w / 2, at.y - h / 2, w, h);
     return;
   }
   const h = harborOf({ id: -1, kind, x: at.x, y: at.y, rot: at.rot } as Structure);
@@ -229,8 +250,40 @@ function drawGhost(ctx: CanvasRenderingContext2D, kind: StructureKind, at: { x: 
 /** A chest (built or planned), and the marks and progress of any job on a structure. */
 function drawStructure(ctx: CanvasRenderingContext2D, s: Structure, zoom: number): void {
   const land = STRUCTURES[s.kind].site === 'land';
+  const [sw, sh] = STRUCTURES[s.kind].size ?? [1.2, 0.9];
   if (land && !s.built) drawGhost(ctx, s.kind, s, GHOST);
-  else if (land) {
+  else if (land && STRUCTURES[s.kind].supplyRange) {
+    // A storehouse: a long shed with a pitched roof and a wide door, bigger tiers gaining roof bands.
+    if (s.upgrade) drawGhost(ctx, s.upgrade, { x: s.x, y: s.y, rot: 0 }, GHOST);
+    const x = s.x - sw / 2;
+    const y = s.y - sh / 2;
+    ctx.fillStyle = 'rgba(0, 20, 20, 0.25)';
+    ctx.fillRect(x + 0.5, y + 0.6, sw, sh);
+    ctx.fillStyle = '#9a6b3c';
+    ctx.strokeStyle = '#3a2616';
+    ctx.lineWidth = 0.18;
+    ctx.fillRect(x, y, sw, sh);
+    ctx.fillStyle = '#7d5530';
+    ctx.fillRect(x, y, sw, sh / 2);
+    ctx.strokeRect(x, y, sw, sh);
+    // Ridge and planking.
+    ctx.lineWidth = 0.1;
+    ctx.beginPath();
+    ctx.moveTo(x, s.y);
+    ctx.lineTo(x + sw, s.y);
+    for (let px = x + 1; px < x + sw; px += 1) {
+      ctx.moveTo(px, y);
+      ctx.lineTo(px, y + sh);
+    }
+    ctx.strokeStyle = 'rgba(58, 38, 22, 0.45)';
+    ctx.stroke();
+    const tier = s.kind === 'storehouse' ? 1 : s.kind === 'storehouse-2' ? 2 : 3;
+    ctx.fillStyle = '#d8a93a';
+    for (let i = 0; i < tier; i++) ctx.fillRect(x + 0.5 + i * 0.7, y + 0.4, 0.4, sh - 0.8);
+    // The door, on the seaward (south) side.
+    ctx.fillStyle = '#3a2616';
+    ctx.fillRect(s.x - 1, y + sh - 0.25, 2, 0.5);
+  } else if (land) {
     ctx.fillStyle = 'rgba(0, 20, 20, 0.25)';
     ctx.fillRect(s.x - 0.5, s.y - 0.3, 1.2, 0.9);
     ctx.fillStyle = '#8a6238';
@@ -246,7 +299,7 @@ function drawStructure(ctx: CanvasRenderingContext2D, s: Structure, zoom: number
   if (!hasJob(s)) return;
   // Marks sit at a readable size whatever the zoom.
   const u = Math.max(0.5, 9 / zoom);
-  const my = s.y - (land ? 0.9 : 0) - u * 0.9;
+  const my = s.y - (land ? sh / 2 + 0.45 : 0) - u * 0.9;
   if (s.demolish) {
     ctx.strokeStyle = '#ff6e64';
     ctx.lineWidth = u * 0.22;

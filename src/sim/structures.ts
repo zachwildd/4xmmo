@@ -15,7 +15,7 @@ import type { Harbor, HarborTier } from './world.ts';
 // for upgrades and for taking things down: you mark the job, and the crew does
 // it when a ship is there to supply or receive the materials.
 
-export type StructureKind = 'chest' | 'harbor-small' | 'harbor-large';
+export type StructureKind = 'chest' | 'storehouse' | 'storehouse-2' | 'storehouse-3' | 'harbor-small' | 'harbor-large';
 export type Cost = Partial<Record<ItemId, number>>;
 
 export interface StructureDef {
@@ -30,16 +30,32 @@ export interface StructureDef {
   tier?: HarborTier;
   /** Storage structures only: capacity. */
   storage?: number;
+  /** Land structures: footprint in metres, and the radius kept clear around the centre. */
+  size?: [number, number];
+  radius?: number;
+  /** Storehouses: building sites within this distance are supplied from what is stored here. */
+  supplyRange?: number;
 }
 
+/**
+ * How far a storehouse reaches. Meant to cover a whole island of ordinary size
+ * (and its harbours), but still a distance: an island the size of a continent
+ * needs several.
+ */
+export const STOREHOUSE_RANGE = 600;
+
 export const STRUCTURES: Record<StructureKind, StructureDef> = {
-  chest: { kind: 'chest', name: 'Storage chest', cost: { timber: 2 }, site: 'land', storage: 200 },
+  chest: { kind: 'chest', name: 'Storage chest', cost: { timber: 2 }, site: 'land', storage: 200, size: [1.2, 0.9], radius: 0.8 },
+  // Storehouses hold more with each improvement, and supply building sites all around them.
+  storehouse: { kind: 'storehouse', name: 'Storehouse', cost: { timber: 10, iron: 2 }, site: 'land', storage: 2500, size: [7, 5], radius: 4, supplyRange: STOREHOUSE_RANGE, upgradeTo: 'storehouse-2' },
+  'storehouse-2': { kind: 'storehouse-2', name: 'Large storehouse', cost: { timber: 24, iron: 6 }, site: 'land', storage: 8000, size: [7, 5], radius: 4, supplyRange: STOREHOUSE_RANGE, upgradeTo: 'storehouse-3' },
+  'storehouse-3': { kind: 'storehouse-3', name: 'Great storehouse', cost: { timber: 50, iron: 16 }, site: 'land', storage: 25000, size: [7, 5], radius: 4, supplyRange: STOREHOUSE_RANGE },
   'harbor-small': { kind: 'harbor-small', name: 'Small harbour', cost: { timber: 8, iron: 2 }, site: 'shore', upgradeTo: 'harbor-large', tier: 'small' },
   'harbor-large': { kind: 'harbor-large', name: 'Large harbour', cost: { timber: 20, iron: 6 }, site: 'shore', tier: 'large' },
 };
 
 /** What the player can place from the build menu (bigger tiers are reached by upgrading). */
-export const BUILDABLE: StructureKind[] = ['chest', 'harbor-small'];
+export const BUILDABLE: StructureKind[] = ['chest', 'storehouse', 'harbor-small'];
 
 export interface Structure {
   id: number;
@@ -65,7 +81,6 @@ export interface Structure {
 export const SUPPLY_RANGE = 90;
 /** Seconds per unit of material carried to a site, or per structure taken down. */
 export const WORK_TIME = 0.35;
-const CHEST_SPACING = 1.6;
 const HARBOR_SPACING = 70;
 const SHORE_SNAP = 30;
 
@@ -134,9 +149,10 @@ export function checkPlacement(game: Game, kind: StructureKind, x: number, y: nu
   if (def.site === 'land') {
     // Whole-metre grid.
     const p = { x: Math.round(x), y: Math.round(y), rot: 0 };
-    if (!nearIsland(p.x, p.y, -1.5)) return { ok: false, reason: 'Must stand on dry land', ...p };
+    const r = def.radius ?? 1;
+    if (!nearIsland(p.x, p.y, -r - 0.7)) return { ok: false, reason: 'Must stand on dry land', ...p };
     for (const s of game.structures) {
-      if (STRUCTURES[s.kind].site === 'land' && Math.hypot(s.x - p.x, s.y - p.y) < CHEST_SPACING) return { ok: false, reason: 'Something is already there', ...p };
+      if (STRUCTURES[s.kind].site === 'land' && Math.hypot(s.x - p.x, s.y - p.y) < r + (STRUCTURES[s.kind].radius ?? 1)) return { ok: false, reason: 'Something is already there', ...p };
     }
     return { ok: true, reason: '', ...p };
   }
@@ -173,7 +189,7 @@ export function structureAt(game: Game, x: number, y: number): Structure | null 
   for (let i = game.structures.length - 1; i >= 0; i--) {
     const s = game.structures[i];
     if (STRUCTURES[s.kind].site === 'land') {
-      if (Math.hypot(s.x - x, s.y - y) < 1.1) return s;
+      if (Math.hypot(s.x - x, s.y - y) < (STRUCTURES[s.kind].radius ?? 1) + 0.3) return s;
     } else {
       const h = harborOf(s);
       if (h && pierClosest(h.pier, x, y).d < 4) return s;
@@ -246,12 +262,65 @@ export function supplier(game: Game, s: { x: number; y: number }): Ship | null {
   return Math.hypot(ship.x - s.x, ship.y - s.y) <= SUPPLY_RANGE ? ship : null;
 }
 
-function giveBack(game: Game, s: Structure, items: Cost): void {
-  const ship = supplier(game, s);
-  for (const [item, n] of costEntries(items)) {
-    const stowed = ship ? addItem(ship.hold, item, n) : 0;
-    if (n > stowed) dropItems(game, s.x, s.y, item, n - stowed, 2);
+/** A built storehouse and what it holds, if this structure is one. */
+function storehouseStore(s: Structure): Storage | null {
+  return s.built && STRUCTURES[s.kind].supplyRange ? s.storage : null;
+}
+
+/**
+ * Every store that can serve a site right now, nearest kind first: the ship
+ * lying close by, then any storehouse whose area covers the site.
+ */
+export function sources(game: Game, at: { x: number; y: number }, except: Structure | null = null): Storage[] {
+  const out: Storage[] = [];
+  const ship = supplier(game, at);
+  if (ship) out.push(ship.hold);
+  for (const s of game.structures) {
+    const store = s === except ? null : storehouseStore(s);
+    if (store && Math.hypot(s.x - at.x, s.y - at.y) <= STRUCTURES[s.kind].supplyRange!) out.push(store);
   }
+  return out;
+}
+
+function giveBack(game: Game, s: Structure, items: Cost): void {
+  // A structure being taken down cannot receive its own materials.
+  const stores = sources(game, s, s.demolish ? s : null);
+  for (const [item, n] of costEntries(items)) {
+    let left = n;
+    for (const store of stores) left -= addItem(store, item, left);
+    if (left > 0) dropItems(game, s.x, s.y, item, left, 2);
+  }
+}
+
+// --- Using storage ------------------------------------------------------------------
+
+/** The built chest or storehouse the player is standing at, if any. */
+export function nearContainer(game: Game): Structure | null {
+  const c = game.character;
+  if (c.aboard || c.swimming) return null;
+  let best: Structure | null = null;
+  let bestD = Infinity;
+  for (const s of game.structures) {
+    if (!s.built || !s.storage) continue;
+    const d = Math.hypot(s.x - c.x, s.y - c.y) - (STRUCTURES[s.kind].radius ?? 1);
+    if (d < 1.8 && d < bestD) {
+      bestD = d;
+      best = s;
+    }
+  }
+  return best;
+}
+
+/**
+ * What a container trades with when the player opens it. A storehouse serves
+ * its whole area, so it loads and unloads the player's ship when she lies
+ * stopped anywhere in it; otherwise, and for a chest, it is the player's pack.
+ */
+export function counterpart(game: Game, s: Structure): { storage: Storage; name: string } {
+  const range = STRUCTURES[s.kind].supplyRange;
+  const ship = game.player;
+  if (range && ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - s.x, ship.y - s.y) <= range) return { storage: ship.hold, name: "Ship's hold" };
+  return { storage: game.character.pack, name: 'On you' };
 }
 
 function finish(game: Game, s: Structure): void {
@@ -262,6 +331,9 @@ function finish(game: Game, s: Structure): void {
   } else if (s.upgrade) {
     s.kind = s.upgrade;
     s.upgrade = null;
+    // A bigger store keeps what it held.
+    const cap = STRUCTURES[s.kind].storage;
+    if (cap && s.storage) s.storage.capacity = cap;
   }
   s.delivered = {};
   s.missing = null;
@@ -286,8 +358,10 @@ export function stepStructures(game: Game, dt: number): void {
   if (game.workTimer > 0) return;
   for (const s of game.structures) {
     if (!hasJob(s)) continue;
-    const ship = supplier(game, s);
-    if (!ship) continue;
+    // A storehouse cannot build or improve itself out of its own stock while it is only a plan,
+    // but a built one may pay for its own upgrade.
+    const stores = sources(game, s, s.demolish ? s : null);
+    if (!stores.length) continue;
     if (s.demolish) {
       takeDown(game, s);
       game.workTimer = WORK_TIME;
@@ -298,7 +372,7 @@ export function stepStructures(game: Game, dt: number): void {
     for (const [item, n] of costEntries(jobCost(s))) {
       if ((s.delivered[item] ?? 0) >= n) continue;
       waiting = true;
-      if (removeItem(ship.hold, item, 1) === 0) {
+      if (!stores.some((store) => removeItem(store, item, 1) === 1)) {
         s.missing ??= item;
         continue;
       }
