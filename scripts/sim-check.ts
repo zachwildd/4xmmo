@@ -4,8 +4,7 @@ import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.t
 import { createGame, dropItems, GUN_RANGE, interact, orderFire, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageUsed } from '../src/sim/items.ts';
 import { BOAR, CRAB, spawnMonster } from '../src/sim/monsters.ts';
-import { createShip, shipSpeed, stepShip } from '../src/sim/ship.ts';
-import { windAt } from '../src/sim/wind.ts';
+import { createShip, shipSpeed, stepShip, topSpeed } from '../src/sim/ship.ts';
 import { collideShip, HOME, islandInCell, nearIsland, onLand } from '../src/sim/world.ts';
 
 const STEP = 1 / 60;
@@ -29,20 +28,39 @@ function run(seconds: number, setup: (s: ReturnType<typeof createShip>) => void,
   setup(s);
   let t = 0;
   for (let i = 0; i < seconds / STEP; i++) {
-    stepShip(s, { turn }, windAt(t), STEP);
+    stepShip(s, { turn }, STEP);
     collideShip(s, STEP);
     t += STEP;
   }
   return s;
 }
 
-const wind0 = windAt(0);
+const full = run(40, (s) => { s.sailNotch = 3; });
+check('full sail reaches top speed and holds it', Math.abs(shipSpeed(full) - topSpeed(BRIG)) < 0.01, `${shipSpeed(full).toFixed(2)} m/s`);
 
-const reach = run(40, (s) => { s.sailNotch = 3; s.heading = wind0.dir - Math.PI / 3; });
-check('tailwind gets up to speed', shipSpeed(reach) > 8 && shipSpeed(reach) < 13, `${shipSpeed(reach).toFixed(2)} m/s`);
+// Speed depends only on sail set: the same on every heading, and in proportion to the sail raised.
+{
+  const speeds = [0, 1, 2, 3, 4, 5].map((i) => shipSpeed(run(40, (s) => { s.sailNotch = 3; s.heading = i; })));
+  const notches = [1, 2, 3].map((n) => shipSpeed(run(40, (s) => { s.sailNotch = n; })));
+  check('speed is the same on every heading', Math.max(...speeds) - Math.min(...speeds) < 0.01, speeds.map((v) => v.toFixed(2)).join(', '));
+  check('speed is in proportion to sail raised', notches.every((v, i) => Math.abs(v - (topSpeed(BRIG) * (i + 1)) / 3) < 0.01), notches.map((v) => v.toFixed(2)).join(', ') + ' m/s at 1/3, 2/3, full');
+}
 
-const upwind = run(40, (s) => { s.sailNotch = 3; s.heading = wind0.dir + Math.PI; });
-check('dead upwind is slower but still sails', shipSpeed(upwind) > 4 && shipSpeed(upwind) < shipSpeed(reach) * 0.75, `${shipSpeed(upwind).toFixed(2)} m/s`);
+// Acceleration and deceleration are constant: equal speed gained or lost in equal times.
+{
+  const s = createShip(SPAWN.x, SPAWN.y);
+  s.sailNotch = 3; s.sail = 1;
+  const v: number[] = [];
+  for (let i = 0; i < 3 / STEP; i++) { stepShip(s, { turn: 0 }, STEP); if ((i + 1) % 60 === 0) v.push(shipSpeed(s)); }
+  for (let i = 0; i < 10 / STEP; i++) stepShip(s, { turn: 0 }, STEP);
+  s.sailNotch = 0; s.sail = 0;
+  const d: number[] = [shipSpeed(s)];
+  for (let i = 0; i < 3 / STEP; i++) { stepShip(s, { turn: 0 }, STEP); if ((i + 1) % 60 === 0) d.push(shipSpeed(s)); }
+  const up = [v[0], v[1] - v[0], v[2] - v[1]];
+  const down = [d[0] - d[1], d[1] - d[2], d[2] - d[3]];
+  const flat = (a: number[]) => Math.max(...a) - Math.min(...a) < 0.01;
+  check('acceleration and deceleration are constant', flat(up) && flat(down) && up[0] > 0.5 && down[0] > 0.5, `gains ${up[0].toFixed(2)} m/s each second, loses ${down[0].toFixed(2)}`);
+}
 
 // From a standstill with sails furled, hard-over rudder should still swing the bow.
 const pivot = run(6, (s) => { s.sailNotch = 0; }, 1);
@@ -51,9 +69,9 @@ check('can turn while stopped', Math.abs(pivot.heading + Math.PI / 2) > 1, `turn
 // Time to reach 80% of top speed from rest.
 {
   const s = createShip(SPAWN.x, SPAWN.y);
-  s.sailNotch = 3; s.heading = wind0.dir - Math.PI / 4;
+  s.sailNotch = 3;
   let t = 0;
-  while (shipSpeed(s) < shipSpeed(reach) * 0.8 && t < 60) { stepShip(s, { turn: 0 }, windAt(t), STEP); t += STEP; }
+  while (shipSpeed(s) < shipSpeed(full) * 0.8 && t < 60) { stepShip(s, { turn: 0 }, STEP); t += STEP; }
   check('gets under way quickly', t < 7, `${t.toFixed(1)} s to 80% of top speed`);
 }
 
@@ -72,10 +90,9 @@ if (target) {
   const isl = target;
   const s = createShip(SPAWN.x, SPAWN.y);
   s.heading = Math.atan2(isl.y - s.y, isl.x - s.x);
-  // Motor straight in with a fake tailwind so the test doesn't depend on wind angle.
   let hit = false;
   for (let i = 0; i < 600 / STEP && !hit; i++) {
-    stepShip(s, { turn: 0 }, { dir: s.heading, speed: 9 }, STEP);
+    stepShip(s, { turn: 0 }, STEP);
     collideShip(s, STEP);
     hit = s.aground;
   }
@@ -123,15 +140,14 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 }
 
 // --- Ship classes ----------------------------------------------------------------
-// Top speed and turning circle per class, same wind, full sail.
+// Top speed and turning circle per class at full sail.
 {
   const stats = [SLOOP, BRIG, GALLEON].map((cls) => {
     const s = createShip(SPAWN.x, SPAWN.y, 0, cls);
     s.sailNotch = 3;
-    s.heading = wind0.dir;
-    for (let i = 0; i < 30 / STEP; i++) stepShip(s, { turn: 0 }, wind0, STEP);
+    for (let i = 0; i < 30 / STEP; i++) stepShip(s, { turn: 0 }, STEP);
     const top = shipSpeed(s);
-    for (let i = 0; i < 10 / STEP; i++) stepShip(s, { turn: 1 }, wind0, STEP);
+    for (let i = 0; i < 10 / STEP; i++) stepShip(s, { turn: 1 }, STEP);
     return { cls, top, turnRate: Math.abs(s.angVel) };
   });
   const line = stats.map((r) => `${r.cls.name} ${r.top.toFixed(1)} m/s, ${((r.turnRate * 180) / Math.PI).toFixed(0)}°/s`).join(' | ');
@@ -593,7 +609,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   ship.x = HOME.pier.x1 + 60; ship.y = HOME.pier.y1 - 20; ship.heading = Math.PI; ship.sailNotch = 3;
   let minGap = 99;
   for (let i = 0; i < 30 / STEP; i++) {
-    stepShip(ship, { turn: 0 }, { dir: Math.PI, speed: 9 }, STEP);
+    stepShip(ship, { turn: 0 }, STEP);
     collideShip(ship, STEP);
     minGap = Math.min(minGap, Math.abs(ship.x - HOME.pier.x1));
   }

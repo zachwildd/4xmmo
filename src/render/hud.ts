@@ -7,14 +7,13 @@ import type { Storage } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
 import { SAIL_NOTCHES, shipSpeed } from '../sim/ship.ts';
 import type { Ship } from '../sim/ship.ts';
-import type { Wind } from '../sim/wind.ts';
 import type { Camera } from './scene.ts';
 
 const KNOTS = 1.944;
 const PANEL = 'rgba(8, 24, 36, 0.55)';
 const TEXT = '#e8f3f8';
 const DIM = 'rgba(232, 243, 248, 0.6)';
-const WIND = '#7fe0ff';
+const ACCENT = '#7fe0ff';
 const WARN = '#ffc857';
 const BAD = '#ff7a6b';
 const SHIP_BLUE = '#6aa5ff';
@@ -28,20 +27,12 @@ const FONT = 'system-ui, sans-serif';
 const PANEL_H = 192;
 const FOOT_PANEL_H = 126;
 
-function pointOfSail(offWind: number): string {
-  const deg = (offWind * 180) / Math.PI;
-  if (deg < 50) return 'Headwind';
-  if (deg < 115) return 'Crosswind';
-  return 'Tailwind';
-}
-
 export function drawHud(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   dpr: number,
   game: Game,
-  wind: Wind,
   cam: Camera,
   /** 0..1 progress of the hold-to-jump-overboard gesture. */
   hold = 0,
@@ -52,7 +43,7 @@ export function drawHud(
   for (const s of game.ships) {
     if (s !== ship && s.sinking === 0) drawEnemyMarker(ctx, w, h, cam, c, s);
   }
-  drawCompass(ctx, w - 92, 92, 58, ship, wind);
+  drawCompass(ctx, w - 92, 92, 58, ship);
 
   if (c.aboard) {
     drawPanel(ctx, 16, h - 16 - PANEL_H, ship);
@@ -297,7 +288,7 @@ function drawFootPanel(
   ctx.fillStyle = DIM;
   ctx.font = `600 10px ${FONT}`;
   ctx.fillText('OFF SHIP', px, y + 22);
-  ctx.fillStyle = c.swimming ? WIND : TEXT;
+  ctx.fillStyle = c.swimming ? ACCENT : TEXT;
   ctx.font = `600 22px ${FONT}`;
   ctx.fillText(c.swimming ? 'Swimming' : 'On foot', px, y + 48);
   ctx.fillStyle = DIM;
@@ -362,7 +353,6 @@ function drawCompass(
   cy: number,
   r: number,
   ship: Ship,
-  wind: Wind,
 ): void {
   ctx.fillStyle = PANEL;
   ctx.beginPath();
@@ -401,23 +391,6 @@ function drawCompass(
   ctx.fill();
   ctx.restore();
 
-  // Wind arrow: sits on the rim where the wind comes FROM, pointing the way it blows.
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(wind.dir);
-  ctx.fillStyle = WIND;
-  ctx.beginPath();
-  ctx.moveTo(-r + 12, 0);
-  ctx.lineTo(-r - 8, 8);
-  ctx.lineTo(-r - 3, 0);
-  ctx.lineTo(-r - 8, -8);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  ctx.fillStyle = WIND;
-  ctx.font = `600 12px ${FONT}`;
-  ctx.fillText(`Wind ${(wind.speed * KNOTS).toFixed(0)} kn`, cx, cy + r + 34);
 }
 
 function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, ship: Ship): void {
@@ -502,7 +475,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, ship: Sh
   }
 
   // Status line.
-  let status = pointOfSail(ship.offWind);
+  let status = ship.sail < ship.sailNotch / SAIL_NOTCHES - 0.02 ? 'Making sail' : 'Under sail';
   let color = TEXT;
   if (ship.sailNotch === 0 && ship.sail < 0.02) {
     status = 'Sails furled';

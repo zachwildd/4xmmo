@@ -1,6 +1,5 @@
 import type { GameEvent } from '../sim/game.ts';
 import { TAU } from '../sim/math.ts';
-import type { Wind } from '../sim/wind.ts';
 
 interface Particle {
   x: number;
@@ -16,8 +15,6 @@ interface Particle {
   alpha: number;
   ring: boolean;
   drag: number;
-  /** How much the particle is carried by the wind (smoke = 1, debris = 0). */
-  drift: number;
 }
 
 const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
@@ -31,7 +28,7 @@ export class Effects {
   }
 
   private add(p: Partial<Particle> & { x: number; y: number; life: number; color: string }): void {
-    this.ps.push({ vx: 0, vy: 0, age: 0, r0: 1, r1: 1, alpha: 1, ring: false, drag: 0, drift: 0, ...p });
+    this.ps.push({ vx: 0, vy: 0, age: 0, r0: 1, r1: 1, alpha: 1, ring: false, drag: 0, ...p });
   }
 
   private burst(x: number, y: number, n: number, speed: [number, number], p: Omit<Partial<Particle>, 'x' | 'y'> & { life: number; color: string }): void {
@@ -61,7 +58,6 @@ export class Effects {
             color: '228, 228, 222',
             alpha: 0.5,
             drag: 2,
-            drift: 1,
           });
         }
         break;
@@ -73,7 +69,7 @@ export class Effects {
       case 'hit':
         this.add({ x: e.x, y: e.y, life: 0.12, r0: 1.5, r1: 3, color: '255, 220, 150', alpha: 0.9 });
         this.burst(e.x, e.y, 7, [8, 22], { life: 0.7, r0: 0.5, r1: 0.2, color: '120, 80, 45', drag: 2 });
-        this.add({ x: e.x, y: e.y, life: 1.6, r0: 1, r1: 4.5, color: '70, 60, 55', alpha: 0.45, drag: 2, drift: 1 });
+        this.add({ x: e.x, y: e.y, life: 1.6, r0: 1, r1: 4.5, color: '70, 60, 55', alpha: 0.45, drag: 2 });
         break;
       case 'thud':
         this.burst(e.x, e.y, 4, [2, 7], { life: 0.9, r0: 0.8, r1: 2.6, color: '215, 195, 140', alpha: 0.7, drag: 3 });
@@ -99,16 +95,14 @@ export class Effects {
     }
   }
 
-  update(dt: number, wind: Wind): void {
-    const wx = Math.cos(wind.dir) * wind.speed * 0.3;
-    const wy = Math.sin(wind.dir) * wind.speed * 0.3;
+  update(dt: number): void {
     let n = 0;
     for (const p of this.ps) {
       p.age += dt;
       if (p.age >= p.life) continue;
       const k = Math.min(1, p.drag * dt);
-      p.vx += (wx * p.drift - p.vx) * k;
-      p.vy += (wy * p.drift - p.vy) * k;
+      p.vx -= p.vx * k;
+      p.vy -= p.vy * k;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       this.ps[n++] = p;

@@ -11,7 +11,6 @@ import { BRIG, ENEMY_CLASSES } from './classes.ts';
 import type { ShipClass } from './classes.ts';
 import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
 import type { Ship } from './ship.ts';
-import { windAt } from './wind.ts';
 import { collideShip, HOME, nearIsland } from './world.ts';
 
 // --- Gunnery tuning -----------------------------------------------------------
@@ -393,8 +392,6 @@ function separateShips(game: Game): void {
 }
 
 export function stepGame(game: Game, input: PlayerInput, dt: number): void {
-  const wind = windAt(game.time);
-
   for (const s of game.ships) {
     let turn = 0;
     if (s.sinking > 0) {
@@ -420,7 +417,7 @@ export function stepGame(game: Game, input: PlayerInput, dt: number): void {
       const ai = game.ai.get(s.id);
       if (ai) turn = aiTurn(s, ai, game.player, game.rng, dt);
     }
-    stepShip(s, { turn }, wind, dt);
+    stepShip(s, { turn }, dt);
     collideShip(s, dt);
     stepBatteries(game, s, dt);
   }

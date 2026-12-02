@@ -3,11 +3,10 @@ import type { Character } from '../sim/character.ts';
 import { DROP_LIFE, GUN_RANGE, GUN_SPREAD, SINK_TIME } from '../sim/game.ts';
 import type { Drop, Game } from '../sim/game.ts';
 import { bestWeapon, ITEMS } from '../sim/items.ts';
-import { hash2, TAU, wrapAngle } from '../sim/math.ts';
+import { hash2, TAU } from '../sim/math.ts';
 import { BOAR, SWING_TIME } from '../sim/monsters.ts';
 import type { Monster } from '../sim/monsters.ts';
 import type { Ship } from '../sim/ship.ts';
-import type { Wind } from '../sim/wind.ts';
 import { CELL, islandInCell, islandRadius, onLand, PIERS } from '../sim/world.ts';
 import type { Pier } from '../sim/world.ts';
 import type { Island } from '../sim/world.ts';
@@ -40,7 +39,6 @@ export function drawScene(
   dpr: number,
   cam: Camera,
   game: Game,
-  wind: Wind,
   wakes: Map<number, Wake>,
   effects: Effects,
 ): void {
@@ -71,7 +69,7 @@ export function drawScene(
     fillBlob(ctx, isl, 1.38, 'rgba(70, 170, 190, 0.28)');
     fillBlob(ctx, isl, 1.18, 'rgba(110, 205, 210, 0.35)');
   }
-  drawWaves(ctx, x0, y0, x1, y1, wind, t);
+  drawWaves(ctx, x0, y0, x1, y1, t);
   for (const wake of wakes.values()) wake.draw(ctx);
   for (const isl of islands) {
     fillBlob(ctx, isl, 1.03, '#f3e6bd');
@@ -86,7 +84,7 @@ export function drawScene(
   }
   if (game.character.atHelm) drawFiringArcs(ctx, game.player);
   for (const ship of game.ships) {
-    drawShip(ctx, ship, wind, t, ship === game.player ? PLAYER : ENEMY);
+    drawShip(ctx, ship, t, ship === game.player ? PLAYER : ENEMY);
   }
   for (const m of game.monsters) {
     if (m.x > x0 - 3 && m.x < x1 + 3 && m.y > y0 - 3 && m.y < y1 + 3) drawMonster(ctx, m, t);
@@ -612,18 +610,20 @@ function fillBlob(ctx: CanvasRenderingContext2D, isl: Island, scale: number, fil
   ctx.fill();
 }
 
-/** Wave crests: short arcs that fade in, drift downwind, and fade out. */
+/** The way the swell rolls. Only for looks: nothing in the sim depends on it. */
+const SWELL_DIR = -0.6;
+
+/** Wave crests: short arcs that fade in, drift with the swell, and fade out. */
 function drawWaves(
   ctx: CanvasRenderingContext2D,
   x0: number,
   y0: number,
   x1: number,
   y1: number,
-  wind: Wind,
   t: number,
 ): void {
-  const wx = Math.cos(wind.dir);
-  const wy = Math.sin(wind.dir);
+  const wx = Math.cos(SWELL_DIR);
+  const wy = Math.sin(SWELL_DIR);
   ctx.lineWidth = 0.7;
   ctx.lineCap = 'round';
   for (let cy = Math.floor(y0 / WAVE_CELL) - 1; cy <= Math.floor(y1 / WAVE_CELL) + 1; cy++) {
@@ -661,7 +661,6 @@ function hullPath(ctx: CanvasRenderingContext2D, L: number, B: number): void {
 function drawShip(
   ctx: CanvasRenderingContext2D,
   ship: Ship,
-  wind: Wind,
   t: number,
   pal: Palette,
 ): void {
@@ -742,17 +741,14 @@ function drawShip(
   ctx.stroke();
 
   // Masts, yards and sails.
-  const luffing = ship.drive < 0.05;
   for (let i = 0; i < masts.length; i++) {
     const m = masts[i];
     ctx.save();
     ctx.translate(m.x, 0);
-    ctx.rotate(ship.brace);
     if (ship.sail > 0.02) {
-      // Seen from above a square sail is a crescent bellying downwind of its yard.
+      // Seen from above a square sail is a crescent bellying forward of its yard.
       const half = m.yard * 0.94;
-      const flutter = luffing ? Math.sin(t * 9 + i * 2) * 0.9 : Math.sin(t * 2.3 + i) * 0.15;
-      const belly = ship.sail * (0.8 + 3.6 * ship.drive) + flutter;
+      const belly = ship.sail * 4 + Math.sin(t * 2.3 + i) * 0.15;
       ctx.beginPath();
       ctx.moveTo(0, -half);
       ctx.quadraticCurveTo(belly * 2, 0, 0, half);
@@ -778,8 +774,8 @@ function drawShip(
     ctx.fill();
   }
 
-  // Pennant on the mainmast streams with the wind.
-  const rel = wrapAngle(wind.dir - ship.heading);
+  // Pennant on the mainmast streams aft, swinging out a little in a turn.
+  const rel = Math.PI + ship.angVel * 0.9;
   ctx.save();
   const main = masts.reduce((a, b) => (b.yard > a.yard ? b : a));
   ctx.translate(main.x, 0);

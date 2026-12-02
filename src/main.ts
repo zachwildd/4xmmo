@@ -11,7 +11,6 @@ import type { ItemId } from './sim/items.ts';
 import { clamp } from './sim/math.ts';
 import { BOAR, CRAB, spawnMonster } from './sim/monsters.ts';
 import { SAIL_NOTCHES } from './sim/ship.ts';
-import { windAt } from './sim/wind.ts';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -219,7 +218,7 @@ function step(input: PlayerInput): void {
     notify(e);
   }
   game.events.length = 0;
-  effects.update(STEP, windAt(game.time));
+  effects.update(STEP);
   for (const s of game.ships) {
     let wake = wakes.get(s.id);
     if (!wake) wakes.set(s.id, (wake = new Wake()));
@@ -280,9 +279,8 @@ function frame(now: number): void {
   const targetZoom = zoom[mode()];
   cam.zoom *= Math.pow(targetZoom / cam.zoom, 1 - Math.exp(-4 * frameDt));
 
-  const wind = windAt(game.time);
-  drawScene(ctx, width, height, dpr, cam, game, wind, wakes, effects);
-  drawHud(ctx, width, height, dpr, game, wind, cam, hold);
+  drawScene(ctx, width, height, dpr, cam, game, wakes, effects);
+  drawHud(ctx, width, height, dpr, game, cam, hold);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
