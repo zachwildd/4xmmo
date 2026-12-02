@@ -1,7 +1,7 @@
 import { clamp, wrapAngle } from './math.ts';
 import { SAIL_NOTCHES } from './ship.ts';
 import type { Ship } from './ship.ts';
-import { nearIsland } from './world.ts';
+import { nearLand } from './world.ts';
 
 /**
  * A patrol: hold a course for a while, dodge islands, never stray far from the player.
@@ -46,7 +46,7 @@ export function aiTurn(
   const fx = Math.cos(ship.heading);
   const fy = Math.sin(ship.heading);
   for (const d of [0, 60, 130]) {
-    const isl = nearIsland(ship.x + fx * d, ship.y + fy * d, 35);
+    const isl = nearLand(ship.x + fx * d, ship.y + fy * d, 35);
     if (!isl) continue;
     const toStarboard = fx * (isl.y - ship.y) - fy * (isl.x - ship.x) > 0;
     const turn = toStarboard ? -1 : 1;

@@ -8,7 +8,7 @@ import type { ShipClass } from './classes.ts';
 import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
 import type { Ship } from './ship.ts';
 import { windAt } from './wind.ts';
-import { collideShip, nearIsland, SPAWN } from './world.ts';
+import { collideShip, HOME, nearIsland } from './world.ts';
 
 // --- Gunnery tuning -----------------------------------------------------------
 const MUZZLE_SPEED = 120;
@@ -66,8 +66,19 @@ export interface PlayerInput {
   moveY?: number;
 }
 
-export function createGame(seed = 1): Game {
-  const player = createShip(SPAWN.x, SPAWN.y, 0, BRIG);
+/**
+ * `start` is where the player begins: 'home' puts them on the beach of the home
+ * island with their ship berthed at the pier; a point puts them at the helm of
+ * their ship at that spot, under sail (used by tests and debugging).
+ */
+export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 'home'): Game {
+  const atHome = start === 'home';
+  const berth = atHome ? HOME.berth : start;
+  const player = createShip(berth.x, berth.y, 0, BRIG);
+  if (atHome) {
+    player.heading = HOME.berth.heading;
+    player.sailNotch = 0;
+  }
   const game: Game = {
     time: 0,
     player,
@@ -82,6 +93,16 @@ export function createGame(seed = 1): Game {
     nextId: 1,
     character: createCharacter(player),
   };
+  if (atHome) {
+    const c = game.character;
+    c.aboard = false;
+    c.atHelm = false;
+    c.x = HOME.spawn.x;
+    c.y = HOME.spawn.y;
+    c.vx = 0;
+    c.vy = 0;
+    c.facing = HOME.spawn.facing;
+  }
   // Start with one of each so every class is on show.
   for (const cls of ENEMY_CLASSES) spawnEnemy(game, cls);
   return game;

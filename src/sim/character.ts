@@ -1,6 +1,6 @@
 import { approach } from './math.ts';
 import type { Ship } from './ship.ts';
-import { islandRadius, nearIsland } from './world.ts';
+import { islandRadius, nearIsland, onLand } from './world.ts';
 
 // The player's own body. It lives in the same world, at the same scale, as the
 // ships: there is no separate "land map". It is always in one of three places:
@@ -161,8 +161,11 @@ export function goOverboard(c: Character, ship: Ship): void {
 
   let side = c.ly >= 0 ? 1 : -1;
   if (Math.abs(c.ly) < 0.3) {
+    // Something to step onto on one side only (a pier, a beach)? Go that way.
+    const dry = (s: number) => onLand(at(s).x, at(s).y);
     const isl = nearIsland(ship.x, ship.y, 150);
-    if (isl) {
+    if (dry(1) !== dry(-1)) side = dry(1) ? 1 : -1;
+    else if (isl) {
       const shoreGap = (s: number) => {
         const p = at(s);
         return Math.hypot(p.x - isl.x, p.y - isl.y) - islandRadius(isl, Math.atan2(p.y - isl.y, p.x - isl.x));
@@ -178,7 +181,7 @@ export function goOverboard(c: Character, ship: Ship): void {
   c.facing = Math.atan2(ry * side, rx * side);
   c.aboard = false;
   c.atHelm = false;
-  c.swimming = !nearIsland(c.x, c.y, 0);
+  c.swimming = !onLand(c.x, c.y);
 }
 
 /** Is someone already steering? Always false until ships can carry other crew. */
@@ -249,7 +252,7 @@ function stepOnDeck(c: Character, input: MoveInput, ship: Ship, dt: number): voi
 }
 
 function stepInWorld(c: Character, input: MoveInput, ships: Ship[], dt: number): void {
-  c.swimming = !nearIsland(c.x, c.y, 0);
+  c.swimming = !onLand(c.x, c.y);
   const speed = c.swimming ? SWIM_SPEED : WALK_SPEED;
   const accel = (c.swimming ? SWIM_ACCEL : WALK_ACCEL) * dt;
 

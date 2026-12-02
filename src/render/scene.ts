@@ -5,7 +5,8 @@ import type { Game } from '../sim/game.ts';
 import { hash2, TAU, wrapAngle } from '../sim/math.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Wind } from '../sim/wind.ts';
-import { CELL, islandInCell, islandRadius } from '../sim/world.ts';
+import { CELL, islandInCell, islandRadius, PIERS } from '../sim/world.ts';
+import type { Pier } from '../sim/world.ts';
 import type { Island } from '../sim/world.ts';
 import type { Effects } from './effects.ts';
 import type { Wake } from './wake.ts';
@@ -76,6 +77,7 @@ export function drawScene(
     fillBlob(ctx, isl, 0.55, '#5a8f4a');
     drawDecor(ctx, isl, x0, y0, x1, y1);
   }
+  for (const pier of PIERS) drawPier(ctx, pier);
   if (game.character.atHelm) drawFiringArcs(ctx, game.player);
   for (const ship of game.ships) {
     drawShip(ctx, ship, wind, t, ship === game.player ? PLAYER : ENEMY);
@@ -83,6 +85,39 @@ export function drawScene(
   drawCharacter(ctx, game.character, t);
   drawBalls(ctx, game);
   effects.draw(ctx);
+}
+
+/** A plank walkway on posts. */
+function drawPier(ctx: CanvasRenderingContext2D, p: Pier): void {
+  const len = Math.hypot(p.x1 - p.x0, p.y1 - p.y0);
+  const hw = p.width / 2;
+  ctx.save();
+  ctx.translate(p.x0, p.y0);
+  ctx.rotate(Math.atan2(p.y1 - p.y0, p.x1 - p.x0));
+  // Shadow on the water, then posts, then the deck.
+  ctx.fillStyle = 'rgba(0, 20, 35, 0.22)';
+  ctx.fillRect(0.8, -hw + 1, len, p.width);
+  ctx.fillStyle = '#4a3220';
+  for (let x = 4; x <= len; x += 8) {
+    ctx.beginPath();
+    ctx.arc(x, -hw - 0.15, 0.45, 0, TAU);
+    ctx.arc(x, hw + 0.15, 0.45, 0, TAU);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#a8845a';
+  ctx.fillRect(0, -hw, len, p.width);
+  ctx.strokeStyle = 'rgba(70, 45, 20, 0.45)';
+  ctx.lineWidth = 0.08;
+  ctx.beginPath();
+  for (let x = 0.8; x < len; x += 0.8) {
+    ctx.moveTo(x, -hw);
+    ctx.lineTo(x, hw);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = '#5b3a21';
+  ctx.lineWidth = 0.25;
+  ctx.strokeRect(0, -hw, len, p.width);
+  ctx.restore();
 }
 
 interface Decor {

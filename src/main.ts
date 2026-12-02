@@ -27,7 +27,14 @@ window.addEventListener('resize', resize);
 resize();
 
 // --- State ------------------------------------------------------------------
-let game = createGame();
+// &at=x,y (debug) starts at the helm at that point instead of on the home beach.
+const params = new URLSearchParams(location.search);
+function newGame() {
+  if (!params.has('at')) return createGame();
+  const [x, y] = (params.get('at') || '').split(',').map(Number);
+  return createGame(1, { x: x || 0, y: y || 0 });
+}
+let game = newGame();
 const wakes = new Map<number, Wake>();
 const effects = new Effects();
 // Sailing, walking the deck and walking ashore want different scales, so each remembers its own zoom.
@@ -95,7 +102,7 @@ window.addEventListener('keydown', (e) => {
       }
       break;
     case 'KeyR':
-      game = createGame();
+      game = newGame();
       wakes.clear();
       effects.clear();
       refreshHelp();
@@ -176,13 +183,6 @@ function step(input: PlayerInput): void {
 // Debug: ?warp=20 fast-forwards the sim 20 s before the first frame.
 // &turn=1 holds the rudder over meanwhile; &fire=1 fires every loaded broadside;
 // &zoom=1 sets the starting zoom.
-const params = new URLSearchParams(location.search);
-// &at=x,y moves the player's ship there first.
-if (params.has('at')) {
-  const [ax, ay] = (params.get('at') || '').split(',').map(Number);
-  game.player.x = ax;
-  game.player.y = ay;
-}
 const warpTurn = clamp(Number(params.get('turn')) || 0, -1, 1);
 for (let i = 0; i < (Number(params.get('warp')) || 0) / STEP; i++) {
   if (params.has('fire')) {
@@ -195,8 +195,8 @@ for (let i = 0; i < (Number(params.get('warp')) || 0) / STEP; i++) {
 // &ashore=x,y goes over the side instead and swims / walks that direction.
 if (params.has('deck') || params.has('ashore')) {
   const [mx, my] = (params.get('deck') || params.get('ashore') || '').split(',').map(Number);
-  interact(game);
-  if (params.has('ashore')) goOverboard(game.character, game.player);
+  if (game.character.atHelm) interact(game);
+  if (params.has('ashore') && game.character.aboard) goOverboard(game.character, game.player);
   for (let i = 0; i < (Number(params.get('walk')) || 4) / STEP; i++) step({ turn: 0, moveX: mx || 0, moveY: my || 0 });
   refreshHelp();
 }

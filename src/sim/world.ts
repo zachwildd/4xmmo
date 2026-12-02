@@ -1,3 +1,4 @@
+import { BRIG } from './classes.ts';
 import { hash2 } from './math.ts';
 import type { Ship } from './ship.ts';
 
@@ -5,7 +6,6 @@ import type { Ship } from './ship.ts';
 // so every client (and eventually the server) agrees on the map from the seed alone.
 
 export const CELL = 700;
-export const SPAWN = { x: CELL / 2, y: CELL / 2 };
 const ISLAND_CHANCE = 0.45;
 
 interface Harmonic {
@@ -29,20 +29,21 @@ export function islandInCell(cx: number, cy: number): Island | null {
   if (isl !== undefined) return isl;
 
   isl = null;
-  const isSpawnCell = cx === 0 && cy === 0;
-  if (!isSpawnCell && hash2(cx, cy, 0) < ISLAND_CHANCE) {
+  // Cell (0, 0) always holds the home island: a big, fairly round one in the middle of the cell.
+  const isHome = cx === 0 && cy === 0;
+  if (isHome || hash2(cx, cy, 0) < ISLAND_CHANCE) {
     const harmonics: Harmonic[] = [];
     for (let i = 0; i < 3; i++) {
       harmonics.push({
         k: i + 2,
-        amp: (0.22 * hash2(cx, cy, 10 + i)) / (i + 1),
+        amp: ((isHome ? 0.12 : 0.22) * hash2(cx, cy, 10 + i)) / (i + 1),
         phase: hash2(cx, cy, 20 + i) * Math.PI * 2,
       });
     }
     isl = {
-      x: (cx + 0.3 + 0.4 * hash2(cx, cy, 1)) * CELL,
-      y: (cy + 0.3 + 0.4 * hash2(cx, cy, 2)) * CELL,
-      r: 60 + 90 * hash2(cx, cy, 3),
+      x: (cx + (isHome ? 0.5 : 0.3 + 0.4 * hash2(cx, cy, 1))) * CELL,
+      y: (cy + (isHome ? 0.5 : 0.3 + 0.4 * hash2(cx, cy, 2))) * CELL,
+      r: isHome ? 130 : 60 + 90 * hash2(cx, cy, 3),
       harmonics,
     };
   }
@@ -73,7 +74,77 @@ export function nearIsland(x: number, y: number, margin: number): Island | null 
   return null;
 }
 
-/** Push the ship out of any island it has run into. Sets ship.aground. */
+// --- Piers ---------------------------------------------------------------------
+// The first thing built on land. A pier is a straight walkway from the beach out
+// into water deep enough to berth a ship: people walk on it, ships bump into it.
+
+export interface Pier {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  width: number;
+  /** The island it is built on. */
+  island: Island;
+}
+
+/** Closest point on a pier's centreline, and the distance to it. */
+function pierClosest(p: Pier, x: number, y: number): { x: number; y: number; d: number } {
+  const ax = p.x1 - p.x0;
+  const ay = p.y1 - p.y0;
+  const t = Math.max(0, Math.min(1, ((x - p.x0) * ax + (y - p.y0) * ay) / (ax * ax + ay * ay)));
+  const cx = p.x0 + ax * t;
+  const cy = p.y0 + ay * t;
+  return { x: cx, y: cy, d: Math.hypot(x - cx, y - cy) };
+}
+
+/** Where a new game starts: the home island, its pier, the ship's berth and where the player stands. */
+function makeHome() {
+  const island = islandInCell(0, 0)!;
+  const angle = Math.PI / 2; // the pier runs due south off the beach
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const shore = islandRadius(island, angle);
+  // A point `out` metres from the island centre along the pier, `side` metres to its east.
+  const at = (out: number, side = 0) => ({
+    x: island.x + dx * out + dy * side,
+    y: island.y + dy * out - dx * side,
+  });
+  const width = 4;
+  const start = at(shore - 8);
+  const end = at(shore + 45);
+  const pier: Pier = { x0: start.x, y0: start.y, x1: end.x, y1: end.y, width, island };
+  return {
+    island,
+    pier,
+    /** Alongside the outer end of the pier, bow pointing out to sea. */
+    berth: { ...at(shore + 29, width / 2 + 0.5 + BRIG.beam / 2), heading: angle },
+    /** On the beach at the foot of the pier, looking down it. */
+    spawn: { ...at(shore - 12), facing: angle },
+  };
+}
+export const HOME = makeHome();
+export const PIERS: Pier[] = [HOME.pier];
+
+/** Can a person stand here? Islands and piers count. */
+export function onLand(x: number, y: number): boolean {
+  if (nearIsland(x, y, 0)) return true;
+  for (const p of PIERS) if (pierClosest(p, x, y).d <= p.width / 2) return true;
+  return false;
+}
+
+/**
+ * Like nearIsland, but piers count too. Returns the island to steer away from
+ * (for a pier, the island it is built on).
+ */
+export function nearLand(x: number, y: number, margin: number): Island | null {
+  const isl = nearIsland(x, y, margin);
+  if (isl) return isl;
+  for (const p of PIERS) if (pierClosest(p, x, y).d <= p.width / 2 + margin) return p.island;
+  return null;
+}
+
+/** Push the ship out of any island or pier it has run into. Sets ship.aground. */
 export function collideShip(s: Ship, dt: number): void {
   s.aground = false;
   const cx = Math.floor(s.x / CELL);
@@ -109,6 +180,31 @@ export function collideShip(s: Ship, dt: number): void {
         s.vy *= k;
         s.aground = true;
       }
+    }
+  }
+
+  // Piers: same three-point test against the walkway.
+  for (const p of PIERS) {
+    for (let k = -1; k <= 1; k++) {
+      const off = k * s.cls.length * 0.4;
+      const px = s.x + fx * off;
+      const py = s.y + fy * off;
+      const c = pierClosest(p, px, py);
+      const min = p.width / 2 + s.cls.beam * 0.4;
+      if (c.d >= min || c.d < 1e-6) continue;
+      const nx = (px - c.x) / c.d;
+      const ny = (py - c.y) / c.d;
+      s.x += nx * (min - c.d);
+      s.y += ny * (min - c.d);
+      const vn = s.vx * nx + s.vy * ny;
+      if (vn < 0) {
+        s.vx -= vn * nx;
+        s.vy -= vn * ny;
+      }
+      const drag = Math.max(0, 1 - 2 * dt);
+      s.vx *= drag;
+      s.vy *= drag;
+      s.aground = true;
     }
   }
 }

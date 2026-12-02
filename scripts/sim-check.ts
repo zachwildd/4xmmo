@@ -4,9 +4,18 @@ import { availableAction, goOverboard } from '../src/sim/character.ts';
 import { createGame, GUN_RANGE, interact, orderFire, stepGame } from '../src/sim/game.ts';
 import { createShip, shipSpeed, stepShip } from '../src/sim/ship.ts';
 import { windAt } from '../src/sim/wind.ts';
-import { collideShip, islandInCell, SPAWN } from '../src/sim/world.ts';
+import { collideShip, HOME, islandInCell, nearIsland, onLand } from '../src/sim/world.ts';
 
 const STEP = 1 / 60;
+
+// Open water for the sailing and gunnery checks: the first cell centre with no island within 450 m.
+let SPAWN = { x: 0, y: 0 };
+search: for (let r = 1; r < 8; r++)
+  for (let cy = -r; cy <= r; cy++)
+    for (let cx = -r; cx <= r; cx++) {
+      const p = { x: (cx + 0.5) * 700, y: (cy + 0.5) * 700 };
+      if (!nearIsland(p.x, p.y, 450)) { SPAWN = p; break search; }
+    }
 let failures = 0;
 function check(name: string, ok: boolean, detail: string): void {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} — ${detail}`);
@@ -77,7 +86,7 @@ if (target) {
 // --- Gunnery -------------------------------------------------------------------
 // A motionless hulk `dist` metres off the player's starboard beam.
 function gunnery(dist: number, side: 0 | 1) {
-  const g = createGame();
+  const g = createGame(1, SPAWN);
   g.ships.length = 1;
   g.ai.clear();
   g.maxEnemies = 1;
@@ -130,7 +139,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 // A sloop turns away when the player closes in; a brig does not care.
 {
   const closing = (cls: typeof SLOOP) => {
-    const g = createGame();
+    const g = createGame(1, SPAWN);
     g.ships.length = 1;
     g.ai.clear();
     g.maxEnemies = 1;
@@ -149,7 +158,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
 // Starts with one of each class, and replaces losses to keep the count up.
 {
-  const g = createGame();
+  const g = createGame(1, SPAWN);
   const names = g.ships.slice(1).map((s) => s.cls.name).sort().join(', ');
   check('starts with one of each enemy class', g.ships.length === 1 + ENEMY_CLASSES.length, names);
   g.ships[1].hp = 0;
@@ -161,7 +170,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 // More guns per side means more hits per broadside.
 {
   const hits = (cls: typeof SLOOP) => {
-    const g = createGame();
+    const g = createGame(1, SPAWN);
     g.ships.length = 1;
     g.ai.clear();
     g.maxEnemies = 1;
@@ -182,7 +191,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
 // Let the AI patrol for 10 minutes: every class should keep moving and stay in touch.
 {
-  const g = createGame();
+  const g = createGame(1, SPAWN);
   g.player.sailNotch = 0;
   const enemies = g.ships.slice(1);
   const aground = enemies.map(() => 0);
@@ -203,7 +212,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
 // --- Deck walking and going ashore -------------------------------------------------
 {
-  const g = createGame();
+  const g = createGame(1, SPAWN);
   g.maxEnemies = 0;
   g.ships.length = 1;
   g.ai.clear();
@@ -316,6 +325,49 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     }
     check('swim to an island, walk across it, swim off the far side', wasSwimmingFirst && walked && swamAfter && Math.abs(topWalk - 5) < 0.05, `walk speed ${topWalk.toFixed(2)} m/s`);
   }
+}
+
+// --- Starting at home ----------------------------------------------------------------
+{
+  const g = createGame();
+  g.maxEnemies = 0;
+  g.ships.length = 1;
+  g.ai.clear();
+  const ship = g.player;
+  const c = g.character;
+  const berth = { x: ship.x, y: ship.y };
+  check('starts on the home beach, off the ship', !c.aboard && !c.atHelm && !!nearIsland(c.x, c.y, 0), `${Math.hypot(c.x - ship.x, c.y - ship.y).toFixed(0)} m from the ship`);
+
+  for (let i = 0; i < 20 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  const drift = Math.hypot(ship.x - berth.x, ship.y - berth.y);
+  check('ship stays in its berth', drift < 0.5 && !ship.aground, `drifted ${drift.toFixed(2)} m`);
+
+  // Walk down the pier: dry all the way, and able to board from it.
+  let wet = 0, t = 0;
+  while (availableAction(c, ship) !== 'board' && t < 30) {
+    stepGame(g, { turn: 0, moveX: HOME.pier.x1 - c.x, moveY: HOME.pier.y1 - c.y }, STEP);
+    if (c.swimming) wet++;
+    t += STEP;
+  }
+  const onPier = !nearIsland(c.x, c.y, 0) && onLand(c.x, c.y);
+  check('can walk down the pier without getting wet', wet === 0 && t < 30, `reached boarding range in ${t.toFixed(1)} s`);
+  const boarded = interact(g);
+  check('boards from the pier and takes the helm', onPier && boarded === 'board' && c.atHelm, `action ${boarded}`);
+
+  // Jumping from the helm should land on the pier, not in the water on the far side.
+  goOverboard(c, ship);
+  check('going overboard at the berth steps onto the pier', !c.swimming && onLand(c.x, c.y), c.swimming ? 'landed in the water' : 'landed dry');
+
+  // Sail out, come back and ram the pier side-on: the ship must not pass through it.
+  interact(g);
+  ship.x = HOME.pier.x1 + 60; ship.y = HOME.pier.y1 - 20; ship.heading = Math.PI; ship.sailNotch = 3;
+  let minGap = 99;
+  for (let i = 0; i < 30 / STEP; i++) {
+    stepShip(ship, { turn: 0 }, { dir: Math.PI, speed: 9 }, STEP);
+    collideShip(ship, STEP);
+    minGap = Math.min(minGap, Math.abs(ship.x - HOME.pier.x1));
+  }
+  check('ships cannot sail through the pier', ship.x > HOME.pier.x1 && minGap > HOME.pier.width / 2, `stopped ${minGap.toFixed(1)} m from its centreline`);
 }
 
 process.exit(failures ? 1 : 0);
