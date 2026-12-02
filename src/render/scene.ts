@@ -1,0 +1,451 @@
+import { CHARACTER_RADIUS } from '../sim/character.ts';
+import type { Character } from '../sim/character.ts';
+import { GUN_RANGE, GUN_SPREAD, SINK_TIME } from '../sim/game.ts';
+import type { Game } from '../sim/game.ts';
+import { hash2, TAU, wrapAngle } from '../sim/math.ts';
+import type { Ship } from '../sim/ship.ts';
+import type { Wind } from '../sim/wind.ts';
+import { CELL, islandInCell, islandRadius } from '../sim/world.ts';
+import type { Island } from '../sim/world.ts';
+import type { Effects } from './effects.ts';
+import type { Wake } from './wake.ts';
+
+interface Palette {
+  hull: string;
+  deck: string;
+  sail: string;
+  pennant: string;
+}
+const PLAYER: Palette = { hull: '#5b3a21', deck: '#b98f5e', sail: '#f4ecd8', pennant: '#2f6fd6' };
+const ENEMY: Palette = { hull: '#33241f', deck: '#8f7358', sail: '#cdb99a', pennant: '#d6392e' };
+
+export interface Camera {
+  x: number;
+  y: number;
+  /** Pixels per metre. */
+  zoom: number;
+}
+
+const WATER = '#1c5878';
+const WAVE_CELL = 60;
+
+export function drawScene(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  dpr: number,
+  cam: Camera,
+  game: Game,
+  wind: Wind,
+  wakes: Map<number, Wake>,
+  effects: Effects,
+): void {
+  const t = game.time;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = WATER;
+  ctx.fillRect(0, 0, w, h);
+
+  // World space from here on.
+  const z = cam.zoom * dpr;
+  ctx.setTransform(z, 0, 0, z, (w / 2) * dpr - cam.x * z, (h / 2) * dpr - cam.y * z);
+  const halfW = w / 2 / cam.zoom;
+  const halfH = h / 2 / cam.zoom;
+  const x0 = cam.x - halfW;
+  const x1 = cam.x + halfW;
+  const y0 = cam.y - halfH;
+  const y1 = cam.y + halfH;
+
+  const islands: Island[] = [];
+  for (let cy = Math.floor(y0 / CELL) - 1; cy <= Math.floor(y1 / CELL) + 1; cy++) {
+    for (let cx = Math.floor(x0 / CELL) - 1; cx <= Math.floor(x1 / CELL) + 1; cx++) {
+      const isl = islandInCell(cx, cy);
+      if (isl) islands.push(isl);
+    }
+  }
+
+  for (const isl of islands) {
+    fillBlob(ctx, isl, 1.38, 'rgba(70, 170, 190, 0.28)');
+    fillBlob(ctx, isl, 1.18, 'rgba(110, 205, 210, 0.35)');
+  }
+  drawWaves(ctx, x0, y0, x1, y1, wind, t);
+  for (const wake of wakes.values()) wake.draw(ctx);
+  for (const isl of islands) {
+    fillBlob(ctx, isl, 1.03, '#f3e6bd');
+    fillBlob(ctx, isl, 1.0, '#e2cf9a');
+    fillBlob(ctx, isl, 0.8, '#78a85a');
+    fillBlob(ctx, isl, 0.55, '#5a8f4a');
+    drawDecor(ctx, isl, x0, y0, x1, y1);
+  }
+  if (game.character.aboard) drawFiringArcs(ctx, game.player);
+  for (const ship of game.ships) {
+    drawShip(ctx, ship, wind, t, ship === game.player ? PLAYER : ENEMY);
+  }
+  drawCharacter(ctx, game.character, t);
+  drawBalls(ctx, game);
+  effects.draw(ctx);
+}
+
+interface Decor {
+  x: number;
+  y: number;
+  r: number;
+  bush: boolean;
+}
+const decorCache = new WeakMap<Island, Decor[]>();
+const DECOR_GRID = 9;
+
+/** Bushes inland and rocks on the beach, so the ground has landmarks when you walk on it. */
+function islandDecor(isl: Island): Decor[] {
+  let list = decorCache.get(isl);
+  if (list) return list;
+  list = [];
+  const reach = Math.ceil((isl.r * 1.3) / DECOR_GRID);
+  const gx0 = Math.round(isl.x / DECOR_GRID);
+  const gy0 = Math.round(isl.y / DECOR_GRID);
+  for (let gy = gy0 - reach; gy <= gy0 + reach; gy++) {
+    for (let gx = gx0 - reach; gx <= gx0 + reach; gx++) {
+      const x = (gx + hash2(gx, gy, 31)) * DECOR_GRID;
+      const y = (gy + hash2(gx, gy, 32)) * DECOR_GRID;
+      const dx = x - isl.x;
+      const dy = y - isl.y;
+      const f = Math.hypot(dx, dy) / islandRadius(isl, Math.atan2(dy, dx));
+      const pick = hash2(gx, gy, 33);
+      if (f < 0.74 && pick < 0.45) list.push({ x, y, r: 1.1 + 1.5 * hash2(gx, gy, 34), bush: true });
+      else if (f > 0.83 && f < 0.96 && pick < 0.12) list.push({ x, y, r: 0.4 + 0.7 * hash2(gx, gy, 34), bush: false });
+    }
+  }
+  decorCache.set(isl, list);
+  return list;
+}
+
+function drawDecor(
+  ctx: CanvasRenderingContext2D,
+  isl: Island,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): void {
+  for (const d of islandDecor(isl)) {
+    if (d.x < x0 - 4 || d.x > x1 + 4 || d.y < y0 - 4 || d.y > y1 + 4) continue;
+    ctx.fillStyle = 'rgba(20, 40, 20, 0.2)';
+    ctx.beginPath();
+    ctx.arc(d.x + d.r * 0.25, d.y + d.r * 0.35, d.r, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = d.bush ? '#3f7a3a' : '#9a968c';
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, d.r, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = d.bush ? '#559447' : '#b8b4a8';
+    ctx.beginPath();
+    ctx.arc(d.x - d.r * 0.2, d.y - d.r * 0.25, d.r * 0.55, 0, TAU);
+    ctx.fill();
+  }
+}
+
+/** The player's body, seen from above: shoulders and a head, or just a head when swimming. */
+function drawCharacter(ctx: CanvasRenderingContext2D, c: Character, t: number): void {
+  // Drawn a little larger than the collision size so the figure reads clearly.
+  const r = CHARACTER_RADIUS * 1.35;
+  const moving = Math.hypot(c.vx, c.vy) > 0.3 && !c.aboard;
+  ctx.save();
+  ctx.translate(c.x, c.y);
+
+  if (c.swimming) {
+    // Ripples spreading from the swimmer.
+    ctx.lineWidth = 0.08;
+    for (let i = 0; i < 2; i++) {
+      const p = (t * (moving ? 1.1 : 0.5) + i * 0.5) % 1;
+      ctx.strokeStyle = `rgba(235, 248, 252, ${0.55 * (1 - p)})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * (0.9 + 2.2 * p), 0, TAU);
+      ctx.stroke();
+    }
+    ctx.rotate(c.facing);
+    // Arms paddling just under the surface.
+    const stroke = moving ? Math.sin(t * 7) * 0.5 : 0.15;
+    ctx.strokeStyle = 'rgba(225, 180, 140, 0.55)';
+    ctx.lineWidth = 0.22;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.6);
+    ctx.lineTo(r * (0.5 + stroke), -r * 1.3);
+    ctx.moveTo(0, r * 0.6);
+    ctx.lineTo(r * (0.5 - stroke), r * 1.3);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = 'rgba(0, 20, 20, 0.25)';
+    ctx.beginPath();
+    ctx.arc(0.15, 0.2, r, 0, TAU);
+    ctx.fill();
+    ctx.rotate(c.facing);
+    // Feet swing when walking.
+    if (moving) {
+      const step = Math.sin(t * 14) * r * 0.55;
+      ctx.fillStyle = '#2b2118';
+      ctx.beginPath();
+      ctx.arc(step, -r * 0.4, r * 0.3, 0, TAU);
+      ctx.arc(-step, r * 0.4, r * 0.3, 0, TAU);
+      ctx.fill();
+    }
+    // Shoulders (coat).
+    ctx.fillStyle = '#2f6fd6';
+    ctx.strokeStyle = '#16335f';
+    ctx.lineWidth = 0.08;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.62, r, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+  }
+  // Head, with a hat brim pointing the way they face.
+  ctx.fillStyle = '#e1b48c';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.5, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#3a2616';
+  ctx.beginPath();
+  ctx.arc(-r * 0.08, 0, r * 0.42, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Faint fans showing where each loaded broadside will land. */
+function drawFiringArcs(ctx: CanvasRenderingContext2D, ship: Ship): void {
+  if (ship.sinking > 0) return;
+  const fan = Math.tan(GUN_SPREAD) * GUN_RANGE;
+  const bow = ship.cls.gunX[0];
+  const stern = ship.cls.gunX[ship.cls.gunX.length - 1];
+  const halfBeam = ship.cls.beam / 2;
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  ctx.rotate(ship.heading);
+  for (let side = 0; side < 2; side++) {
+    const b = ship.batteries[side];
+    if (b.reload > 0 || b.next >= 0) continue;
+    const s = side === 0 ? -1 : 1;
+    const near = s * halfBeam;
+    const far = s * (halfBeam + GUN_RANGE);
+    ctx.beginPath();
+    ctx.moveTo(bow, near);
+    ctx.lineTo(bow + fan, far);
+    ctx.lineTo(stern - fan, far);
+    ctx.lineTo(stern, near);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(bow + fan, far);
+    ctx.lineTo(stern - fan, far);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBalls(ctx: CanvasRenderingContext2D, game: Game): void {
+  ctx.lineCap = 'round';
+  for (const b of game.balls) {
+    // Balls fly in an arc: bigger at the top of it.
+    const height = Math.sin((Math.PI * b.age) / b.life);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.x - b.vx * 0.04, b.y - b.vy * 0.04);
+    ctx.stroke();
+    ctx.fillStyle = '#14181c';
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 0.7 + 0.5 * height, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function fillBlob(ctx: CanvasRenderingContext2D, isl: Island, scale: number, fill: string): void {
+  const N = 180;
+  ctx.beginPath();
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * TAU;
+    const r = islandRadius(isl, a) * scale;
+    const x = isl.x + Math.cos(a) * r;
+    const y = isl.y + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+/** Wave crests: short arcs that fade in, drift downwind, and fade out. */
+function drawWaves(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  wind: Wind,
+  t: number,
+): void {
+  const wx = Math.cos(wind.dir);
+  const wy = Math.sin(wind.dir);
+  ctx.lineWidth = 0.7;
+  ctx.lineCap = 'round';
+  for (let cy = Math.floor(y0 / WAVE_CELL) - 1; cy <= Math.floor(y1 / WAVE_CELL) + 1; cy++) {
+    for (let cx = Math.floor(x0 / WAVE_CELL) - 1; cx <= Math.floor(x1 / WAVE_CELL) + 1; cx++) {
+      const p = (t * 0.22 + hash2(cx, cy, 3)) % 1;
+      const alpha = Math.sin(Math.PI * p) * 0.28;
+      if (alpha < 0.02) continue;
+      const drift = (p - 0.5) * 16;
+      const x = (cx + hash2(cx, cy, 1)) * WAVE_CELL + wx * drift;
+      const y = (cy + hash2(cx, cy, 2)) * WAVE_CELL + wy * drift;
+      const len = 3 + 5 * hash2(cx, cy, 4);
+      ctx.strokeStyle = `rgba(215, 240, 250, ${alpha})`;
+      ctx.beginPath();
+      ctx.moveTo(x + wy * len, y - wx * len);
+      ctx.quadraticCurveTo(x + wx * 3.5, y + wy * 3.5, x - wy * len, y + wx * len);
+      ctx.stroke();
+    }
+  }
+}
+
+function hullPath(ctx: CanvasRenderingContext2D, L: number, B: number): void {
+  const hl = L / 2;
+  const hb = B / 2;
+  ctx.beginPath();
+  ctx.moveTo(hl, 0);
+  ctx.bezierCurveTo(hl * 0.7, hb * 0.75, hl * 0.35, hb, 0, hb);
+  ctx.lineTo(-hl * 0.75, hb * 0.9);
+  ctx.quadraticCurveTo(-hl, hb * 0.8, -hl, 0);
+  ctx.quadraticCurveTo(-hl, -hb * 0.8, -hl * 0.75, -hb * 0.9);
+  ctx.lineTo(0, -hb);
+  ctx.bezierCurveTo(hl * 0.35, -hb, hl * 0.7, -hb * 0.75, hl, 0);
+  ctx.closePath();
+}
+
+function drawShip(
+  ctx: CanvasRenderingContext2D,
+  ship: Ship,
+  wind: Wind,
+  t: number,
+  pal: Palette,
+): void {
+  const L = ship.cls.length;
+  const B = ship.cls.beam;
+  const masts = ship.cls.masts;
+  // A sinking ship settles and fades beneath the surface.
+  const sunk = Math.min(1, ship.sinking / SINK_TIME);
+  ctx.save();
+  ctx.globalAlpha = 1 - sunk;
+
+  // Shadow on the water.
+  ctx.save();
+  ctx.translate(ship.x + 1.6, ship.y + 2);
+  ctx.rotate(ship.heading);
+  hullPath(ctx, L, B);
+  ctx.fillStyle = 'rgba(0, 20, 35, 0.25)';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  ctx.rotate(ship.heading + sunk * 0.4);
+  ctx.scale(1 - sunk * 0.2, 1 - sunk * 0.2);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Rudder.
+  ctx.save();
+  ctx.translate(-L / 2, 0);
+  ctx.rotate(-ship.rudder * 0.6);
+  ctx.strokeStyle = '#2e1c0f';
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-2.6, 0);
+  ctx.stroke();
+  ctx.restore();
+
+  // Bowsprit.
+  ctx.strokeStyle = '#3a2616';
+  ctx.lineWidth = 0.6;
+  ctx.beginPath();
+  ctx.moveTo(L / 2 - 1, 0);
+  ctx.lineTo(L / 2 + L * 0.18, 0);
+  ctx.stroke();
+
+  // Hull and deck.
+  hullPath(ctx, L, B);
+  ctx.fillStyle = pal.hull;
+  ctx.fill();
+  ctx.strokeStyle = '#2e1c0f';
+  ctx.lineWidth = 0.5;
+  ctx.stroke();
+  hullPath(ctx, L * 0.9, B * 0.74);
+  ctx.fillStyle = pal.deck;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(70, 45, 20, 0.35)';
+  ctx.lineWidth = 0.2;
+  ctx.beginPath();
+  for (const y of [-B * 0.18, 0, B * 0.18]) {
+    ctx.moveTo(-L * 0.4, y);
+    ctx.lineTo(L * 0.36, y);
+  }
+  ctx.stroke();
+
+  // Masts, yards and sails.
+  const luffing = ship.drive < 0.05;
+  for (let i = 0; i < masts.length; i++) {
+    const m = masts[i];
+    ctx.save();
+    ctx.translate(m.x, 0);
+    ctx.rotate(ship.brace);
+    if (ship.sail > 0.02) {
+      // Seen from above a square sail is a crescent bellying downwind of its yard.
+      const half = m.yard * 0.94;
+      const flutter = luffing ? Math.sin(t * 9 + i * 2) * 0.9 : Math.sin(t * 2.3 + i) * 0.15;
+      const belly = ship.sail * (0.8 + 3.6 * ship.drive) + flutter;
+      ctx.beginPath();
+      ctx.moveTo(0, -half);
+      ctx.quadraticCurveTo(belly * 2, 0, 0, half);
+      ctx.quadraticCurveTo(belly * 0.5, 0, 0, -half);
+      ctx.closePath();
+      ctx.fillStyle = pal.sail;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(120, 100, 70, 0.7)';
+      ctx.lineWidth = 0.2;
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#3a2616';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -m.yard);
+    ctx.lineTo(0, m.yard);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = '#2e1c0f';
+    ctx.beginPath();
+    ctx.arc(m.x, 0, 0.75, 0, TAU);
+    ctx.fill();
+  }
+
+  // Pennant on the mainmast streams with the wind.
+  const rel = wrapAngle(wind.dir - ship.heading);
+  ctx.save();
+  const main = masts.reduce((a, b) => (b.yard > a.yard ? b : a));
+  ctx.translate(main.x, 0);
+  ctx.rotate(rel);
+  ctx.strokeStyle = pal.pennant;
+  ctx.lineWidth = 0.55;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  for (let i = 1; i <= 6; i++) {
+    ctx.lineTo(i * 0.9, Math.sin(t * 7 - i * 0.9) * 0.1 * i);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+  ctx.restore();
+}

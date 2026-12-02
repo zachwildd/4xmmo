@@ -1,0 +1,197 @@
+import { Effects } from './render/effects.ts';
+import { drawHud } from './render/hud.ts';
+import { drawScene } from './render/scene.ts';
+import type { Camera } from './render/scene.ts';
+import { Wake } from './render/wake.ts';
+import type { PlayerInput } from './sim/game.ts';
+import { createGame, orderFire, stepGame, toggleAboard } from './sim/game.ts';
+import { clamp } from './sim/math.ts';
+import { SAIL_NOTCHES } from './sim/ship.ts';
+import { windAt } from './sim/wind.ts';
+
+const canvas = document.getElementById('game') as HTMLCanvasElement;
+const ctx = canvas.getContext('2d')!;
+
+let width = 0;
+let height = 0;
+let dpr = 1;
+function resize(): void {
+  dpr = window.devicePixelRatio || 1;
+  width = window.innerWidth;
+  height = window.innerHeight;
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- State ------------------------------------------------------------------
+let game = createGame();
+const wakes = new Map<number, Wake>();
+const effects = new Effects();
+// Sailing and walking want very different scales, so each remembers its own zoom.
+const zoom = { ship: 2.6, foot: 14 };
+const cam: Camera = { x: game.player.x, y: game.player.y, zoom: zoom.ship };
+
+const help = document.getElementById('help')!;
+const HELP = {
+  ship:
+    '<b>W / S</b> raise / lower sails · <b>A / D</b> rudder · <b>Q / E</b> fire port / starboard · ' +
+    '<b>Space</b> fire both · <b>F</b> go ashore · <b>Scroll</b> zoom · <b>R</b> reset',
+  foot: '<b>W A S D</b> walk / swim · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
+};
+function refreshHelp(): void {
+  help.innerHTML = (game.character.aboard ? HELP.ship : HELP.foot).replaceAll(' · ', ' &nbsp;·&nbsp; ');
+}
+refreshHelp();
+
+// --- Input ------------------------------------------------------------------
+const held = new Set<string>();
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const first = !held.has(e.code);
+  held.add(e.code);
+  if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+  if (!first) return;
+  const ship = game.player;
+  const atHelm = game.character.aboard;
+  switch (e.code) {
+    case 'KeyW':
+    case 'ArrowUp':
+      if (atHelm) ship.sailNotch = Math.min(SAIL_NOTCHES, ship.sailNotch + 1);
+      break;
+    case 'KeyS':
+    case 'ArrowDown':
+      if (atHelm) ship.sailNotch = Math.max(0, ship.sailNotch - 1);
+      break;
+    case 'KeyQ':
+      if (atHelm) orderFire(ship, 0);
+      break;
+    case 'KeyE':
+      if (atHelm) orderFire(ship, 1);
+      break;
+    case 'Space':
+      if (atHelm) {
+        orderFire(ship, 0);
+        orderFire(ship, 1);
+      }
+      break;
+    case 'KeyF':
+      toggleAboard(game);
+      refreshHelp();
+      break;
+    case 'KeyR':
+      game = createGame();
+      wakes.clear();
+      effects.clear();
+      refreshHelp();
+      break;
+  }
+});
+window.addEventListener('keyup', (e) => held.delete(e.code));
+window.addEventListener('blur', () => held.clear());
+window.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    const mode = game.character.aboard ? 'ship' : 'foot';
+    zoom[mode] = clamp(zoom[mode] * Math.exp(-e.deltaY * 0.0015), 1.2, 24);
+  },
+  { passive: false },
+);
+
+function axis(neg: string[], pos: string[]): number {
+  return (pos.some((k) => held.has(k)) ? 1 : 0) - (neg.some((k) => held.has(k)) ? 1 : 0);
+}
+
+/** The same keys steer the ship at the helm and move the character off it. */
+function readInput(): PlayerInput {
+  const x = axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
+  const y = axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
+  return game.character.aboard ? { turn: x } : { turn: 0, moveX: x, moveY: y };
+}
+
+// --- Loop -------------------------------------------------------------------
+// The sim runs on a fixed timestep so it stays deterministic regardless of
+// frame rate (and can later move to a server unchanged).
+const STEP = 1 / 60;
+let acc = 0;
+let last = performance.now();
+
+function step(input: PlayerInput): void {
+  stepGame(game, input, STEP);
+
+  // Everything below is presentation reacting to the sim.
+  for (const e of game.events) effects.spawn(e);
+  game.events.length = 0;
+  effects.update(STEP, windAt(game.time));
+  for (const s of game.ships) {
+    let wake = wakes.get(s.id);
+    if (!wake) wakes.set(s.id, (wake = new Wake()));
+    wake.update(s, STEP);
+  }
+  for (const id of wakes.keys()) {
+    if (!game.ships.some((s) => s.id === id)) wakes.delete(id);
+  }
+}
+
+// Debug: ?warp=20 fast-forwards the sim 20 s before the first frame.
+// &turn=1 holds the rudder over meanwhile; &fire=1 fires every loaded broadside;
+// &zoom=1 sets the starting zoom.
+const params = new URLSearchParams(location.search);
+// &at=x,y moves the player's ship there first.
+if (params.has('at')) {
+  const [ax, ay] = (params.get('at') || '').split(',').map(Number);
+  game.player.x = ax;
+  game.player.y = ay;
+}
+const warpTurn = clamp(Number(params.get('turn')) || 0, -1, 1);
+for (let i = 0; i < (Number(params.get('warp')) || 0) / STEP; i++) {
+  if (params.has('fire')) {
+    orderFire(game.player, 0);
+    orderFire(game.player, 1);
+  }
+  step({ turn: warpTurn });
+}
+// &ashore=x,y goes over the side after the warp and walks that direction for 4 s.
+if (params.has('ashore')) {
+  const [mx, my] = (params.get('ashore') || '').split(',').map(Number);
+  toggleAboard(game);
+  for (let i = 0; i < (Number(params.get('walk')) || 4) / STEP; i++) step({ turn: 0, moveX: mx || 0, moveY: my || 0 });
+  refreshHelp();
+}
+cam.x = game.character.x;
+cam.y = game.character.y;
+cam.zoom = game.character.aboard ? zoom.ship : zoom.foot;
+if (params.has('zoom')) {
+  cam.zoom = clamp(Number(params.get('zoom')) || cam.zoom, 0.5, 24);
+  zoom.ship = zoom.foot = cam.zoom;
+}
+
+function frame(now: number): void {
+  const frameDt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  acc += frameDt;
+
+  while (acc >= STEP) {
+    step(readInput());
+    acc -= STEP;
+  }
+
+  // Camera leads the ship slightly so you can see where you're going.
+  // On foot it follows the character instead, and eases to the closer zoom.
+  const c = game.character;
+  const focus = c.aboard ? game.player : c;
+  const lead = c.aboard ? 0.6 : 0.25;
+  const k = 1 - Math.exp(-3 * frameDt);
+  cam.x += (focus.x + focus.vx * lead - cam.x) * k;
+  cam.y += (focus.y + focus.vy * lead - cam.y) * k;
+  const targetZoom = c.aboard ? zoom.ship : zoom.foot;
+  cam.zoom *= Math.pow(targetZoom / cam.zoom, 1 - Math.exp(-4 * frameDt));
+
+  const wind = windAt(game.time);
+  drawScene(ctx, width, height, dpr, cam, game, wind, wakes, effects);
+  drawHud(ctx, width, height, dpr, game, wind, cam);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
