@@ -21,7 +21,7 @@ export interface ShipClass {
   behaviour: Behaviour;
   /** Relative chance of this class being picked when an enemy spawns. */
   spawnWeight: number;
-  /** Cargo space in the hold (a crate of bulk goods takes 5). */
+  /** Cargo space in the hold (a crate of bulk goods takes 50). */
   holdCapacity: number;
   /** How many crates an AI ship of this class typically carries: [min, max]. */
   cargoCrates: [number, number];
@@ -40,7 +40,7 @@ export const SLOOP: ShipClass = {
   masts: [{ x: 1.5, yard: 6 }],
   behaviour: 'flee',
   spawnWeight: 4,
-  holdCapacity: 100,
+  holdCapacity: 1000,
   cargoCrates: [4, 9],
 };
 
@@ -60,7 +60,7 @@ export const BRIG: ShipClass = {
   ],
   behaviour: 'wander',
   spawnWeight: 4,
-  holdCapacity: 250,
+  holdCapacity: 2500,
   cargoCrates: [12, 24],
 };
 
@@ -81,7 +81,7 @@ export const GALLEON: ShipClass = {
   ],
   behaviour: 'steady',
   spawnWeight: 2,
-  holdCapacity: 800,
+  holdCapacity: 8000,
   cargoCrates: [40, 70],
 };
 

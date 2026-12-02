@@ -2,11 +2,13 @@ import { CHARACTER_RADIUS, helmPosition } from '../sim/character.ts';
 import type { Character } from '../sim/character.ts';
 import { DROP_LIFE, GUN_RANGE, GUN_SPREAD, SINK_TIME } from '../sim/game.ts';
 import type { Drop, Game } from '../sim/game.ts';
-import { ITEMS } from '../sim/items.ts';
+import { bestWeapon, ITEMS } from '../sim/items.ts';
 import { hash2, TAU, wrapAngle } from '../sim/math.ts';
+import { BOAR, SWING_TIME } from '../sim/monsters.ts';
+import type { Monster } from '../sim/monsters.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Wind } from '../sim/wind.ts';
-import { CELL, islandInCell, islandRadius, PIERS } from '../sim/world.ts';
+import { CELL, islandInCell, islandRadius, onLand, PIERS } from '../sim/world.ts';
 import type { Pier } from '../sim/world.ts';
 import type { Island } from '../sim/world.ts';
 import type { Effects } from './effects.ts';
@@ -86,6 +88,9 @@ export function drawScene(
   for (const ship of game.ships) {
     drawShip(ctx, ship, wind, t, ship === game.player ? PLAYER : ENEMY);
   }
+  for (const m of game.monsters) {
+    if (m.x > x0 - 3 && m.x < x1 + 3 && m.y > y0 - 3 && m.y < y1 + 3) drawMonster(ctx, m, t);
+  }
   drawCharacter(ctx, game.character, t);
   drawBalls(ctx, game);
   effects.draw(ctx);
@@ -122,10 +127,25 @@ function drawDrop(ctx: CanvasRenderingContext2D, d: Drop, t: number, zoom: numbe
     ctx.strokeStyle = '#4a3220';
     ctx.lineWidth = s * 0.08;
     ctx.strokeRect(-s / 2, -s / 2, s, s);
+  } else if (!def.weapon) {
+    // Something small: a bundle in the item's colour.
+    ctx.fillStyle = 'rgba(0, 20, 20, 0.25)';
+    ctx.beginPath();
+    ctx.arc(0.08, 0.1, s * 0.3, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = `rgb(${def.color})`;
+    ctx.strokeStyle = 'rgba(40, 25, 15, 0.8)';
+    ctx.lineWidth = s * 0.05;
+    ctx.beginPath();
+    ctx.arc(0, 0, s * 0.3, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
   } else {
-    // A plank with the thing lying on it: blade, guard, grip.
-    ctx.fillStyle = '#8a6238';
-    ctx.fillRect(-s * 0.7, -s * 0.28, s * 1.4, s * 0.56);
+    // A weapon: blade, guard, grip. At sea it floats on a bit of wreckage.
+    if (!onLand(d.x, d.y)) {
+      ctx.fillStyle = '#8a6238';
+      ctx.fillRect(-s * 0.7, -s * 0.28, s * 1.4, s * 0.56);
+    }
     ctx.lineCap = 'round';
     ctx.strokeStyle = `rgb(${def.color})`;
     ctx.lineWidth = s * 0.13;
@@ -239,6 +259,120 @@ function drawDecor(
   }
 }
 
+/** A land creature, seen from above, with a health bar once it has been hurt. */
+function drawMonster(ctx: CanvasRenderingContext2D, m: Monster, t: number): void {
+  const r = m.kind.radius;
+  const boar = m.kind === BOAR;
+  const hurt = m.sinceHurt < 0.12;
+  // Rearing back before it strikes: it swells and reddens so you can see it coming.
+  const windup = m.state === 'windup' ? 1 - m.timer / m.kind.windup : 0;
+  const moving = m.state === 'chase' || m.state === 'return';
+  ctx.save();
+  ctx.translate(m.x, m.y);
+
+  ctx.fillStyle = 'rgba(0, 20, 20, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(0.15, 0.2, r * (boar ? 1.25 : 1.1), r, m.facing, 0, TAU);
+  ctx.fill();
+
+  ctx.save();
+  ctx.rotate(m.facing);
+  ctx.translate(windup * -0.25 + (m.state === 'recover' && m.timer > m.kind.cooldown - 0.12 ? 0.5 : 0), 0);
+  ctx.scale(1 + windup * 0.18, 1 + windup * 0.18);
+  ctx.lineCap = 'round';
+  if (boar) {
+    const body = hurt ? '#f2e6dc' : windup > 0 ? '#8a4a34' : '#6b4a36';
+    // Legs trot.
+    const trot = moving ? Math.sin(t * 16 + m.id) * 0.25 : 0;
+    ctx.fillStyle = '#3a2a20';
+    for (const [lx, ly, s] of [[0.6, 0.6, 1], [0.6, -0.6, -1], [-0.7, 0.6, -1], [-0.7, -0.6, 1]]) {
+      ctx.beginPath();
+      ctx.arc((lx + trot * s) * r, ly * r, r * 0.22, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.15, 0, r * 1.2, r * 0.78, 0, 0, TAU);
+    ctx.fill();
+    // Bristly ridge down the back.
+    ctx.strokeStyle = '#3a2a20';
+    ctx.lineWidth = r * 0.16;
+    ctx.beginPath();
+    ctx.moveTo(-r * 1.1, 0);
+    ctx.lineTo(r * 0.5, 0);
+    ctx.stroke();
+    // Head, snout and tusks.
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.ellipse(r * 1.0, 0, r * 0.6, r * 0.5, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#c99a8a';
+    ctx.beginPath();
+    ctx.arc(r * 1.5, 0, r * 0.2, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = '#f0e8d0';
+    ctx.lineWidth = r * 0.12;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.25, r * 0.35);
+    ctx.lineTo(r * 1.65, r * 0.5);
+    ctx.moveTo(r * 1.25, -r * 0.35);
+    ctx.lineTo(r * 1.65, -r * 0.5);
+    ctx.stroke();
+  } else {
+    const shell = hurt ? '#fbe9e2' : windup > 0 ? '#e0452c' : '#c4543c';
+    // Legs scuttle.
+    const scuttle = moving ? Math.sin(t * 22 + m.id) * 0.12 : 0;
+    ctx.strokeStyle = '#8f3a28';
+    ctx.lineWidth = r * 0.13;
+    ctx.beginPath();
+    for (let i = -1; i <= 1; i++) {
+      for (const side of [-1, 1]) {
+        ctx.moveTo(i * r * 0.4, side * r * 0.6);
+        ctx.lineTo((i * 0.55 + scuttle * side * (i || 1)) * r, side * r * 1.25);
+      }
+    }
+    ctx.stroke();
+    // Claws open wider as it winds up.
+    for (const side of [-1, 1]) {
+      const cx = r * (0.85 + windup * 0.25);
+      const cy = side * r * (0.75 + windup * 0.2);
+      ctx.strokeStyle = '#8f3a28';
+      ctx.beginPath();
+      ctx.moveTo(r * 0.5, side * r * 0.45);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+      ctx.fillStyle = shell;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.32, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = shell;
+    ctx.strokeStyle = '#8f3a28';
+    ctx.lineWidth = r * 0.1;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.75, r * 0.95, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    // Eyes on stalks.
+    ctx.fillStyle = '#1c1210';
+    ctx.beginPath();
+    ctx.arc(r * 0.72, r * 0.25, r * 0.11, 0, TAU);
+    ctx.arc(r * 0.72, -r * 0.25, r * 0.11, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  if (m.hp < m.kind.maxHp) {
+    const w = 1.8;
+    const y = -r - 1.0;
+    ctx.fillStyle = 'rgba(8, 24, 36, 0.75)';
+    ctx.fillRect(-w / 2 - 0.06, y - 0.06, w + 0.12, 0.32);
+    ctx.fillStyle = '#ff7a6b';
+    ctx.fillRect(-w / 2, y, (w * Math.max(0, m.hp)) / m.kind.maxHp, 0.2);
+  }
+  ctx.restore();
+}
+
 /** The player's body, seen from above: shoulders and a head, or just a head when swimming. */
 function drawCharacter(ctx: CanvasRenderingContext2D, c: Character, t: number): void {
   // Drawn a little larger than the collision size so the figure reads clearly.
@@ -292,6 +426,29 @@ function drawCharacter(ctx: CanvasRenderingContext2D, c: Character, t: number): 
     ctx.beginPath();
     ctx.ellipse(0, 0, r * 0.62, r, 0, 0, TAU);
     ctx.fill();
+    ctx.stroke();
+  }
+  if (!c.aboard && !c.swimming) {
+    const armed = bestWeapon(c.pack) > 0;
+    const p = c.sinceSwing / (SWING_TIME * 0.6); // 0..1 through the swing
+    if (p < 1) {
+      // The sweep of the blow.
+      const reach = armed ? 2.3 : 1.5;
+      ctx.fillStyle = `rgba(255, 255, 255, ${0.35 * (1 - p)})`;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, reach, -1.2 + 2.4 * p - 0.5, -1.2 + 2.4 * p + 0.3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Sword arm: at the side when idle, sweeping across when swinging.
+    const a = p < 1 ? -1.2 + 2.4 * p : 1.1;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = armed ? '#cdd4de' : '#e1b48c';
+    ctx.lineWidth = armed ? 0.14 : 0.22;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r * 0.6, Math.sin(a) * r * 0.6);
+    ctx.lineTo(Math.cos(a) * (armed ? 2.0 : 1.1), Math.sin(a) * (armed ? 2.0 : 1.1));
     ctx.stroke();
   }
   // Head, with a hat brim pointing the way they face.

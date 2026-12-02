@@ -9,6 +9,7 @@ import { createGame, dropItems, interact, orderFire, stepGame } from './sim/game
 import { ITEMS } from './sim/items.ts';
 import type { ItemId } from './sim/items.ts';
 import { clamp } from './sim/math.ts';
+import { BOAR, CRAB, spawnMonster } from './sim/monsters.ts';
 import { SAIL_NOTCHES } from './sim/ship.ts';
 import { windAt } from './sim/wind.ts';
 
@@ -42,8 +43,18 @@ function debugLoot(): void {
   const s = game.player;
   for (const id of Object.keys(ITEMS) as ItemId[]) dropItems(game, s.x, s.y + 30, id, ITEMS[id].bulk ? 8 : 2, 25);
 }
+// &monsters=1 (debug) puts a crab and a boar just up the beach from the player.
+function debugMonsters(): void {
+  if (!params.has('monsters')) return;
+  const c = game.character;
+  [CRAB, BOAR].forEach((kind, i) => {
+    game.monsterSpawns.push({ kind, x: c.x + (i ? 4 : -3), y: c.y - 5 - i * 2, respawn: 0 });
+    spawnMonster(game, game.monsterSpawns.length - 1);
+  });
+}
 let game = newGame();
 debugLoot();
+debugMonsters();
 const wakes = new Map<number, Wake>();
 const effects = new Effects();
 // Sailing, walking the deck and walking ashore want different scales, so each remembers its own zoom.
@@ -60,7 +71,7 @@ const HELP = {
     '<b>W / S</b> raise / lower sails · <b>A / D</b> rudder · <b>Q / E</b> fire port / starboard · ' +
     '<b>Space</b> fire both · <b>F</b> leave the helm · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
   deck: '<b>W A S D</b> walk the deck · <b>F</b> take the helm (at the wheel) · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
-  foot: '<b>W A S D</b> walk / swim · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
+  foot: '<b>W A S D</b> walk / swim · <b>Space</b> attack · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
 };
 function refreshHelp(): void {
   help.innerHTML = HELP[mode()].replaceAll(' · ', ' &nbsp;·&nbsp; ');
@@ -113,6 +124,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyR':
       game = newGame();
       debugLoot();
+      debugMonsters();
       wakes.clear();
       effects.clear();
       refreshHelp();
@@ -163,7 +175,7 @@ function axis(neg: string[], pos: string[]): number {
 function readInput(): PlayerInput {
   const x = axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
   const y = axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
-  return game.character.atHelm ? { turn: x } : { turn: 0, moveX: x, moveY: y };
+  return game.character.atHelm ? { turn: x } : { turn: 0, moveX: x, moveY: y, attack: held.has('Space') };
 }
 
 // --- Loop -------------------------------------------------------------------
@@ -202,7 +214,7 @@ for (let i = 0; i < (Number(params.get('warp')) || 0) / STEP; i++) {
     orderFire(game.player, 0);
     orderFire(game.player, 1);
   }
-  step({ turn: warpTurn });
+  step({ turn: warpTurn, attack: params.has('attack') });
 }
 // &deck=x,y leaves the helm after the warp and walks the deck that direction for &walk seconds.
 // &ashore=x,y goes over the side instead and swims / walks that direction.

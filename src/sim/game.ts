@@ -3,6 +3,8 @@ import type { AiState } from './ai.ts';
 import { addItem, BULK_ITEMS, storageStacks } from './items.ts';
 import type { ItemId, Storage } from './items.ts';
 import { approach, makeRng, TAU } from './math.ts';
+import { homeSpawns, spawnMonster, stepLand } from './monsters.ts';
+import type { Monster, MonsterSpawn } from './monsters.ts';
 import { createCharacter, interact as characterInteract, stepCharacter } from './character.ts';
 import type { Action, Character } from './character.ts';
 import { BRIG, ENEMY_CLASSES } from './classes.ts';
@@ -41,6 +43,11 @@ export type GameEvent =
   | { type: 'hit'; x: number; y: number }
   | { type: 'thud'; x: number; y: number }
   | { type: 'sunk'; x: number; y: number }
+  | { type: 'swing'; x: number; y: number; dir: number; armed: boolean }
+  | { type: 'monster-hit'; x: number; y: number }
+  | { type: 'monster-die'; x: number; y: number }
+  | { type: 'player-hit'; x: number; y: number }
+  | { type: 'player-die'; x: number; y: number }
   | { type: 'pickup'; item: ItemId; qty: number; into: 'hold' | 'pack' }
   | { type: 'no-room'; item: ItemId; into: 'hold' | 'pack' };
 
@@ -81,6 +88,8 @@ export interface Game {
   kills: number;
   nextId: number;
   drops: Drop[];
+  monsters: Monster[];
+  monsterSpawns: MonsterSpawn[];
   /** The player's body: at the helm of `player`, or walking / swimming in the world. */
   character: Character;
 }
@@ -91,6 +100,8 @@ export interface PlayerInput {
   /** Walk / swim direction while off the ship (world axes: x east, y south). */
   moveX?: number;
   moveY?: number;
+  /** Swing at whatever is in front of you (on foot only). */
+  attack?: boolean;
 }
 
 /**
@@ -119,8 +130,11 @@ export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 
     kills: 0,
     nextId: 1,
     drops: [],
+    monsters: [],
+    monsterSpawns: homeSpawns(),
     character: createCharacter(player),
   };
+  for (let i = 0; i < game.monsterSpawns.length; i++) spawnMonster(game, i);
   if (atHome) {
     const c = game.character;
     c.aboard = false;
@@ -410,6 +424,7 @@ export function stepGame(game: Game, input: PlayerInput, dt: number): void {
   }
   separateShips(game);
   stepCharacter(game.character, { moveX: input.moveX ?? 0, moveY: input.moveY ?? 0 }, game.player, game.ships, dt);
+  stepLand(game, input.attack ?? false, dt);
   stepBalls(game, dt);
   stepDrops(game, dt);
 

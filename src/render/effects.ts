@@ -78,6 +78,20 @@ export class Effects {
       case 'thud':
         this.burst(e.x, e.y, 4, [2, 7], { life: 0.9, r0: 0.8, r1: 2.6, color: '215, 195, 140', alpha: 0.7, drag: 3 });
         break;
+      case 'monster-hit':
+        this.add({ x: e.x, y: e.y, life: 0.1, r0: 0.5, r1: 1.1, color: '255, 255, 255', alpha: 0.8 });
+        this.burst(e.x, e.y, 5, [2, 6], { life: 0.35, r0: 0.16, r1: 0.05, color: '255, 240, 220', drag: 4 });
+        break;
+      case 'monster-die':
+        this.burst(e.x, e.y, 8, [1, 4], { life: 0.7, r0: 0.3, r1: 0.7, color: '235, 225, 205', alpha: 0.6, drag: 3 });
+        break;
+      case 'player-hit':
+        this.add({ x: e.x, y: e.y, life: 0.25, r0: 0.6, r1: 1.6, color: '255, 70, 60', alpha: 0.7, ring: true });
+        this.burst(e.x, e.y, 5, [2, 6], { life: 0.4, r0: 0.16, r1: 0.05, color: '220, 40, 40', drag: 4 });
+        break;
+      case 'player-die':
+        this.add({ x: e.x, y: e.y, life: 1.2, r0: 0.6, r1: 4, color: '255, 70, 60', alpha: 0.7, ring: true });
+        break;
       case 'sunk':
         this.add({ x: e.x, y: e.y, life: 2.8, r0: 4, r1: 30, color: '240, 250, 255', alpha: 0.6, ring: true });
         this.burst(e.x, e.y, 10, [2, 8], { life: 2.5, r0: 1.5, r1: 4, color: '240, 250, 255', alpha: 0.5, drag: 1.5 });
@@ -103,8 +117,9 @@ export class Effects {
   }
 
   draw(ctx: CanvasRenderingContext2D): void {
-    ctx.lineWidth = 0.5;
     for (const p of this.ps) {
+      // Rings scale with their size so small on-foot effects aren't drawn with ship-sized strokes.
+      ctx.lineWidth = Math.min(0.5, Math.max(0.06, p.r1 * 0.1));
       const f = p.age / p.life;
       const style = `rgba(${p.color}, ${p.alpha * (1 - f)})`;
       ctx.beginPath();

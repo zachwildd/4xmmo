@@ -1,0 +1,393 @@
+import type { Character } from './character.ts';
+import { dropItems } from './game.ts';
+import type { Game } from './game.ts';
+import { bestWeapon, storageStacks } from './items.ts';
+import type { ItemId } from './items.ts';
+import { makeRng, TAU, wrapAngle } from './math.ts';
+import { HOME, islandRadius, nearIsland } from './world.ts';
+import type { Island } from './world.ts';
+
+// Land creatures and the fighting that goes with them.
+//
+// Combat is hands-on, like the sailing: you face a thing and swing at it. A
+// monster telegraphs its attack with a short wind-up, so stepping back out of
+// reach (or into the sea, where they won't follow) is always an option.
+
+// --- Kinds -----------------------------------------------------------------------
+
+export interface DropRoll {
+  item: ItemId;
+  /** Chance this item drops at all. */
+  chance: number;
+  min: number;
+  max: number;
+}
+
+export interface MonsterKind {
+  name: string;
+  maxHp: number;
+  /** Body radius in metres. */
+  radius: number;
+  speed: number;
+  damage: number;
+  /** How far its attack reaches beyond its own body. */
+  reach: number;
+  /** Seconds it rears back before the blow lands. */
+  windup: number;
+  /** Seconds before it can attack again. */
+  cooldown: number;
+  /** It notices the player within this distance. */
+  aggro: number;
+  /** It gives up once the player is this far from its home spot. */
+  leash: number;
+  drops: DropRoll[];
+}
+
+/** Slow, tough-shelled and found on beaches. A first thing to punch. */
+export const CRAB: MonsterKind = {
+  name: 'Crab',
+  maxHp: 20,
+  radius: 0.7,
+  speed: 2.6,
+  damage: 5,
+  reach: 0.9,
+  windup: 0.45,
+  cooldown: 1.1,
+  aggro: 7,
+  leash: 22,
+  drops: [
+    { item: 'crabmeat', chance: 1, min: 1, max: 2 },
+    { item: 'shell', chance: 0.4, min: 1, max: 1 },
+  ],
+};
+
+/** Lives inland, hits hard and nearly keeps pace with a running person. */
+export const BOAR: MonsterKind = {
+  name: 'Boar',
+  maxHp: 50,
+  radius: 0.9,
+  speed: 5.6,
+  damage: 12,
+  reach: 1.1,
+  windup: 0.55,
+  cooldown: 1.4,
+  aggro: 11,
+  leash: 40,
+  drops: [
+    { item: 'hide', chance: 1, min: 1, max: 1 },
+    { item: 'tusk', chance: 0.5, min: 1, max: 2 },
+  ],
+};
+
+// --- State ---------------------------------------------------------------------
+
+export type MonsterState = 'idle' | 'chase' | 'windup' | 'recover' | 'return';
+
+export interface Monster {
+  id: number;
+  kind: MonsterKind;
+  x: number;
+  y: number;
+  facing: number;
+  hp: number;
+  state: MonsterState;
+  /** Counts down in idle / windup / recover. */
+  timer: number;
+  /** Where it lives, and where it is ambling to while idle. */
+  homeX: number;
+  homeY: number;
+  goalX: number;
+  goalY: number;
+  /** Seconds since it was last hit (for the flash). */
+  sinceHurt: number;
+  /** Which spawn point it came from. */
+  spawn: number;
+}
+
+/** A place a monster lives. It comes back some time after it is killed. */
+export interface MonsterSpawn {
+  kind: MonsterKind;
+  x: number;
+  y: number;
+  /** Seconds until it respawns; 0 while its monster is alive. */
+  respawn: number;
+}
+
+// --- Player combat tuning ----------------------------------------------------------
+export const PLAYER_MAX_HP = 100;
+const FIST_DAMAGE = 6;
+const FIST_REACH = 1.5;
+const BLADE_REACH = 2.3;
+export const SWING_TIME = 0.45; // seconds between swings
+const SWING_ARC = (70 * Math.PI) / 180; // half-angle of the swing
+const FLINCH = 0.2; // metres a monster is shoved by each hit
+const AIM_ASSIST = 1.2; // turn to face a monster this far beyond reach when swinging
+const REGEN_DELAY = 6;
+const REGEN_RATE = 4; // hp per second once out of trouble
+const RESPAWN_TIME = 45;
+const RESPAWN_CLEARANCE = 30; // ...and only while the player isn't standing there
+
+/** Where creatures live on the home island: crabs round the beach, boars in the interior. */
+export function homeSpawns(): MonsterSpawn[] {
+  const isl = HOME.island;
+  const rng = makeRng(7);
+  const out: MonsterSpawn[] = [];
+  const place = (kind: MonsterKind, angle: number, f: number) => {
+    const r = islandRadius(isl, angle) * f;
+    out.push({ kind, x: isl.x + Math.cos(angle) * r, y: isl.y + Math.sin(angle) * r, respawn: 0 });
+  };
+  // Keep the stretch of beach by the pier clear so a new player isn't jumped on arrival.
+  const pierAngle = Math.atan2(HOME.pier.y1 - isl.y, HOME.pier.x1 - isl.x);
+  for (let i = 0; i < 7; i++) {
+    const a = pierAngle + 0.6 + ((TAU - 1.2) * (i + rng() * 0.6)) / 7;
+    place(CRAB, a, 0.86 + rng() * 0.08);
+  }
+  for (let i = 0; i < 4; i++) {
+    place(BOAR, (TAU * (i + rng() * 0.7)) / 4, 0.25 + rng() * 0.3);
+  }
+  return out;
+}
+
+export function spawnMonster(game: Game, spawnIndex: number): Monster {
+  const s = game.monsterSpawns[spawnIndex];
+  const m: Monster = {
+    id: game.nextId++,
+    kind: s.kind,
+    x: s.x,
+    y: s.y,
+    facing: game.rng() * TAU,
+    hp: s.kind.maxHp,
+    state: 'idle',
+    timer: game.rng() * 3,
+    homeX: s.x,
+    homeY: s.y,
+    goalX: s.x,
+    goalY: s.y,
+    sinceHurt: 99,
+    spawn: spawnIndex,
+  };
+  s.respawn = 0;
+  game.monsters.push(m);
+  return m;
+}
+
+/** Monsters never leave dry ground: a step is only taken if it lands on an island. */
+function moveToward(m: Monster, tx: number, ty: number, speed: number, dt: number): void {
+  const dx = tx - m.x;
+  const dy = ty - m.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-3) return;
+  m.facing = Math.atan2(dy, dx);
+  const step = Math.min(d, speed * dt);
+  const nx = m.x + (dx / d) * step;
+  const ny = m.y + (dy / d) * step;
+  if (nearIsland(nx, ny, -m.kind.radius)) {
+    m.x = nx;
+    m.y = ny;
+  }
+}
+
+function killPlayer(game: Game): void {
+  const c = game.character;
+  game.events.push({ type: 'player-die', x: c.x, y: c.y });
+  // Everything they carried is left where they fell.
+  for (const { id, qty } of storageStacks(c.pack)) dropItems(game, c.x, c.y, id, qty, 1.2);
+  c.pack.items = {};
+  c.x = HOME.spawn.x;
+  c.y = HOME.spawn.y;
+  c.vx = 0;
+  c.vy = 0;
+  c.facing = HOME.spawn.facing;
+  c.hp = c.maxHp;
+  c.sinceHurt = 99;
+  for (const m of game.monsters) if (m.state !== 'idle') m.state = 'return';
+}
+
+function hurtPlayer(game: Game, m: Monster): void {
+  const c = game.character;
+  c.hp -= m.kind.damage;
+  c.sinceHurt = 0;
+  // Knocked back a step.
+  const a = Math.atan2(c.y - m.y, c.x - m.x);
+  c.vx += Math.cos(a) * 5;
+  c.vy += Math.sin(a) * 5;
+  game.events.push({ type: 'player-hit', x: c.x, y: c.y });
+  if (c.hp <= 0) killPlayer(game);
+}
+
+function stepMonster(game: Game, m: Monster, dt: number): void {
+  const c = game.character;
+  const k = m.kind;
+  m.sinceHurt += dt;
+  const dist = Math.hypot(c.x - m.x, c.y - m.y);
+  const gap = dist - k.radius; // distance from its body to the player's centre
+  // Fair game: off the ship, and not so far from the monster's home that it would give up anyway.
+  const fair = !c.aboard && Math.hypot(c.x - m.homeX, c.y - m.homeY) < k.leash;
+
+  switch (m.state) {
+    case 'idle':
+      m.timer -= dt;
+      if (m.timer <= 0) {
+        m.timer = 2 + game.rng() * 4;
+        const a = game.rng() * TAU;
+        const r = game.rng() * 5;
+        m.goalX = m.homeX + Math.cos(a) * r;
+        m.goalY = m.homeY + Math.sin(a) * r;
+      }
+      moveToward(m, m.goalX, m.goalY, k.speed * 0.35, dt);
+      if (fair && dist < k.aggro) m.state = 'chase';
+      break;
+
+    case 'chase':
+      if (!fair || dist > k.aggro * 2.5) {
+        m.state = 'return';
+      } else if (gap < k.reach) {
+        m.state = 'windup';
+        m.timer = k.windup;
+        m.facing = Math.atan2(c.y - m.y, c.x - m.x);
+      } else {
+        moveToward(m, c.x, c.y, k.speed, dt);
+      }
+      break;
+
+    case 'windup':
+      m.timer -= dt;
+      if (m.timer <= 0) {
+        // The blow lands only if the player is still in front of it.
+        if (!c.aboard && gap < k.reach * 1.3) hurtPlayer(game, m);
+        m.state = 'recover';
+        m.timer = k.cooldown;
+      }
+      break;
+
+    case 'recover':
+      m.timer -= dt;
+      if (m.timer <= 0) m.state = 'chase';
+      break;
+
+    case 'return':
+      moveToward(m, m.homeX, m.homeY, k.speed, dt);
+      if (Math.hypot(m.x - m.homeX, m.y - m.homeY) < 1) {
+        m.state = 'idle';
+        m.hp = k.maxHp;
+      } else if (fair && dist < k.aggro * 0.6) {
+        m.state = 'chase';
+      }
+      break;
+  }
+}
+
+function killMonster(game: Game, index: number): void {
+  const m = game.monsters[index];
+  game.events.push({ type: 'monster-die', x: m.x, y: m.y });
+  for (const roll of m.kind.drops) {
+    if (game.rng() >= roll.chance) continue;
+    const qty = roll.min + Math.floor(game.rng() * (roll.max - roll.min + 1));
+    dropItems(game, m.x, m.y, roll.item, qty, 0.8);
+  }
+  game.monsterSpawns[m.spawn].respawn = RESPAWN_TIME;
+  game.monsters.splice(index, 1);
+}
+
+/** The player's swing: hits everything in an arc in front of them. */
+function swing(game: Game, c: Character): void {
+  const weapon = bestWeapon(c.pack);
+  const armed = weapon > 0;
+  const damage = armed ? weapon : FIST_DAMAGE;
+  const reach = armed ? BLADE_REACH : FIST_REACH;
+
+  // With only a keyboard to aim with, turn to face the nearest thing in range.
+  let nearest: Monster | null = null;
+  let best = reach + AIM_ASSIST;
+  for (const m of game.monsters) {
+    const d = Math.hypot(m.x - c.x, m.y - c.y) - m.kind.radius;
+    if (d < best) {
+      best = d;
+      nearest = m;
+    }
+  }
+  if (nearest) c.facing = Math.atan2(nearest.y - c.y, nearest.x - c.x);
+
+  c.swingCooldown = SWING_TIME;
+  c.sinceSwing = 0;
+  game.events.push({ type: 'swing', x: c.x, y: c.y, dir: c.facing, armed });
+
+  for (let i = game.monsters.length - 1; i >= 0; i--) {
+    const m = game.monsters[i];
+    const dx = m.x - c.x;
+    const dy = m.y - c.y;
+    if (Math.hypot(dx, dy) - m.kind.radius > reach) continue;
+    if (Math.abs(wrapAngle(Math.atan2(dy, dx) - c.facing)) > SWING_ARC) continue;
+    m.hp -= damage;
+    m.sinceHurt = 0;
+    game.events.push({ type: 'monster-hit', x: m.x, y: m.y });
+    if (m.hp <= 0) {
+      killMonster(game, i);
+      continue;
+    }
+    // Being hit always gets its attention, and makes it flinch: enough to feel the
+    // blow land, not enough to push it out of its own reach and stop it fighting back.
+    const d = Math.hypot(dx, dy) || 1;
+    moveToward(m, m.x + (dx / d) * 2, m.y + (dy / d) * 2, FLINCH / (1 / 20), 1 / 20);
+    if (m.state === 'idle' || m.state === 'return') m.state = 'chase';
+  }
+}
+
+/** Is the player somewhere they can fight? Not aboard, and not swimming. */
+export function canFight(c: Character): boolean {
+  return !c.aboard && !c.swimming;
+}
+
+export function stepLand(game: Game, attack: boolean, dt: number): void {
+  const c = game.character;
+  c.swingCooldown = Math.max(0, c.swingCooldown - dt);
+  c.sinceSwing += dt;
+  c.sinceHurt += dt;
+  if (c.sinceHurt > REGEN_DELAY) c.hp = Math.min(c.maxHp, c.hp + REGEN_RATE * dt);
+
+  if (attack && c.swingCooldown === 0 && canFight(c)) swing(game, c);
+
+  for (const m of game.monsters) stepMonster(game, m, dt);
+
+  // Bodies don't overlap: monsters shuffle apart, and can't stand on the player.
+  for (let i = 0; i < game.monsters.length; i++) {
+    const a = game.monsters[i];
+    for (let j = i + 1; j < game.monsters.length; j++) {
+      const b = game.monsters[j];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 1e-6;
+      const min = a.kind.radius + b.kind.radius;
+      if (d >= min) continue;
+      const push = (min - d) / 2;
+      a.x -= (dx / d) * push;
+      a.y -= (dy / d) * push;
+      b.x += (dx / d) * push;
+      b.y += (dy / d) * push;
+    }
+    if (c.aboard) continue;
+    const dx = a.x - c.x;
+    const dy = a.y - c.y;
+    const d = Math.hypot(dx, dy) || 1e-6;
+    const min = a.kind.radius + 0.5;
+    if (d < min && nearIsland(c.x + (dx / d) * min, c.y + (dy / d) * min, -a.kind.radius)) {
+      a.x = c.x + (dx / d) * min;
+      a.y = c.y + (dy / d) * min;
+    }
+  }
+
+  // Empty spawn points refill once the player has moved on.
+  for (let i = 0; i < game.monsterSpawns.length; i++) {
+    const s = game.monsterSpawns[i];
+    if (s.respawn <= 0) continue;
+    s.respawn -= dt;
+    if (s.respawn > 0) continue;
+    if (!c.aboard && Math.hypot(c.x - s.x, c.y - s.y) < RESPAWN_CLEARANCE) s.respawn = 5;
+    else spawnMonster(game, i);
+  }
+}
+
+/** For callers that need the island a monster is on (e.g. tests). */
+export function monsterIsland(m: Monster): Island | null {
+  return nearIsland(m.x, m.y, 0);
+}

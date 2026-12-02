@@ -3,7 +3,10 @@
 // is what makes a ship's hold and a person's pack different: a crate of timber
 // simply does not fit in a pack.
 
-export type ItemId = 'timber' | 'iron' | 'sailcloth' | 'gunpowder' | 'rum' | 'cutlass';
+export type ItemId =
+  | 'timber' | 'iron' | 'sailcloth' | 'gunpowder' | 'rum'
+  | 'cutlass'
+  | 'crabmeat' | 'shell' | 'hide' | 'tusk';
 
 export interface ItemDef {
   id: ItemId;
@@ -14,10 +17,14 @@ export interface ItemDef {
   color: string;
   /** Bulk cargo travels in crates; anything else is a single object a person could carry. */
   bulk: boolean;
+  /** Damage dealt when swung, if this is a weapon. A person fights with the best one they carry. */
+  weapon?: number;
 }
 
 /** One crate or barrel of cargo. */
-const CRATE = 5;
+const CRATE = 50;
+/** Something that fits in a pocket: a claw, a tusk, a cut of meat. */
+const SMALL = 1;
 
 export const ITEMS: Record<ItemId, ItemDef> = {
   timber: { id: 'timber', name: 'Timber', volume: CRATE, color: '176, 128, 78', bulk: true },
@@ -25,13 +32,17 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   sailcloth: { id: 'sailcloth', name: 'Sailcloth', volume: CRATE, color: '236, 226, 200', bulk: true },
   gunpowder: { id: 'gunpowder', name: 'Gunpowder', volume: CRATE, color: '72, 72, 80', bulk: true },
   rum: { id: 'rum', name: 'Rum', volume: CRATE, color: '176, 84, 52', bulk: true },
-  cutlass: { id: 'cutlass', name: 'Cutlass', volume: 1, color: '205, 212, 222', bulk: false },
+  cutlass: { id: 'cutlass', name: 'Cutlass', volume: 6, color: '205, 212, 222', bulk: false, weapon: 20 },
+  crabmeat: { id: 'crabmeat', name: 'Crab meat', volume: SMALL, color: '238, 150, 130', bulk: false },
+  shell: { id: 'shell', name: 'Crab shell', volume: SMALL, color: '196, 84, 60', bulk: false },
+  hide: { id: 'hide', name: 'Boar hide', volume: SMALL, color: '134, 98, 70', bulk: false },
+  tusk: { id: 'tusk', name: 'Tusk', volume: SMALL, color: '240, 232, 208', bulk: false },
 };
 
 export const BULK_ITEMS: ItemId[] = (Object.keys(ITEMS) as ItemId[]).filter((id) => ITEMS[id].bulk);
 
-/** What a person can carry on them: one sword's worth. */
-export const PACK_CAPACITY = 1;
+/** What a person can carry on them: one sword and a few pocketfuls. Not a crate, and not two swords. */
+export const PACK_CAPACITY = 10;
 
 export interface Storage {
   capacity: number;
@@ -54,6 +65,23 @@ export function addItem(s: Storage, id: ItemId, qty: number): number {
   const n = Math.max(0, Math.min(qty, room));
   if (n > 0) s.items[id] = (s.items[id] ?? 0) + n;
   return n;
+}
+
+/** Take out up to `qty`. Returns how many came out. */
+export function removeItem(s: Storage, id: ItemId, qty: number): number {
+  const n = Math.min(qty, s.items[id] ?? 0);
+  if (n > 0) {
+    s.items[id] = (s.items[id] ?? 0) - n;
+    if (!s.items[id]) delete s.items[id];
+  }
+  return n;
+}
+
+/** Damage of the best weapon in a container, or 0 if there is none. */
+export function bestWeapon(s: Storage): number {
+  let best = 0;
+  for (const id in s.items) best = Math.max(best, ITEMS[id as ItemId].weapon ?? 0);
+  return best;
 }
 
 /** Non-empty stacks, in a stable order. */

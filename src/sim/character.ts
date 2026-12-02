@@ -1,4 +1,4 @@
-import { createStorage, PACK_CAPACITY } from './items.ts';
+import { addItem, createStorage, ITEMS, PACK_CAPACITY, removeItem, storageStacks } from './items.ts';
 import type { Storage } from './items.ts';
 import { approach } from './math.ts';
 import type { Ship } from './ship.ts';
@@ -43,6 +43,12 @@ export interface Character {
   lvy: number;
   /** What they carry on them. Tiny next to a ship's hold. */
   pack: Storage;
+  hp: number;
+  maxHp: number;
+  /** Seconds until they can swing again, since the last swing, and since last being hit. */
+  swingCooldown: number;
+  sinceSwing: number;
+  sinceHurt: number;
 }
 
 export interface MoveInput {
@@ -60,6 +66,7 @@ export function createCharacter(ship: Ship): Character {
     x: 0, y: 0, vx: 0, vy: 0, facing: 0, swimming: false,
     aboard: true, atHelm: true, lx: 0, ly: 0, lvx: 0, lvy: 0,
     pack: createStorage(PACK_CAPACITY),
+    hp: 100, maxHp: 100, swingCooldown: 0, sinceSwing: 99, sinceHurt: 99,
   };
   standAtHelm(c, ship);
   return c;
@@ -189,6 +196,17 @@ export function goOverboard(c: Character, ship: Ship): void {
   c.swimming = !onLand(c.x, c.y);
 }
 
+/**
+ * Coming aboard, empty your pockets into the hold: everything but weapons, as far
+ * as it fits. This is how loot gathered on foot becomes cargo.
+ */
+function stowLoot(c: Character, ship: Ship): void {
+  for (const { id, qty } of storageStacks(c.pack)) {
+    if (ITEMS[id].weapon) continue;
+    removeItem(c.pack, id, addItem(ship.hold, id, qty));
+  }
+}
+
 /** Is someone already steering? Always false until ships can carry other crew. */
 function helmTaken(_ship: Ship): boolean {
   return false;
@@ -199,6 +217,7 @@ function helmTaken(_ship: Ship): boolean {
  * come over the rail at the nearest point and stand on deck there.
  */
 function climbAboard(c: Character, ship: Ship): void {
+  stowLoot(c, ship);
   if (!helmTaken(ship)) {
     c.aboard = true;
     c.atHelm = true;

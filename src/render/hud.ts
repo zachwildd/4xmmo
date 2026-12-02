@@ -26,6 +26,7 @@ const ACTION_LABEL: Record<Action, string> = {
 };
 const FONT = 'system-ui, sans-serif';
 const PANEL_H = 192;
+const FOOT_PANEL_H = 126;
 
 function pointOfSail(offWind: number): string {
   const deg = (offWind * 180) / Math.PI;
@@ -61,7 +62,15 @@ export function drawHud(
     const sx = (ship.x - cam.x) * cam.zoom + w / 2;
     const sy = (ship.y - cam.y) * cam.zoom + h / 2;
     if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ship ${range.toFixed(0)} m`);
-    drawFootPanel(ctx, 16, h - 16 - 92, c, range);
+    drawFootPanel(ctx, 16, h - 16 - FOOT_PANEL_H, c, range);
+    // Red at the screen edges for a moment after taking a hit.
+    if (c.sinceHurt < 0.35) {
+      const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.7);
+      g.addColorStop(0, 'rgba(200, 30, 30, 0)');
+      g.addColorStop(1, `rgba(200, 30, 30, ${0.45 * (1 - c.sinceHurt / 0.35)})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
   }
   // Say what F will do, except at the helm where the help bar already covers it.
   const action = availableAction(c, ship);
@@ -166,7 +175,9 @@ export function notify(e: GameEvent): void {
   } else if (e.type === 'no-room') {
     const text = e.into === 'hold' ? `Hold full: no room for ${ITEMS[e.item].name}` : `Too big to carry: ${ITEMS[e.item].name}`;
     const full = e.into === 'pack' && !ITEMS[e.item].bulk;
-    toasts.push({ key: 'no-room', text: full ? `Hands full: can't take ${ITEMS[e.item].name}` : text, color: WARN, at: now, qty: 0 });
+    toasts.push({ key: 'no-room', text: full ? `Pack full: can't take ${ITEMS[e.item].name}` : text, color: WARN, at: now, qty: 0 });
+  } else if (e.type === 'player-die') {
+    toasts.push({ key: 'died', text: 'You were killed. What you carried lies where you fell.', color: BAD, at: now + 1500, qty: 0 });
   }
   while (toasts.length > 5) toasts.shift();
 }
@@ -278,7 +289,7 @@ function drawFootPanel(
   const W = 190;
   ctx.fillStyle = PANEL;
   ctx.beginPath();
-  ctx.roundRect(x, y, W, 92, 10);
+  ctx.roundRect(x, y, W, FOOT_PANEL_H, 10);
   ctx.fill();
   const px = x + 14;
   ctx.textAlign = 'left';
@@ -294,6 +305,19 @@ function drawFootPanel(
   ctx.fillText(`${Math.hypot(c.vx, c.vy).toFixed(1)} m/s`, px, y + 74);
   ctx.textAlign = 'right';
   ctx.fillText(`Ship ${shipRange.toFixed(0)} m`, x + W - 14, y + 74);
+
+  // Health.
+  const frac = Math.max(0, c.hp / c.maxHp);
+  ctx.textAlign = 'left';
+  ctx.font = `600 10px ${FONT}`;
+  ctx.fillStyle = DIM;
+  ctx.fillText('HEALTH', px, y + 98);
+  ctx.textAlign = 'right';
+  ctx.fillText(`${Math.ceil(c.hp)} / ${c.maxHp}`, x + W - 14, y + 98);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.fillRect(px, y + 104, W - 28, 8);
+  ctx.fillStyle = frac < 0.35 ? BAD : '#8fe38a';
+  ctx.fillRect(px, y + 104, (W - 28) * frac, 8);
 }
 
 /** A key-cap hint for something the player can do right now. */

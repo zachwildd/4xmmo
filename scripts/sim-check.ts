@@ -3,6 +3,7 @@ import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
 import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
 import { createGame, dropItems, GUN_RANGE, interact, orderFire, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageUsed } from '../src/sim/items.ts';
+import { BOAR, CRAB, spawnMonster } from '../src/sim/monsters.ts';
 import { createShip, shipSpeed, stepShip } from '../src/sim/ship.ts';
 import { windAt } from '../src/sim/wind.ts';
 import { collideShip, HOME, islandInCell, nearIsland, onLand } from '../src/sim/world.ts';
@@ -330,10 +331,10 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
 // --- Items, cargo and loot -------------------------------------------------------------
 {
-  const st = createStorage(12);
+  const st = createStorage(112);
   const a1 = addItem(st, 'timber', 5);
   const a2 = addItem(st, 'cutlass', 5);
-  check('storage only takes what fits', a1 === 2 && a2 === 2 && storageUsed(st) === 12, `took ${a1} of 5 timber (5 each), then ${a2} of 5 cutlasses (1 each), ${storageUsed(st)}/12 used`);
+  check('storage only takes what fits', a1 === 2 && a2 === 2 && storageUsed(st) === 112, `took ${a1} of 5 timber (50 each), then ${a2} of 5 cutlasses (6 each), ${storageUsed(st)}/112 used`);
 
   // Sink a loaded ship: its whole cargo ends up floating.
   const { g, hulk } = gunnery(60, 1);
@@ -395,6 +396,152 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const loads = g.ships.slice(1).map((s) => ({ name: s.cls.name, used: storageUsed(s.hold), cap: s.hold.capacity }));
   const by = (n: string) => loads.find((l) => l.name === n)!;
   check('enemies carry cargo in proportion to their size', loads.every((l) => l.used > 0 && l.used <= l.cap) && by('Sloop').used < by('Brig').used && by('Brig').used < by('Galleon').used, loads.map((l) => `${l.name} ${l.used}/${l.cap}`).join(', '));
+}
+
+// --- Land monsters and melee -----------------------------------------------------------
+{
+  const home = () => {
+    const g = createGame();
+    g.maxEnemies = 0; g.ships.length = 1; g.ai.clear();
+    return g;
+  };
+  const run = (g: ReturnType<typeof home>, sec: number, input: Parameters<typeof stepGame>[1] = { turn: 0 }) => {
+    for (let i = 0; i < sec / STEP; i++) stepGame(g, input, STEP);
+  };
+  /** Clear the island, then put one monster of a kind right in front of the player, who faces it. */
+  const duel = (kind: typeof CRAB, gap = 1.2) => {
+    const g = home();
+    g.monsters.length = 0;
+    for (const s of g.monsterSpawns) s.respawn = 0;
+    g.monsterSpawns.push({ kind, x: g.character.x, y: g.character.y - gap - kind.radius, respawn: 0 });
+    const m = spawnMonster(g, g.monsterSpawns.length - 1);
+    g.character.facing = -Math.PI / 2;
+    return { g, m };
+  };
+
+  let g = home();
+  const c0 = g.character;
+  const crabs = g.monsters.filter((m) => m.kind === CRAB).length;
+  const boars = g.monsters.filter((m) => m.kind === BOAR).length;
+  const nearest = Math.min(...g.monsters.map((m) => Math.hypot(m.x - c0.x, m.y - c0.y)));
+  check('the home island is populated, with none on top of the player', crabs >= 5 && boars >= 3 && g.monsters.every((m) => nearIsland(m.x, m.y, 0)) && nearest > 25, `${crabs} crabs, ${boars} boars, nearest ${nearest.toFixed(0)} m away`);
+
+  // Left alone, they amble about near home and never leave dry land or bother a player who keeps away.
+  let wet = 0, strayed = 0;
+  for (let i = 0; i < 120 / STEP; i++) {
+    stepGame(g, { turn: 0 }, STEP);
+    if (i % 30) continue;
+    for (const m of g.monsters) {
+      if (!nearIsland(m.x, m.y, 0)) wet++;
+      if (Math.hypot(m.x - m.homeX, m.y - m.homeY) > 8) strayed++;
+    }
+  }
+  check('idle monsters stay near home, on land, and leave a distant player alone', wet === 0 && strayed === 0 && c0.hp === c0.maxHp, `${wet} off land, ${strayed} strayed, player hp ${c0.hp}`);
+
+  // Fists versus a crab: several blows. A cutlass: one.
+  const swingsToKill = (armed: boolean) => {
+    const d = duel(CRAB);
+    if (armed) addItem(d.g.character.pack, 'cutlass', 1);
+    run(d.g, 6, { turn: 0, attack: true });
+    return { swings: d.g.events.filter((e) => e.type === 'swing').length, dead: !d.g.monsters.includes(d.m), kills: d.g.events.filter((e) => e.type === 'monster-die').length, g: d.g };
+  };
+  const fists = swingsToKill(false);
+  const blade = swingsToKill(true);
+  const hitsOf = (g: ReturnType<typeof home>) => g.events.filter((e) => e.type === 'monster-hit').length;
+  check('fists kill a crab in four hits, a cutlass in one', fists.dead && blade.dead && hitsOf(fists.g) === 4 && hitsOf(blade.g) === 1, `fists ${hitsOf(fists.g)} hits, cutlass ${hitsOf(blade.g)} hit`);
+
+  // The crab dropped something, and walking onto it picks it up.
+  {
+    const g = blade.g;
+    const c = g.character;
+    const dropped = g.drops.reduce((n, d) => n + d.qty, 0);
+    const meat = g.drops.filter((d) => d.item === 'crabmeat').reduce((n, d) => n + d.qty, 0);
+    let t = 0;
+    while (g.drops.length && t < 10) {
+      const d = g.drops[0];
+      stepGame(g, { turn: 0, moveX: d.x - c.x, moveY: d.y - c.y }, STEP);
+      t += STEP;
+    }
+    check('a dead monster drops loot the player can pick up on foot', meat >= 1 && g.drops.length === 0 && (c.pack.items.crabmeat ?? 0) === meat && c.pack.items.cutlass === 1, `dropped ${dropped} item(s); pack now holds ${storageUsed(c.pack)}/${c.pack.capacity}`);
+
+    // Carry it down the pier and aboard: the loot goes into the hold, the sword stays on you.
+    t = 0;
+    while (availableAction(c, g.player) !== 'board' && t < 40) {
+      stepGame(g, { turn: 0, moveX: HOME.pier.x1 - c.x, moveY: HOME.pier.y1 - c.y }, STEP);
+      t += STEP;
+    }
+    interact(g);
+    check('boarding stows loot in the hold but keeps the weapon', c.atHelm && (g.player.hold.items.crabmeat ?? 0) === meat && !c.pack.items.crabmeat && c.pack.items.cutlass === 1, `hold ${storageUsed(g.player.hold)}, pack ${storageUsed(c.pack)}`);
+  }
+
+  // Swinging at nothing, or with your back turned, hits nothing; aim assist turns you to a near target.
+  {
+    const d = duel(CRAB, 6);
+    run(d.g, 0.1, { turn: 0, attack: true });
+    const missed = hitsOf(d.g) === 0;
+    const e = duel(CRAB);
+    e.g.character.facing = Math.PI / 2; // back turned
+    run(e.g, 0.1, { turn: 0, attack: true });
+    check('swings only hit what is in reach; a near target is faced automatically', missed && hitsOf(e.g) === 1, `out of reach: ${hitsOf(d.g)} hits; back turned but adjacent: ${hitsOf(e.g)} hit`);
+  }
+
+  // Stand still next to a boar: it winds up, hits, and eventually kills. Death drops the pack and sends you home.
+  {
+    const d = duel(BOAR);
+    const c = d.g.character;
+    addItem(c.pack, 'tusk', 2);
+    c.x += 20; d.m.x += 20; d.m.homeX += 20; // fight away from the spawn point so the respawn is visible
+    const where = { x: c.x, y: c.y };
+    let firstHit = -1, t = 0;
+    while (!d.g.events.some((e) => e.type === 'player-die') && t < 60) {
+      stepGame(d.g, { turn: 0 }, STEP);
+      t += STEP;
+      if (firstHit < 0 && c.hp < c.maxHp) firstHit = t;
+    }
+    const hits = d.g.events.filter((e) => e.type === 'player-hit').length;
+    const dropped = d.g.drops.filter((x) => x.item === 'tusk').reduce((n, x) => n + x.qty, 0);
+    const dropNear = d.g.drops.every((x) => Math.hypot(x.x - where.x, x.y - where.y) < 12);
+    check('a monster telegraphs, then hurts', firstHit > BOAR.windup - 0.05 && firstHit < 2, `first blow landed after ${firstHit.toFixed(2)} s`);
+    check('dying drops what you carry and returns you home at full health', hits === Math.ceil(100 / BOAR.damage) && dropped === 2 && dropNear && storageUsed(c.pack) === 0 && c.hp === c.maxHp && Math.hypot(c.x - HOME.spawn.x, c.y - HOME.spawn.y) < 0.01, `killed by ${hits} blows in ${t.toFixed(0)} s; ${dropped} tusks left where they fell`);
+  }
+
+  // Step back during the wind-up and the blow misses.
+  {
+    const d = duel(CRAB);
+    const c = d.g.character;
+    let t = 0;
+    while (d.m.state !== 'windup' && t < 5) { stepGame(d.g, { turn: 0 }, STEP); t += STEP; }
+    run(d.g, CRAB.windup + 0.2, { turn: 0, moveX: 0, moveY: 1 });
+    check('backing off during the wind-up dodges the blow', d.m.state !== 'windup' && c.hp === c.maxHp, `hp ${c.hp} after the crab struck at air`);
+  }
+
+  // Monsters will not follow into the water, and a hurt player recovers once left alone.
+  {
+    const d = duel(BOAR);
+    const c = d.g.character;
+    run(d.g, 2.5);
+    const hurtTo = c.hp;
+    // Run for the sea (due south, past the pier) and float there.
+    let t = 0, wetMonster = 0;
+    while (t < 40) {
+      stepGame(d.g, { turn: 0, moveX: 0.3, moveY: c.swimming && nearIsland(c.x, c.y, 12) === null ? 0 : 1 }, STEP);
+      if (!nearIsland(d.m.x, d.m.y, 0)) wetMonster++;
+      t += STEP;
+    }
+    check('monsters do not follow into the sea, and health comes back', c.swimming && wetMonster === 0 && hurtTo < c.maxHp && c.hp === c.maxHp && d.m.state === 'idle', `hurt to ${hurtTo}, back to ${c.hp} after swimming off; boar went ${d.m.state}`);
+  }
+
+  // A killed monster comes back, but not while you are standing on its spot.
+  {
+    const d = duel(CRAB);
+    addItem(d.g.character.pack, 'cutlass', 1);
+    run(d.g, 1, { turn: 0, attack: true });
+    run(d.g, 60);
+    const whileNear = d.g.monsters.length;
+    d.g.character.x += 60;
+    run(d.g, 8);
+    check('monsters respawn once the player has moved away', whileNear === 0 && d.g.monsters.length === 1, `${whileNear} while camping the spot, ${d.g.monsters.length} after leaving`);
+  }
 }
 
 // --- Starting at home ----------------------------------------------------------------
