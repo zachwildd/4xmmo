@@ -1,0 +1,319 @@
+import { availableAction } from './character.ts';
+import { holdAction, holdInteract, interact } from './game.ts';
+import type { Drop, Game } from './game.ts';
+import { dockCheck, freeBerths } from './harbor.ts';
+import { ITEMS, storageStacks, storageUsed } from './items.ts';
+import type { Monster } from './monsters.ts';
+import { shipSpeed } from './ship.ts';
+import type { Ship } from './ship.ts';
+import {
+  cancelJob, costEntries, demolishBlock, harborOf, hasJob, jobCost, jobProgress, markDemolish, markUpgrade,
+  nearContainer, sources, STRUCTURES, structureAt, supplier,
+} from './structures.ts';
+import type { Cost, Structure } from './structures.ts';
+import { getHarbor, HARBOR_TIERS, pierClosest } from './world.ts';
+
+// Inspecting things. Anything in the world can be selected, looked at and acted
+// on, and it all goes through one shape: each kind of entity has an adapter
+// that says how to find it, whether a point is on it, how to describe it, and
+// what can be done to it. The client never needs to know what kind it has.
+//
+// Descriptions and actions are plain data, and an action is carried out by
+// `act(game, ref, id)`, so a server can answer the same three questions.
+
+export type EntityKind = 'monster' | 'drop' | 'ship' | 'structure';
+
+/** A selection: which thing, by kind and id. Never a live object. */
+export interface Ref {
+  kind: EntityKind;
+  id: number;
+}
+
+export type Tone = 'good' | 'warn' | 'bad' | 'dim' | 'plan';
+
+/** One line of a description. */
+export type Line =
+  | { t: 'text'; left: string; right?: string; tone?: Tone }
+  | { t: 'head'; text: string }
+  | { t: 'bar'; frac: number; tone?: Tone };
+
+export interface Info {
+  title: string;
+  /** Where it is and how big, for the selection ring. */
+  x: number;
+  y: number;
+  r: number;
+  lines: Line[];
+}
+
+export interface ActionDef {
+  id: string;
+  label: string;
+  /** False: shown greyed out, with the label saying why. */
+  enabled: boolean;
+  danger?: boolean;
+  /** A line of small print under the button, such as a cost. */
+  note?: string;
+}
+
+/** What the client should do after an action that is not purely a change to the world. */
+export interface ActResult {
+  /** Show this container's contents. */
+  open?: Structure;
+  /** The thing no longer exists, or should no longer be selected. */
+  deselect?: boolean;
+}
+
+interface Inspectable<T> {
+  all(game: Game): T[];
+  /** Is this world point on it? `slop` is extra reach in metres so small things stay clickable when zoomed out. */
+  hit(game: Game, e: T, x: number, y: number, slop: number): boolean;
+  bounds(game: Game, e: T): { x: number; y: number; r: number };
+  describe(game: Game, e: T): { title: string; lines: Line[] };
+  actions(game: Game, e: T): ActionDef[];
+  act(game: Game, e: T, id: string): ActResult;
+}
+
+function costText(cost: Cost): string {
+  return costEntries(cost).map(([item, n]) => `${n} ${ITEMS[item].name}`).join(', ');
+}
+
+// --- Monsters --------------------------------------------------------------------------
+
+const MONSTER_STATE: Record<Monster['state'], [string, Tone?]> = {
+  idle: ['Wandering'],
+  chase: ['Coming for you', 'warn'],
+  windup: ['About to strike', 'bad'],
+  recover: ['Recovering'],
+  return: ['Going home'],
+};
+
+const monster: Inspectable<Monster> = {
+  all: (game) => game.monsters,
+  hit: (_g, m, x, y, slop) => Math.hypot(m.x - x, m.y - y) < m.kind.radius + 0.4 + slop,
+  bounds: (_g, m) => ({ x: m.x, y: m.y, r: m.kind.radius + 0.9 }),
+  describe: (_g, m) => {
+    const [state, tone] = MONSTER_STATE[m.state];
+    return {
+      title: m.kind.name,
+      lines: [
+        { t: 'text', left: 'Doing', right: state, tone },
+        { t: 'head', text: 'HEALTH' },
+        { t: 'bar', frac: m.hp / m.kind.maxHp, tone: m.hp / m.kind.maxHp < 0.35 ? 'bad' : 'good' },
+        { t: 'text', left: 'Health', right: `${Math.max(0, Math.ceil(m.hp))} / ${m.kind.maxHp}` },
+        { t: 'text', left: 'Hits for', right: String(m.kind.damage) },
+        { t: 'text', left: 'Speed', right: `${m.kind.speed.toFixed(1)} m/s` },
+        { t: 'head', text: 'CAN DROP' },
+        ...m.kind.drops.map((d): Line => ({ t: 'text', left: ITEMS[d.item].name, right: d.chance >= 1 ? 'always' : `${Math.round(d.chance * 100)}%` })),
+      ],
+    };
+  },
+  actions: () => [],
+  act: () => ({}),
+};
+
+// --- Floating loot ------------------------------------------------------------------------
+
+const drop: Inspectable<Drop> = {
+  all: (game) => game.drops,
+  hit: (_g, d, x, y, slop) => Math.hypot(d.x - x, d.y - y) < 1.2 + slop,
+  bounds: (_g, d) => ({ x: d.x, y: d.y, r: 1.6 }),
+  describe: (_g, d) => {
+    const def = ITEMS[d.item];
+    return {
+      title: def.name,
+      lines: [
+        { t: 'text', left: 'Loot lying loose', tone: 'dim' },
+        { t: 'text', left: 'Quantity', right: String(d.qty) },
+        { t: 'text', left: 'Space each', right: String(def.volume) },
+        { t: 'text', left: def.bulk ? 'Too big to carry: sail over it to collect' : 'Walk, swim or sail over it to collect', tone: 'dim' },
+      ],
+    };
+  },
+  actions: () => [],
+  act: () => ({}),
+};
+
+// --- Ships --------------------------------------------------------------------------------
+
+const ship: Inspectable<Ship> = {
+  all: (game) => game.ships,
+  hit: (_g, s, x, y, slop) => {
+    // Inside the hull, roughly: an ellipse along her heading.
+    const dx = x - s.x;
+    const dy = y - s.y;
+    const f = dx * Math.cos(s.heading) + dy * Math.sin(s.heading);
+    const l = -dx * Math.sin(s.heading) + dy * Math.cos(s.heading);
+    return (f / (s.cls.length / 2 + slop)) ** 2 + (l / (s.cls.beam / 2 + 1 + slop)) ** 2 <= 1;
+  },
+  bounds: (_g, s) => ({ x: s.x, y: s.y, r: s.cls.length / 2 + 3 }),
+  describe: (game, s) => {
+    const mine = s === game.player;
+    const moored = s.mooring ? getHarbor(s.mooring.harbor) : null;
+    const lines: Line[] = [
+      { t: 'text', left: 'Status', right: s.sinking > 0 ? 'Sinking' : moored ? `Moored at ${moored.name}` : shipSpeed(s) < 0.3 ? 'Stopped' : 'Under way', tone: s.sinking > 0 ? 'bad' : undefined },
+      { t: 'text', left: 'Speed', right: `${(shipSpeed(s) * 1.944).toFixed(1)} kn` },
+      { t: 'head', text: 'HULL' },
+      { t: 'bar', frac: s.hp / s.maxHp, tone: s.hp / s.maxHp < 0.35 ? 'bad' : 'good' },
+      { t: 'text', left: 'Hull', right: `${Math.max(0, Math.ceil(s.hp))} / ${s.maxHp}` },
+      { t: 'text', left: 'Length', right: `${s.cls.length} m` },
+      { t: 'text', left: 'Guns a side', right: String(s.cls.gunX.length) },
+      { t: 'text', left: 'Hold', right: mine ? `${storageUsed(s.hold)} / ${s.hold.capacity}` : String(s.hold.capacity) },
+    ];
+    // What you know depends on whose ship it is.
+    if (mine) for (const st of storageStacks(s.hold).slice(0, 6)) lines.push({ t: 'text', left: ITEMS[st.id].name, right: String(st.qty) });
+    else lines.push({ t: 'text', left: 'Cargo unknown until she is sunk', tone: 'dim' });
+    return { title: mine ? `Your ship · ${s.cls.name}` : s.cls.name, lines };
+  },
+  actions: (game, s) => (s === game.player && availableAction(game.character, s) === 'board' ? [{ id: 'board', label: 'Climb aboard', enabled: true }] : []),
+  act: (game, s, id) => {
+    if (id === 'board' && s === game.player && availableAction(game.character, s) === 'board') interact(game);
+    return {};
+  },
+};
+
+// --- Structures (and their ghosts) ---------------------------------------------------------
+
+const structure: Inspectable<Structure> = {
+  all: (game) => game.structures,
+  hit: (game, s, x, y) => structureAt(game, x, y) === s,
+  bounds: (_g, s) => {
+    const def = STRUCTURES[s.kind];
+    if (def.site === 'land') return { x: s.x, y: s.y, r: (def.radius ?? 1) + 1 };
+    const len = HARBOR_TIERS[def.tier!].length;
+    return { x: s.x + (Math.cos(s.rot) * len) / 2, y: s.y + (Math.sin(s.rot) * len) / 2, r: len / 2 + 6 };
+  },
+  describe: (game, s) => {
+    const def = STRUCTURES[s.kind];
+    const harbor = s.built ? getHarbor(s.id) : harborOf(s);
+    const lines: Line[] = [];
+    let status: [string, Tone] = ['Built', 'good'];
+    if (!s.built) status = ['Planned', 'plan'];
+    else if (s.demolish) status = ['Marked for removal', 'bad'];
+    else if (s.upgrade) status = [`Upgrading to ${STRUCTURES[s.upgrade].name}`, 'good'];
+    lines.push({ t: 'text', left: 'Status', right: status[0], tone: status[1] });
+
+    if (!s.built || s.upgrade) {
+      lines.push({ t: 'head', text: s.built ? 'UPGRADE MATERIALS' : 'MATERIALS' });
+      lines.push({ t: 'bar', frac: jobProgress(s), tone: s.built ? 'good' : 'plan' });
+      for (const [item, n] of costEntries(jobCost(s))) {
+        const got = Math.min(n, s.delivered[item] ?? 0);
+        lines.push({ t: 'text', left: ITEMS[item].name, right: `${got} / ${n}`, tone: got >= n ? 'good' : s.missing === item ? 'warn' : undefined });
+      }
+    }
+    if (hasJob(s)) {
+      const reach = sources(game, s, s.demolish ? s : null).length;
+      const stalled = s.missing !== null && !s.demolish;
+      let text = 'Nothing in reach: needs a storehouse or your ship';
+      if (reach) text = stalled ? `Waiting for ${ITEMS[s.missing!].name}` : `Crew at work, from ${supplier(game, s) ? 'your ship' : 'a storehouse'}`;
+      lines.push({ t: 'text', left: text, tone: reach && !stalled ? undefined : 'warn' });
+    }
+    if (s.built && s.storage) {
+      const used = storageUsed(s.storage);
+      const stacks = storageStacks(s.storage);
+      lines.push({ t: 'head', text: 'STORED' });
+      lines.push({ t: 'text', left: 'Space used', right: `${used} / ${s.storage.capacity}` });
+      lines.push({ t: 'bar', frac: used / s.storage.capacity });
+      for (const st of stacks.slice(0, 6)) lines.push({ t: 'text', left: ITEMS[st.id].name, right: String(st.qty) });
+      if (stacks.length > 6) lines.push({ t: 'text', left: `and ${stacks.length - 6} more kinds`, tone: 'dim' });
+      if (!stacks.length) lines.push({ t: 'text', left: 'Empty', tone: 'dim' });
+    }
+    if (def.supplyRange) lines.push({ t: 'text', left: s.built ? `Supplies building sites within ${def.supplyRange} m` : `Will supply sites within ${def.supplyRange} m`, tone: 'dim' });
+    if (harbor) {
+      lines.push({ t: 'head', text: s.built ? `BERTHS · ${freeBerths(game.ships, harbor)} OF ${harbor.berths.length} FREE` : 'BERTHS (WHEN BUILT)' });
+      harbor.berths.forEach((b, i) => {
+        const lying = s.built ? game.ships.find((o) => o.sinking === 0 && o.mooring?.harbor === harbor.id && o.mooring.berth === i) : undefined;
+        const who = lying ? (lying === game.player ? 'Your ship' : lying.cls.name) : 'Free';
+        lines.push({ t: 'text', left: `Berth ${i + 1} · ships up to ${b.maxLength} m`, right: s.built ? who : '', tone: lying ? undefined : 'good' });
+      });
+    }
+    return { title: harbor && s.built ? (s.fixed ? harbor.name : `${def.name} · ${harbor.name}`) : def.name, lines };
+  },
+  actions: (game, s) => {
+    const def = STRUCTURES[s.kind];
+    const out: ActionDef[] = [];
+    const offer = dockCheck(game.ships, game.player);
+    if (s.built && holdAction(game) === 'dock' && offer?.harbor.id === s.id) out.push({ id: 'dock', label: 'Dock here', enabled: true });
+    if (s.built && s.storage) {
+      const here = nearContainer(game) === s;
+      out.push({ id: 'open', label: here ? 'Open' : 'Stand next to it to open', enabled: here });
+    }
+    if (!s.built) out.push({ id: 'cancel', label: 'Cancel this plan', enabled: true, danger: true });
+    else if (s.demolish) out.push({ id: 'cancel', label: 'Keep it (cancel removal)', enabled: true });
+    else {
+      if (s.upgrade) out.push({ id: 'cancel', label: 'Cancel the upgrade', enabled: true });
+      else if (def.upgradeTo) {
+        const to = STRUCTURES[def.upgradeTo];
+        const gain = to.storage ? `Holds ${to.storage.toLocaleString('en-US')} · ` : to.tier ? `${HARBOR_TIERS[to.tier].berths.length} berths · ` : '';
+        const diff: Cost = {};
+        for (const [item, n] of costEntries(to.cost)) diff[item] = Math.max(0, n - (def.cost[item] ?? 0));
+        out.push({ id: 'upgrade', label: `Upgrade to ${to.name}`, enabled: true, note: `${gain}costs ${costText(diff)}` });
+      }
+      const block = demolishBlock(game, s);
+      out.push({ id: 'remove', label: block ? `Can't remove: ${block[0].toLowerCase()}${block.slice(1)}` : 'Remove', enabled: !block, danger: true });
+    }
+    return out;
+  },
+  act: (game, s, id) => {
+    if (id === 'dock') holdInteract(game);
+    else if (id === 'open') return nearContainer(game) === s ? { open: s } : {};
+    else if (id === 'upgrade') markUpgrade(s);
+    else if (id === 'remove') markDemolish(game, s);
+    else if (id === 'cancel') {
+      const ghost = !s.built;
+      cancelJob(game, s);
+      return { deselect: ghost };
+    }
+    return {};
+  },
+};
+
+/** Every kind of thing that can be inspected, in the order clicks are tried: what sits on top first. */
+const KINDS: [EntityKind, Inspectable<{ id: number }>][] = [
+  ['monster', monster as unknown as Inspectable<{ id: number }>],
+  ['drop', drop as unknown as Inspectable<{ id: number }>],
+  ['ship', ship as unknown as Inspectable<{ id: number }>],
+  ['structure', structure as unknown as Inspectable<{ id: number }>],
+];
+const BY_KIND = new Map(KINDS);
+
+function resolve(game: Game, ref: Ref): { e: { id: number }; kind: Inspectable<{ id: number }> } | null {
+  const kind = BY_KIND.get(ref.kind)!;
+  const e = kind.all(game).find((o) => o.id === ref.id);
+  return e ? { e, kind } : null;
+}
+
+/** The topmost thing at a world point. `slop` widens small targets (pass a few screen pixels' worth of metres). */
+export function pickAt(game: Game, x: number, y: number, slop = 0): Ref | null {
+  for (const [name, kind] of KINDS) {
+    for (const e of kind.all(game)) if (kind.hit(game, e, x, y, slop)) return { kind: name, id: e.id };
+  }
+  return null;
+}
+
+/** Everything the detail view shows about a thing, or null if it no longer exists. */
+export function inspect(game: Game, ref: Ref): { info: Info; actions: ActionDef[] } | null {
+  const r = resolve(game, ref);
+  if (!r) return null;
+  const b = r.kind.bounds(game, r.e);
+  const d = r.kind.describe(game, r.e);
+  // Distance is common to everything: from the ship if you are aboard her, else from you.
+  const me = game.character.aboard ? game.player : game.character;
+  let dist = Math.hypot(b.x - me.x, b.y - me.y);
+  if (ref.kind === 'structure') {
+    const h = getHarbor(ref.id);
+    if (h) dist = pierClosest(h.pier, me.x, me.y).d;
+  }
+  const self = ref.kind === 'ship' && r.e === game.player && game.character.aboard;
+  const lines = [...d.lines];
+  if (!self) lines.splice(1, 0, { t: 'text', left: 'Distance', right: `${dist.toFixed(0)} m` });
+  return { info: { title: d.title, ...b, lines }, actions: r.kind.actions(game, r.e) };
+}
+
+/** Carry out one of the actions `inspect` offered. */
+export function act(game: Game, ref: Ref, id: string): ActResult {
+  const r = resolve(game, ref);
+  if (!r) return { deselect: true };
+  if (!r.kind.actions(game, r.e).some((a) => a.id === id && a.enabled)) return {};
+  return r.kind.act(game, r.e, id);
+}

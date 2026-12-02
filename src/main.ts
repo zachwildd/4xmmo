@@ -7,9 +7,9 @@ import type { PlayerInput } from './sim/game.ts';
 import { goOverboard } from './sim/character.ts';
 import { createGame, dropItems, interact, orderFire, stepGame, holdInteract } from './sim/game.ts';
 import { BRIG, GALLEON, SLOOP } from './sim/classes.ts';
-import { isDrop, isShip, isStructureSel } from './build.ts';
-import type { BuildView, DetailView, Selection, Tool } from './build.ts';
-import { HARBOR_TIERS, HOME, pierClosest } from './sim/world.ts';
+import type { BuildView, DetailView, Tool } from './build.ts';
+import { act, inspect, pickAt } from './sim/inspect.ts';
+import type { Ref } from './sim/inspect.ts';
 import { hudClick, TOOL_ORDER } from './render/hud.ts';
 import { storageStacks, transfer } from './sim/items.ts';
 import { availableAction } from './sim/character.ts';
@@ -124,7 +124,7 @@ const build = {
 const DRAG_PIXELS = 5;
 let bDownAt: number | null = null;
 /** The structure whose detail view is open. */
-let selected: Selection | null = null;
+let selected: Ref | null = null;
 /** The chest or storehouse whose contents are on screen. */
 let openContainer: Structure | null = null;
 refreshHelp();
@@ -182,51 +182,32 @@ function useTool(): void {
   }
 }
 
-/** The structure (or the home harbour) at a world point. */
-function pick(x: number, y: number): Selection | null {
-  // Ships are on top, then loot, then what is built.
-  for (const ship of game.ships) {
-    // Inside the hull, roughly: an ellipse along her heading.
-    const dx = x - ship.x;
-    const dy = y - ship.y;
-    const f = dx * Math.cos(ship.heading) + dy * Math.sin(ship.heading);
-    const l = -dx * Math.sin(ship.heading) + dy * Math.cos(ship.heading);
-    if ((f / (ship.cls.length / 2)) ** 2 + (l / (ship.cls.beam / 2 + 1)) ** 2 <= 1) return ship;
-  }
-  for (const d of game.drops) if (Math.hypot(d.x - x, d.y - y) < Math.max(1.5, 10 / cam.zoom)) return d;
-  const s = structureAt(game, x, y);
-  if (s) return s;
-  return pierClosest(HOME.pier, x, y).d < 4 ? 'home' : null;
+/** Whatever is under a world point. Small things get a few pixels of grace so they stay clickable zoomed out. */
+function pick(x: number, y: number): Ref | null {
+  return pickAt(game, x, y, 4 / cam.zoom);
 }
 
-/** The detail view to draw, if something is selected and still exists. */
+/** The detail view to draw. Something that no longer exists deselects itself. */
 function detailView(): DetailView | null {
-  // Things that are gone (taken down, sunk and cleared away, picked up) deselect themselves.
-  if (selected && isStructureSel(selected) && !game.structures.includes(selected)) selected = null;
-  if (selected && isShip(selected) && !game.ships.includes(selected)) selected = null;
-  if (selected && isDrop(selected) && !game.drops.includes(selected)) selected = null;
   if (!selected) return null;
-  const s = selected;
+  const ref = selected;
+  const found = inspect(game, ref);
+  if (!found) {
+    selected = null;
+    return null;
+  }
   return {
-    selected: s,
-    open: () => {
-      if (isStructureSel(s) && nearContainer(game) === s) openContainer = s;
+    ...found,
+    act: (id) => {
+      const result = act(game, ref, id);
+      if (result.open) openContainer = result.open;
+      if (result.deselect) selected = null;
+      refreshHelp();
     },
     close: () => {
       selected = null;
     },
   };
-}
-
-function selectionRing(): { x: number; y: number; r: number } | null {
-  if (!selected) return null;
-  if (selected === 'home') return { x: (HOME.pier.x0 + HOME.pier.x1) / 2, y: (HOME.pier.y0 + HOME.pier.y1) / 2, r: 48 };
-  if (isShip(selected)) return { x: selected.x, y: selected.y, r: selected.cls.length / 2 + 3 };
-  if (isDrop(selected)) return { x: selected.x, y: selected.y, r: Math.max(1.6, 12 / cam.zoom) };
-  const def = STRUCTURES[selected.kind];
-  if (def.site === 'land') return { x: selected.x, y: selected.y, r: (def.radius ?? 1) + 1 };
-  const len = HARBOR_TIERS[def.tier!].length;
-  return { x: selected.x + (Math.cos(selected.rot) * len) / 2, y: selected.y + (Math.sin(selected.rot) * len) / 2, r: len / 2 + 6 };
 }
 
 function setBuild(on: boolean): void {
@@ -377,10 +358,11 @@ canvas.addEventListener('mousedown', (e) => {
   } else if (e.button === 0 && openContainer) {
     // With a container open the mouse works the panel, not the fists.
   } else if (e.button === 0) {
-    // A click on a structure shows its details; anywhere else it is a punch (and puts the details away).
+    // A click on something selects it. On empty ground it is a punch (and puts the details away),
+    // and on a monster it is both: you swing at it and see how it is doing.
     const { x, y } = mouseWorld();
     selected = pick(x, y);
-    if (!selected) mouseDown = true;
+    if (!selected || selected.kind === 'monster') mouseDown = true;
   }
 });
 window.addEventListener('mouseup', (e) => {
@@ -557,8 +539,9 @@ function frame(now: number): void {
   // Walk away from an open container, or lose it, and it closes.
   if (openContainer && nearContainer(game) !== openContainer) openContainer = null;
   const view = buildView();
-  drawScene(ctx, width, height, dpr, cam, game, wakes, effects, view, selectionRing());
-  drawHud(ctx, width, height, dpr, game, cam, hold, view, entering, openContainer, detailView());
+  const detail = detailView();
+  drawScene(ctx, width, height, dpr, cam, game, wakes, effects, view, detail && { x: detail.info.x, y: detail.info.y, r: Math.max(detail.info.r, 10 / cam.zoom) });
+  drawHud(ctx, width, height, dpr, game, cam, hold, view, entering, openContainer, detail);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

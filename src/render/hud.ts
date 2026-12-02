@@ -7,13 +7,13 @@ import type { Storage } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
 import type { BuildView, DetailView, Tool } from '../build.ts';
 import { BUILDABLE, costEntries, hasJob, sources, STRUCTURES, SUPPLY_RANGE } from '../sim/structures.ts';
-import { cancelJob, counterpart, demolishBlock, harborOf, jobCost, jobProgress, markDemolish, markUpgrade, nearContainer, supplier } from '../sim/structures.ts';
+import { counterpart, nearContainer } from '../sim/structures.ts';
 import type { Cost, Structure } from '../sim/structures.ts';
-import { holdAction, holdInteract } from '../sim/game.ts';
-import { isDrop, isShip, isStructureSel } from '../build.ts';
+import { holdAction } from '../sim/game.ts';
+import type { Tone } from '../sim/inspect.ts';
 import { dockCheck, freeBerths } from '../sim/harbor.ts';
 import type { DockRefusal } from '../sim/harbor.ts';
-import { getHarbor, HARBOR_TIERS, HOME, pierClosest } from '../sim/world.ts';
+import { getHarbor } from '../sim/world.ts';
 import { SAIL_NOTCHES, shipSpeed } from '../sim/ship.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Camera } from './scene.ts';
@@ -102,7 +102,7 @@ export function drawHud(
   const box = !c.aboard && !build ? nearContainer(game) : null;
   if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 72, 'F', `Open ${STRUCTURES[box.kind].name.toLowerCase()}`);
   regions.length = 0;
-  if (detail) drawDetail(ctx, 16, build ? 146 : 60, game, detail, container === null);
+  if (detail) drawDetail(ctx, 16, build ? 146 : 60, detail, container === null);
   if (container) drawTransfer(ctx, w, h, game, container);
 
   if (entering > 0.15) drawPrompt(ctx, w / 2, h - 72, 'B', 'Build mode', entering);
@@ -472,133 +472,17 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game:
 }
 
 // --- The detail view -------------------------------------------------------------------
-// Everything about one structure, and the things you can do to it: what it is,
-// how its building is going, what it holds, and buttons to open, upgrade or
-// remove it. It opens with a click on the structure, in or out of build mode.
+// One panel for anything that can be selected. What it says and what its
+// buttons are come from sim/inspect.ts as plain data; this only draws them.
 
-function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, game: Game, view: DetailView, live: boolean): void {
-  const sel = view.selected;
-  const s = isStructureSel(sel) ? sel : null;
-  const def = s ? STRUCTURES[s.kind] : null;
-  const harbor = s ? (s.built ? getHarbor(s.id) : harborOf(s)) : sel === 'home' ? HOME.harbor : null;
-  const ship = isShip(sel) ? sel : null;
-  const drop = isDrop(sel) ? sel : null;
+const TONES: Record<Tone, string> = { good: '#8fe38a', warn: WARN, bad: BAD, dim: DIM, plan: '#6ebeff' };
+
+function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, view: DetailView, live: boolean): void {
   const W = 300;
   const PAD = 14;
-
-  // Work out the contents first, so the panel can be sized to fit.
-  type Line =
-    | { t: 'text'; left: string; right?: string; color?: string; dim?: boolean }
-    | { t: 'head'; text: string }
-    | { t: 'bar'; frac: number; color: string }
-    | { t: 'button'; text: string; act: (() => void) | null; danger?: boolean };
-  const lines: Line[] = [];
-  // How far away it is, from wherever the player is.
-  const me = game.character.aboard ? game.player : game.character;
-  const at = harbor && (!s || s.built) ? pierClosest(harbor.pier, me.x, me.y) : null;
-  const pos = sel === 'home' ? HOME.harbor.pier : (sel as { x: number; y: number });
-  const dist = at ? at.d : Math.hypot(('x0' in pos ? pos.x0 : pos.x) - me.x, ('y0' in pos ? pos.y0 : pos.y) - me.y);
-  let title = '';
-  if (ship) {
-    const mine = ship === game.player;
-    title = mine ? `Your ship · ${ship.cls.name}` : ship.cls.name;
-    const moored = ship.mooring ? getHarbor(ship.mooring.harbor) : null;
-    lines.push({ t: 'text', left: 'Status', right: ship.sinking > 0 ? 'Sinking' : moored ? `Moored at ${moored.name}` : shipSpeed(ship) < 0.3 ? 'Stopped' : 'Under way', color: ship.sinking > 0 ? BAD : TEXT });
-    if (!(mine && game.character.aboard)) lines.push({ t: 'text', left: 'Distance', right: `${dist.toFixed(0)} m` });
-    lines.push({ t: 'text', left: 'Speed', right: `${(shipSpeed(ship) * KNOTS).toFixed(1)} kn` });
-    lines.push({ t: 'head', text: 'HULL' });
-    lines.push({ t: 'bar', frac: ship.hp / ship.maxHp, color: ship.hp / ship.maxHp < 0.35 ? BAD : '#8fe38a' });
-    lines.push({ t: 'text', left: 'Hull', right: `${Math.max(0, Math.ceil(ship.hp))} / ${ship.maxHp}` });
-    lines.push({ t: 'text', left: 'Length', right: `${ship.cls.length} m` });
-    lines.push({ t: 'text', left: 'Guns a side', right: String(ship.cls.gunX.length) });
-    lines.push({ t: 'text', left: 'Hold', right: mine ? `${storageUsed(ship.hold)} / ${ship.hold.capacity}` : `${ship.hold.capacity}` });
-    if (mine) for (const st of storageStacks(ship.hold).slice(0, 6)) lines.push({ t: 'text', left: ITEMS[st.id].name, right: String(st.qty) });
-    else lines.push({ t: 'text', left: 'Cargo unknown until she is sunk', dim: true });
-  } else if (drop) {
-    const def = ITEMS[drop.item];
-    title = def.name;
-    lines.push({ t: 'text', left: 'Floating loot', dim: true });
-    lines.push({ t: 'text', left: 'Quantity', right: String(drop.qty) });
-    lines.push({ t: 'text', left: 'Space each', right: String(def.volume) });
-    lines.push({ t: 'text', left: 'Distance', right: `${dist.toFixed(0)} m` });
-    lines.push({ t: 'text', left: def.bulk ? 'Too big to carry: sail over it to collect' : 'Walk, swim or sail over it to collect', dim: true });
-  } else {
-    title = s ? (harbor && s.built ? `${def!.name} · ${harbor.name}` : def!.name) : HOME.harbor.name;
-    let status = 'Built';
-    let statusColor = '#8fe38a';
-    if (s && !s.built) [status, statusColor] = ['Planned', '#6ebeff'];
-    else if (s?.demolish) [status, statusColor] = ['Marked for removal', BAD];
-    else if (s?.upgrade) [status, statusColor] = [`Upgrading to ${STRUCTURES[s.upgrade].name}`, '#8fe38a'];
-    lines.push({ t: 'text', left: 'Status', right: status, color: statusColor });
-    lines.push({ t: 'text', left: 'Distance', right: `${dist.toFixed(0)} m` });
-  }
-
-  if (s && (!s.built || s.upgrade)) {
-    lines.push({ t: 'head', text: s.built ? 'UPGRADE MATERIALS' : 'MATERIALS' });
-    lines.push({ t: 'bar', frac: jobProgress(s), color: s.built ? '#8fe38a' : '#6ebeff' });
-    for (const [item, n] of costEntries(jobCost(s))) {
-      const got = Math.min(n, s.delivered[item] ?? 0);
-      lines.push({ t: 'text', left: ITEMS[item].name, right: `${got} / ${n}`, color: got >= n ? '#8fe38a' : s.missing === item ? WARN : TEXT });
-    }
-  }
-  if (s && hasJob(s)) {
-    const reach = sources(game, s, s.demolish ? s : null).length;
-    const fromShip = supplier(game, s) !== null;
-    let text = 'Nothing in reach: needs a storehouse or your ship';
-    if (reach) text = s.missing && !s.demolish ? `Waiting for ${ITEMS[s.missing].name}` : `Crew at work, from ${fromShip ? 'your ship' : 'a storehouse'}`;
-    lines.push({ t: 'text', left: text, color: reach && !(s.missing && !s.demolish) ? TEXT : WARN });
-  }
-
-  if (s?.built && s.storage) {
-    const used = storageUsed(s.storage);
-    lines.push({ t: 'head', text: 'STORED' });
-    lines.push({ t: 'text', left: 'Space used', right: `${used} / ${s.storage.capacity}` });
-    lines.push({ t: 'bar', frac: used / s.storage.capacity, color: TEXT });
-    const stacks = storageStacks(s.storage);
-    for (const st of stacks.slice(0, 6)) lines.push({ t: 'text', left: ITEMS[st.id].name, right: String(st.qty) });
-    if (stacks.length > 6) lines.push({ t: 'text', left: `and ${stacks.length - 6} more kinds`, dim: true });
-    if (!stacks.length) lines.push({ t: 'text', left: 'Empty', dim: true });
-  }
-  if (def?.supplyRange) {
-    lines.push({ t: 'text', left: s!.built ? `Supplies building sites within ${def.supplyRange} m` : `Will supply sites within ${def.supplyRange} m`, dim: true });
-  }
-  if (harbor) {
-    lines.push({ t: 'head', text: s && !s.built ? 'BERTHS (WHEN BUILT)' : `BERTHS · ${freeBerths(game.ships, harbor)} OF ${harbor.berths.length} FREE` });
-    harbor.berths.forEach((b, i) => {
-      const lying = s && !s.built ? undefined : game.ships.find((o) => o.sinking === 0 && o.mooring?.harbor === harbor.id && o.mooring.berth === i);
-      const who = lying ? (lying === game.player ? 'Your ship' : lying.cls.name) : 'Free';
-      lines.push({ t: 'text', left: `Berth ${i + 1} · ships up to ${b.maxLength} m`, right: s && !s.built ? '' : who, color: lying ? TEXT : '#8fe38a' });
-    });
-    // From the helm, in range, with a berth that fits: dock from here.
-    const offer = dockCheck(game.ships, game.player);
-    if (holdAction(game) === 'dock' && offer?.harbor.id === harbor.id) lines.push({ t: 'button', text: 'Dock here', act: () => void holdInteract(game) });
-  }
-
-  // What can be done to it.
-  if (s) {
-    if (s.built && s.storage) {
-      const here = nearContainer(game) === s;
-      lines.push({ t: 'button', text: here ? 'Open' : 'Stand next to it to open', act: here ? view.open : null });
-    }
-    if (!s.built) lines.push({ t: 'button', text: 'Cancel this plan', act: () => (cancelJob(game, s), view.close()), danger: true });
-    else if (s.demolish) lines.push({ t: 'button', text: 'Keep it (cancel removal)', act: () => cancelJob(game, s) });
-    else {
-      if (s.upgrade) lines.push({ t: 'button', text: 'Cancel the upgrade', act: () => cancelJob(game, s) });
-      else if (def!.upgradeTo) {
-        const to = STRUCTURES[def!.upgradeTo];
-        const gain = to.storage ? ` (holds ${to.storage.toLocaleString('en-US')})` : to.tier ? ` (${HARBOR_TIERS[to.tier].berths.length} berths)` : '';
-        const diff: Cost = {};
-        for (const [item, n] of costEntries(to.cost)) diff[item] = Math.max(0, n - (def!.cost[item] ?? 0));
-        lines.push({ t: 'button', text: `Upgrade to ${to.name}${gain}`, act: () => void markUpgrade(s) });
-        lines.push({ t: 'text', left: `Costs ${costText(diff)}`, dim: true });
-      }
-      const block = demolishBlock(game, s);
-      lines.push({ t: 'button', text: block ? `Can't remove: ${block.toLowerCase()}` : 'Remove', act: block ? null : () => void markDemolish(game, s), danger: true });
-    }
-  }
-
-  const heights = { text: 20, head: 26, bar: 12, button: 34 };
-  const H = 52 + lines.reduce((sum, l) => sum + heights[l.t], 0) + 10;
+  const lines = view.info.lines;
+  const heights = { text: 20, head: 26, bar: 12 };
+  const H = 52 + lines.reduce((sum, l) => sum + heights[l.t], 0) + view.actions.reduce((sum, a) => sum + 34 + (a.note ? 18 : 0), 0) + 10;
   ctx.fillStyle = 'rgba(8, 24, 36, 0.92)';
   ctx.beginPath();
   ctx.roundRect(x, y0, W, H, 12);
@@ -609,8 +493,7 @@ function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, game: 
   ctx.textAlign = 'left';
   ctx.fillStyle = TEXT;
   ctx.font = `700 16px ${FONT}`;
-  ctx.fillText(title, x + PAD, y0 + 26);
-  // Close button.
+  ctx.fillText(view.info.title, x + PAD, y0 + 26);
   ctx.fillStyle = DIM;
   ctx.font = `600 16px ${FONT}`;
   ctx.textAlign = 'center';
@@ -621,13 +504,15 @@ function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, game: 
   for (const l of lines) {
     const h = heights[l.t];
     if (l.t === 'text') {
+      const tone = l.tone ? TONES[l.tone] : TEXT;
       ctx.font = `13px ${FONT}`;
       ctx.textAlign = 'left';
-      ctx.fillStyle = l.dim ? DIM : l.right !== undefined ? DIM : l.color ?? TEXT;
+      // A label with a value is dim, with the tone on the value; a line on its own takes the tone.
+      ctx.fillStyle = l.right !== undefined ? DIM : tone;
       ctx.fillText(l.left, x + PAD, y + h / 2);
       if (l.right !== undefined) {
         ctx.textAlign = 'right';
-        ctx.fillStyle = l.color ?? TEXT;
+        ctx.fillStyle = tone;
         ctx.fillText(l.right, x + W - PAD, y + h / 2);
       }
     } else if (l.t === 'head') {
@@ -635,24 +520,31 @@ function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, game: 
       ctx.textAlign = 'left';
       ctx.fillStyle = DIM;
       ctx.fillText(l.text, x + PAD, y + h / 2 + 4);
-    } else if (l.t === 'bar') {
+    } else {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
       ctx.fillRect(x + PAD, y + 3, W - PAD * 2, 5);
-      ctx.fillStyle = l.color;
+      ctx.fillStyle = l.tone ? TONES[l.tone] : TEXT;
       ctx.fillRect(x + PAD, y + 3, (W - PAD * 2) * Math.max(0, Math.min(1, l.frac)), 5);
-    } else {
-      ctx.fillStyle = !l.act ? 'rgba(255, 255, 255, 0.08)' : l.danger ? 'rgba(170, 60, 55, 0.9)' : 'rgba(40, 110, 190, 0.9)';
-      ctx.beginPath();
-      ctx.roundRect(x + PAD, y + 4, W - PAD * 2, h - 8, 6);
-      ctx.fill();
-      ctx.font = `600 13px ${FONT}`;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = l.act ? '#ffffff' : DIM;
-      ctx.fillText(l.text, x + W / 2, y + h / 2 + 1);
-      const act = l.act;
-      if (act && live) regions.push({ x: x + PAD, y: y + 4, w: W - PAD * 2, h: h - 8, act: () => act() });
     }
     y += h;
+  }
+  for (const a of view.actions) {
+    ctx.fillStyle = !a.enabled ? 'rgba(255, 255, 255, 0.08)' : a.danger ? 'rgba(170, 60, 55, 0.9)' : 'rgba(40, 110, 190, 0.9)';
+    ctx.beginPath();
+    ctx.roundRect(x + PAD, y + 4, W - PAD * 2, 26, 6);
+    ctx.fill();
+    ctx.font = `600 13px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = a.enabled ? '#ffffff' : DIM;
+    ctx.fillText(a.label, x + W / 2, y + 18);
+    if (a.enabled && live) regions.push({ x: x + PAD, y: y + 4, w: W - PAD * 2, h: 26, act: () => view.act(a.id) });
+    y += 34;
+    if (a.note) {
+      ctx.font = `12px ${FONT}`;
+      ctx.fillStyle = DIM;
+      ctx.fillText(a.note, x + W / 2, y + 6);
+      y += 18;
+    }
   }
 }
 

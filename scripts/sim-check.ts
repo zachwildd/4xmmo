@@ -6,6 +6,8 @@ import { addItem, createStorage, storageStacks, storageUsed, transfer } from '..
 import { BOAR, CRAB, spawnMonster } from '../src/sim/monsters.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
 import { counterpart, nearContainer, sources, STOREHOUSE_RANGE } from '../src/sim/structures.ts';
+import { demolishBlock } from '../src/sim/structures.ts';
+import { act, inspect, pickAt } from '../src/sim/inspect.ts';
 import { cancelJob, checkPlacement, jobProgress, markDemolish, markUpgrade, placeGhost, STRUCTURES, SUPPLY_RANGE, supplier, upgradeBlock } from '../src/sim/structures.ts';
 import { createShip, shipSpeed, stepShip, topSpeed } from '../src/sim/ship.ts';
 import { collideShip, getHarbor, HARBORS, HOME, islandInCell, islandRadius, nearIsland, onLand } from '../src/sim/world.ts';
@@ -778,7 +780,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     cancelJob(g, s);
     check('cancelling a ghost returns what was delivered', part > 0 && part < 1 && inHold < 32 && !g.structures.includes(s) && count(g, 'timber') === 24 && count(g, 'iron') === 8, `${Math.round(part * 100)}% supplied when cancelled; hold restored`);
     const g2 = createGame();
-    check('a new game starts with only the home harbour', HARBORS.length === 1 && g2.structures.length === 0, `${HARBORS.length} harbour`);
+    check('a new game starts with only the home harbour', HARBORS.length === 1 && g2.structures.length === 1 && g2.structures[0].fixed === true && demolishBlock(g2, g2.structures[0]) !== '', `${HARBORS.length} harbour`);
   }
 }
 
@@ -832,6 +834,47 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   run(g, 3);
   g.character.aboard = false; g.character.atHelm = false;
   check('a container opens only when you stand at it, and trades with your pack when no ship is stopped in reach', away === null && at === house && counterpart(g, house).storage === c.pack, `counterpart with the ship under way: ${counterpart(g, house).name}`);
+}
+
+// --- Inspecting things --------------------------------------------------------------
+{
+  const g = createGame();
+  const c = g.character;
+  const m = g.monsters[0];
+  const enemy = g.ships[1];
+  dropItems(g, c.x + 3, c.y - 3, 'tusk', 1, 0);
+  const d = g.drops[g.drops.length - 1];
+  const chest = placeGhost(g, 'chest', 340, 460)!;
+  const home = g.structures[0];
+
+  // One call finds whatever is at a point, whatever kind it is.
+  const picks = [pickAt(g, m.x, m.y), pickAt(g, d.x, d.y), pickAt(g, enemy.x, enemy.y), pickAt(g, g.player.x, g.player.y), pickAt(g, chest.x, chest.y), pickAt(g, HOME.pier.x1, HOME.pier.y1 - 2), pickAt(g, c.x - 20, c.y - 20)];
+  const kinds = picks.map((r) => r?.kind ?? 'nothing').join(', ');
+  check('a click finds monsters, loot, ships, structures and the home harbour alike', kinds === 'monster, drop, ship, ship, structure, structure, nothing' && picks[0]?.id === m.id && picks[3]?.id === g.player.id && picks[5]?.id === home.id, kinds);
+
+  // Every kind describes itself in the same shape, with its distance.
+  const all = picks.slice(0, 6).map((r) => inspect(g, r!)!);
+  const titled = all.every((v) => v.info.title.length > 0 && v.info.r > 0 && v.info.lines.some((l) => l.t === 'text' && l.left === 'Distance'));
+  const enemyInfo = inspect(g, { kind: 'ship', id: enemy.id })!;
+  const hidden = enemyInfo.info.lines.some((l) => l.t === 'text' && l.left.startsWith('Cargo unknown'));
+  check('everything describes itself the same way, and strangers keep their secrets', titled && hidden && all[0].info.title === m.kind.name && all[5].info.title === 'Home Harbour', all.map((v) => v.info.title).join(' | '));
+
+  // Actions are offered as data and carried out by id.
+  const ghostActs = inspect(g, picks[4]!)!.actions.map((a) => a.id).join(',');
+  const homeActs = inspect(g, picks[5]!)!.actions;
+  const result = act(g, picks[4]!, 'cancel');
+  const gone = inspect(g, picks[4]!) === null && !g.structures.includes(chest);
+  const refused = act(g, picks[5]!, 'remove');
+  check('actions come as data and are carried out by id; ones not on offer do nothing', ghostActs === 'cancel' && result.deselect === true && gone && homeActs.some((a) => a.id === 'remove' && !a.enabled) && refused.deselect === undefined && g.structures.includes(home) && !home.demolish, `ghost offers: ${ghostActs}; home harbour: "${homeActs.find((a) => a.id === 'remove')?.label}"`);
+
+  // A storehouse offers to open only when you stand at it, and opening is handed back to the client.
+  const house = placeGhost(g, 'storehouse', 350, 440)!;
+  for (let i = 0; i < 6 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  const ref = { kind: 'structure' as const, id: house.id };
+  const farOpen = inspect(g, ref)!.actions.find((a) => a.id === 'open');
+  c.x = house.x; c.y = house.y + 5;
+  const nearOpen = inspect(g, ref)!.actions.find((a) => a.id === 'open');
+  check('what is on offer depends on where you stand', farOpen?.enabled === false && nearOpen?.enabled === true && act(g, ref, 'open').open === house && inspect(g, ref)!.actions.some((a) => a.id === 'upgrade' && !!a.note), `far: "${farOpen?.label}"; near: "${nearOpen?.label}"`);
 }
 
 // --- Starting at home ----------------------------------------------------------------

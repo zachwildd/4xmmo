@@ -4,7 +4,7 @@ import { addItem, createStorage, removeItem, storageStacks } from './items.ts';
 import type { ItemId, Storage } from './items.ts';
 import { shipSpeed } from './ship.ts';
 import type { Ship } from './ship.ts';
-import { HARBORS, islandRadius, layoutHarbor, nearIsland, pierClosest, setBuiltHarbors } from './world.ts';
+import { HOME, HARBORS, islandRadius, layoutHarbor, nearIsland, pierClosest, setBuiltHarbors } from './world.ts';
 import type { Harbor, HarborTier } from './world.ts';
 
 // Construction, modelled on Factorio's blueprints.
@@ -75,6 +75,13 @@ export interface Structure {
   /** The item the last delivery attempt could not find in the hold, for the HUD. */
   missing: ItemId | null;
   storage: Storage | null;
+  /** Part of the world, not built by anyone: it cannot be removed. */
+  fixed?: boolean;
+}
+
+/** The home harbour as a structure: already built, and permanent. */
+export function homeStructure(): Structure {
+  return { id: HOME.harbor.id, kind: 'harbor-large', x: HOME.pier.x0 + Math.cos(HOME.spawn.facing) * 8, y: HOME.pier.y0 + Math.sin(HOME.spawn.facing) * 8, rot: HOME.spawn.facing, built: true, delivered: {}, upgrade: null, demolish: false, missing: null, storage: null, fixed: true };
 }
 
 /** A ship supplies building sites within this distance while she is stopped. */
@@ -119,14 +126,14 @@ export function harborOf(s: Structure, kind: StructureKind = s.kind): Harbor | n
   if (!tier) return null;
   const island = nearIsland(s.x - Math.cos(s.rot) * 4, s.y - Math.sin(s.rot) * 4, 0);
   if (!island) return null;
-  return layoutHarbor(s.id, `Harbour ${s.id}`, island, s.rot, tier);
+  return layoutHarbor(s.id, s.fixed ? HOME.harbor.name : `Harbour ${s.id}`, island, s.rot, tier);
 }
 
 /** Bring the world's piers and harbours in step with the built structures. */
 export function syncWorld(game: Game): void {
   const list: Harbor[] = [];
   for (const s of game.structures) {
-    const h = s.built ? harborOf(s) : null;
+    const h = s.built && !s.fixed ? harborOf(s) : null;
     if (h) list.push(h);
   }
   setBuiltHarbors(list);
@@ -218,6 +225,7 @@ export function markUpgrade(s: Structure): string {
 }
 
 export function demolishBlock(game: Game, s: Structure): string {
+  if (s.fixed) return 'It is part of the island';
   if (s.built && s.demolish) return 'Already marked for removal';
   if (s.built && game.ships.some((ship) => ship.mooring?.harbor === s.id && ship.sinking === 0)) return 'A ship is moored there';
   return '';

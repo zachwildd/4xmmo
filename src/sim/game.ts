@@ -11,7 +11,7 @@ import { BRIG, ENEMY_CLASSES } from './classes.ts';
 import type { ShipClass } from './classes.ts';
 import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
 import type { Ship } from './ship.ts';
-import { stepStructures, syncWorld } from './structures.ts';
+import { homeStructure, stepStructures, syncWorld } from './structures.ts';
 import type { Structure } from './structures.ts';
 import { berthPose, castOff, dockCheck, moor, stepMooring } from './harbor.ts';
 import type { DockRefusal } from './harbor.ts';
@@ -148,7 +148,7 @@ export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 
     nextId: 1,
     drops: [],
     monsters: [],
-    structures: [],
+    structures: [homeStructure()],
     workTimer: 0,
     monsterSpawns: homeSpawns(),
     character: createCharacter(player),
