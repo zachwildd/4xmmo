@@ -46,6 +46,8 @@ export function drawScene(
   wakes: Map<number, Wake>,
   effects: Effects,
   build: BuildView | null = null,
+  /** The structure whose detail view is open, to be ringed. */
+  selected: { x: number; y: number; r: number } | null = null,
 ): void {
   const t = game.time;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -100,6 +102,15 @@ export function drawScene(
     ctx.beginPath();
     ctx.arc(s.x, s.y, STRUCTURES[s.kind].site === 'land' ? (STRUCTURES[s.kind].radius ?? 1) + 0.7 : 6, 0, TAU);
     ctx.stroke();
+  }
+  if (selected) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 2 / cam.zoom;
+    ctx.setLineDash([6 / cam.zoom, 4 / cam.zoom]);
+    ctx.beginPath();
+    ctx.arc(selected.x, selected.y, selected.r, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
   if (build) {
     // Where building sites are supplied from: around the stopped ship, and around every storehouse.

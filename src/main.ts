@@ -7,7 +7,9 @@ import type { PlayerInput } from './sim/game.ts';
 import { goOverboard } from './sim/character.ts';
 import { createGame, dropItems, interact, orderFire, stepGame, holdInteract } from './sim/game.ts';
 import { BRIG, GALLEON, SLOOP } from './sim/classes.ts';
-import type { BuildView, Tool } from './build.ts';
+import { isDrop, isShip, isStructureSel } from './build.ts';
+import type { BuildView, DetailView, Selection, Tool } from './build.ts';
+import { HARBOR_TIERS, HOME, pierClosest } from './sim/world.ts';
 import { hudClick, TOOL_ORDER } from './render/hud.ts';
 import { storageStacks, transfer } from './sim/items.ts';
 import { availableAction } from './sim/character.ts';
@@ -121,6 +123,8 @@ const build = {
 };
 const DRAG_PIXELS = 5;
 let bDownAt: number | null = null;
+/** The structure whose detail view is open. */
+let selected: Selection | null = null;
 /** The chest or storehouse whose contents are on screen. */
 let openContainer: Structure | null = null;
 refreshHelp();
@@ -167,12 +171,62 @@ function buildView(): BuildView | null {
 function useTool(): void {
   const { x, y } = mouseWorld();
   const tool = build.tool;
-  if (isStructure(tool)) placeGhost(game, tool, x, y);
+  // A click on something that is already there, with nothing to do to it, shows its details.
+  const there = pick(x, y);
+  if (there && (tool === null || isStructure(tool))) selected = there;
+  else if (isStructure(tool)) placeGhost(game, tool, x, y);
   else if (tool) {
     const s = structureAt(game, x, y);
     if (s && tool === 'upgrade') markUpgrade(s);
     if (s && tool === 'demolish') markDemolish(game, s);
   }
+}
+
+/** The structure (or the home harbour) at a world point. */
+function pick(x: number, y: number): Selection | null {
+  // Ships are on top, then loot, then what is built.
+  for (const ship of game.ships) {
+    // Inside the hull, roughly: an ellipse along her heading.
+    const dx = x - ship.x;
+    const dy = y - ship.y;
+    const f = dx * Math.cos(ship.heading) + dy * Math.sin(ship.heading);
+    const l = -dx * Math.sin(ship.heading) + dy * Math.cos(ship.heading);
+    if ((f / (ship.cls.length / 2)) ** 2 + (l / (ship.cls.beam / 2 + 1)) ** 2 <= 1) return ship;
+  }
+  for (const d of game.drops) if (Math.hypot(d.x - x, d.y - y) < Math.max(1.5, 10 / cam.zoom)) return d;
+  const s = structureAt(game, x, y);
+  if (s) return s;
+  return pierClosest(HOME.pier, x, y).d < 4 ? 'home' : null;
+}
+
+/** The detail view to draw, if something is selected and still exists. */
+function detailView(): DetailView | null {
+  // Things that are gone (taken down, sunk and cleared away, picked up) deselect themselves.
+  if (selected && isStructureSel(selected) && !game.structures.includes(selected)) selected = null;
+  if (selected && isShip(selected) && !game.ships.includes(selected)) selected = null;
+  if (selected && isDrop(selected) && !game.drops.includes(selected)) selected = null;
+  if (!selected) return null;
+  const s = selected;
+  return {
+    selected: s,
+    open: () => {
+      if (isStructureSel(s) && nearContainer(game) === s) openContainer = s;
+    },
+    close: () => {
+      selected = null;
+    },
+  };
+}
+
+function selectionRing(): { x: number; y: number; r: number } | null {
+  if (!selected) return null;
+  if (selected === 'home') return { x: (HOME.pier.x0 + HOME.pier.x1) / 2, y: (HOME.pier.y0 + HOME.pier.y1) / 2, r: 48 };
+  if (isShip(selected)) return { x: selected.x, y: selected.y, r: selected.cls.length / 2 + 3 };
+  if (isDrop(selected)) return { x: selected.x, y: selected.y, r: Math.max(1.6, 12 / cam.zoom) };
+  const def = STRUCTURES[selected.kind];
+  if (def.site === 'land') return { x: selected.x, y: selected.y, r: (def.radius ?? 1) + 1 };
+  const len = HARBOR_TIERS[def.tier!].length;
+  return { x: selected.x + (Math.cos(selected.rot) * len) / 2, y: selected.y + (Math.sin(selected.rot) * len) / 2, r: len / 2 + 6 };
 }
 
 function setBuild(on: boolean): void {
@@ -199,6 +253,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   if (!first) return;
   if (e.code === 'Escape' && openContainer) openContainer = null;
+  else if (e.code === 'Escape' && selected) {
+    selected = null;
+    return;
+  }
   if (e.code === 'KeyB') {
     openContainer = null;
     if (build.on) setBuild(false);
@@ -309,6 +367,8 @@ canvas.addEventListener('contextmenu', (e) => {
 });
 canvas.addEventListener('mousedown', (e) => {
   trackMouse(e);
+  // Panels get the click first, in or out of build mode.
+  if (e.button === 0 && (selected || openContainer) && hudClick(mouse.x, mouse.y, e.shiftKey)) return;
   if (e.button === 0 && build.on) {
     build.pressed = true;
     build.dragged = false;
@@ -316,8 +376,12 @@ canvas.addEventListener('mousedown', (e) => {
     build.pressY = mouse.y;
   } else if (e.button === 0 && openContainer) {
     // With a container open the mouse works the panel, not the fists.
-    hudClick(mouse.x, mouse.y, e.shiftKey);
-  } else if (e.button === 0) mouseDown = true;
+  } else if (e.button === 0) {
+    // A click on a structure shows its details; anywhere else it is a punch (and puts the details away).
+    const { x, y } = mouseWorld();
+    selected = pick(x, y);
+    if (!selected) mouseDown = true;
+  }
 });
 window.addEventListener('mouseup', (e) => {
   if (e.button === 0) {
@@ -438,6 +502,11 @@ if (params.has('open')) {
     for (const st of storageStacks(game.player.hold)) transfer(game.player.hold, openContainer.storage!, st.id, st.qty - 3);
   }
 }
+// &select=x,y opens the detail view on whatever is at that world point.
+if (params.has('select')) {
+  const [x, y] = (params.get('select') || '').split(',').map(Number);
+  selected = pick(x, y);
+}
 if (params.has('build')) {
   for (const part of (params.get('then') || '').split(';').filter(Boolean)) {
     const [kind, at] = part.split('@');
@@ -488,8 +557,8 @@ function frame(now: number): void {
   // Walk away from an open container, or lose it, and it closes.
   if (openContainer && nearContainer(game) !== openContainer) openContainer = null;
   const view = buildView();
-  drawScene(ctx, width, height, dpr, cam, game, wakes, effects, view);
-  drawHud(ctx, width, height, dpr, game, cam, hold, view, entering, openContainer);
+  drawScene(ctx, width, height, dpr, cam, game, wakes, effects, view, selectionRing());
+  drawHud(ctx, width, height, dpr, game, cam, hold, view, entering, openContainer, detailView());
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
