@@ -48,6 +48,8 @@ export interface Character {
   /** Seconds until they can swing again, since the last swing, and since last being hit. */
   swingCooldown: number;
   sinceSwing: number;
+  /** How many swings so far. Fists alternate: even swings are the right hand, odd the left. */
+  swings: number;
   sinceHurt: number;
 }
 
@@ -66,7 +68,7 @@ export function createCharacter(ship: Ship): Character {
     x: 0, y: 0, vx: 0, vy: 0, facing: 0, swimming: false,
     aboard: true, atHelm: true, lx: 0, ly: 0, lvx: 0, lvy: 0,
     pack: createStorage(PACK_CAPACITY),
-    hp: 100, maxHp: 100, swingCooldown: 0, sinceSwing: 99, sinceHurt: 99,
+    hp: 100, maxHp: 100, swingCooldown: 0, sinceSwing: 99, swings: 0, sinceHurt: 99,
   };
   standAtHelm(c, ship);
   return c;

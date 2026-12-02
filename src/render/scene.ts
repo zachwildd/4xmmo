@@ -373,6 +373,109 @@ function drawMonster(ctx: CanvasRenderingContext2D, m: Monster, t: number): void
   ctx.restore();
 }
 
+/**
+ * Two round fists that float beside the body with no arms. Unarmed, they take
+ * turns jabbing straight out at the target. Armed, the right one holds the
+ * blade and slashes across. Drawn in the character's frame (x = forward).
+ */
+function drawHands(ctx: CanvasRenderingContext2D, c: Character, r: number, t: number, moving: boolean): void {
+  const armed = bestWeapon(c.pack) > 0;
+  const fist = r * 0.36;
+  const p = c.aboard ? 1 : Math.min(1, c.sinceSwing / (SWING_TIME * 0.8)); // 0..1 through the blow
+  const active = p < 1;
+  // Out fast, back slower: 0 at rest, 1 at full stretch.
+  const ext = !active ? 0 : p < 0.3 ? 1 - (1 - p / 0.3) ** 3 : 1 - ((p - 0.3) / 0.7) ** 2;
+  // Which hand is hitting: +1 is the right (drawn at +y), -1 the left.
+  const hitting = armed ? 1 : c.swings % 2 === 1 ? 1 : -1;
+  const sway = moving ? Math.sin(t * 14) * r * 0.3 : Math.sin(t * 2.5) * r * 0.04;
+
+  const skin = '#e1b48c';
+  const outline = '#8a5a3a';
+  const drawFist = (x: number, y: number, scale = 1) => {
+    ctx.fillStyle = 'rgba(0, 20, 20, 0.22)';
+    ctx.beginPath();
+    ctx.arc(x + 0.06, y + 0.08, fist * scale, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = skin;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 0.06;
+    ctx.beginPath();
+    ctx.arc(x, y, fist * scale, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+  };
+
+  for (const side of [-1, 1]) {
+    // Guard position: up in front of the shoulders.
+    const restX = r * 0.75 + sway * side;
+    const restY = side * r * 1.05;
+    if (!active || side !== hitting) {
+      // The other hand draws back a little as its partner goes out.
+      const back = active ? ext * r * 0.35 : 0;
+      if (armed && side === 1) drawBlade(ctx, restX, restY, 0.5, fist);
+      drawFist(restX - back, restY);
+      continue;
+    }
+    if (armed) {
+      // A slash: the hand sweeps an arc across the front, blade pointing outward.
+      const a = -1.15 + 2.3 * Math.min(1, p / 0.55);
+      const hr = r * 1.15;
+      const hx = Math.cos(a) * hr;
+      const hy = Math.sin(a) * hr;
+      if (p < 0.75) {
+        // The trail of the blade tip: a thin crescent, not a wedge.
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.55 * (1 - p / 0.75)})`;
+        ctx.lineWidth = 0.16;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.0, Math.max(-1.15, a - 1.1), a);
+        ctx.stroke();
+      }
+      drawBlade(ctx, hx, hy, a, fist);
+      drawFist(hx, hy);
+      continue;
+    }
+    // A jab: straight out from the guard to the middle, at full reach.
+    const tx = 1.5 - fist * 0.5;
+    const ty = side * r * 0.15;
+    const x = restX + (tx - restX) * ext;
+    const y = restY + (ty - restY) * ext;
+    if (p < 0.35) {
+      // Speed streak behind the fist on the way out.
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.5 * (1 - p / 0.35)})`;
+      ctx.lineWidth = fist * 1.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(restX + (x - restX) * 0.3, restY + (y - restY) * 0.3);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+    }
+    // The fist swells slightly at full stretch for a bit of punch.
+    drawFist(x, y, 1 + ext * 0.25);
+  }
+}
+
+/** A cutlass held in a fist at (x, y), pointing along `angle`. */
+function drawBlade(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, fist: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#cdd4de';
+  ctx.lineWidth = 0.14;
+  ctx.beginPath();
+  ctx.moveTo(fist, 0);
+  ctx.lineTo(fist + 1.15, 0);
+  ctx.stroke();
+  ctx.strokeStyle = '#d8a93a';
+  ctx.lineWidth = 0.1;
+  ctx.beginPath();
+  ctx.moveTo(fist, -0.22);
+  ctx.lineTo(fist, 0.22);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** The player's body, seen from above: shoulders and a head, or just a head when swimming. */
 function drawCharacter(ctx: CanvasRenderingContext2D, c: Character, t: number): void {
   // Drawn a little larger than the collision size so the figure reads clearly.
@@ -428,29 +531,7 @@ function drawCharacter(ctx: CanvasRenderingContext2D, c: Character, t: number): 
     ctx.fill();
     ctx.stroke();
   }
-  if (!c.aboard && !c.swimming) {
-    const armed = bestWeapon(c.pack) > 0;
-    const p = c.sinceSwing / (SWING_TIME * 0.6); // 0..1 through the swing
-    if (p < 1) {
-      // The sweep of the blow.
-      const reach = armed ? 2.3 : 1.5;
-      ctx.fillStyle = `rgba(255, 255, 255, ${0.35 * (1 - p)})`;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, reach, -1.2 + 2.4 * p - 0.5, -1.2 + 2.4 * p + 0.3);
-      ctx.closePath();
-      ctx.fill();
-    }
-    // Sword arm: at the side when idle, sweeping across when swinging.
-    const a = p < 1 ? -1.2 + 2.4 * p : 1.1;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = armed ? '#cdd4de' : '#e1b48c';
-    ctx.lineWidth = armed ? 0.14 : 0.22;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * r * 0.6, Math.sin(a) * r * 0.6);
-    ctx.lineTo(Math.cos(a) * (armed ? 2.0 : 1.1), Math.sin(a) * (armed ? 2.0 : 1.1));
-    ctx.stroke();
-  }
+  if (!c.swimming) drawHands(ctx, c, r, t, moving);
   // Head, with a hat brim pointing the way they face.
   ctx.fillStyle = '#e1b48c';
   ctx.beginPath();

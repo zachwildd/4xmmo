@@ -310,6 +310,7 @@ function swing(game: Game, c: Character): void {
 
   c.swingCooldown = SWING_TIME;
   c.sinceSwing = 0;
+  c.swings++;
   game.events.push({ type: 'swing', x: c.x, y: c.y, dir: c.facing, armed });
 
   for (let i = game.monsters.length - 1; i >= 0; i--) {
