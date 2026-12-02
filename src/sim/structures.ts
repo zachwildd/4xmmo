@@ -1,5 +1,5 @@
 import { dropItems } from './game.ts';
-import type { Game } from './game.ts';
+import type { Game, Player } from './game.ts';
 import { addItem, createStorage, removeItem, storageStacks } from './items.ts';
 import type { ItemId, Storage } from './items.ts';
 import { shipSpeed } from './ship.ts';
@@ -265,9 +265,11 @@ export function cancelJob(game: Game, s: Structure): void {
 
 /** The ship that can serve a site right now: the player's, stopped within range. */
 export function supplier(game: Game, s: { x: number; y: number }): Ship | null {
-  const ship = game.player;
-  if (ship.sinking > 0 || shipSpeed(ship) > 1) return null;
-  return Math.hypot(ship.x - s.x, ship.y - s.y) <= SUPPLY_RANGE ? ship : null;
+  for (const p of game.players) {
+    const ship = p.ship;
+    if (ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - s.x, ship.y - s.y) <= SUPPLY_RANGE) return ship;
+  }
+  return null;
 }
 
 /** A built storehouse and what it holds, if this structure is one. */
@@ -303,8 +305,8 @@ function giveBack(game: Game, s: Structure, items: Cost): void {
 // --- Using storage ------------------------------------------------------------------
 
 /** The built chest or storehouse the player is standing at, if any. */
-export function nearContainer(game: Game): Structure | null {
-  const c = game.character;
+export function nearContainer(game: Game, who: Player = game.local): Structure | null {
+  const c = who.character;
   if (c.aboard || c.swimming) return null;
   let best: Structure | null = null;
   let bestD = Infinity;
@@ -324,11 +326,11 @@ export function nearContainer(game: Game): Structure | null {
  * its whole area, so it loads and unloads the player's ship when she lies
  * stopped anywhere in it; otherwise, and for a chest, it is the player's pack.
  */
-export function counterpart(game: Game, s: Structure): { storage: Storage; name: string } {
+export function counterpart(game: Game, s: Structure, who: Player = game.local): { storage: Storage; name: string } {
   const range = STRUCTURES[s.kind].supplyRange;
-  const ship = game.player;
+  const ship = who.ship;
   if (range && ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - s.x, ship.y - s.y) <= range) return { storage: ship.hold, name: "Ship's hold" };
-  return { storage: game.character.pack, name: 'On you' };
+  return { storage: who.character.pack, name: 'On you' };
 }
 
 function finish(game: Game, s: Structure): void {

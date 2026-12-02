@@ -13,7 +13,7 @@ import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
 import type { Ship } from './ship.ts';
 import { homeStructure, stepStructures, syncWorld } from './structures.ts';
 import type { Structure } from './structures.ts';
-import { berthPose, castOff, dockCheck, moor, stepMooring } from './harbor.ts';
+import { berthPose, berthTaken, castOff, dockCheck, moor, stepMooring } from './harbor.ts';
 import type { DockRefusal } from './harbor.ts';
 import { collideShip, getHarbor, HOME, nearIsland } from './world.ts';
 
@@ -26,6 +26,9 @@ export const GUN_SPREAD = 0.035;
 const BALL_DAMAGE = 8;
 export const SINK_TIME = 5;
 const RESPAWN_DELAY = 4;
+
+/** Controls are whatever a client says they are, so they are held to what a hand can do. */
+const clampUnit = (v: number) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
 
 export type Side = 0 | 1; // 0 = port, 1 = starboard
 
@@ -40,7 +43,7 @@ export interface Ball {
 }
 
 /** Things that happened this step, for the renderer (and later, the network) to react to. */
-export type GameEvent =
+type Happening =
   | { type: 'fire'; x: number; y: number; dir: number }
   | { type: 'splash'; x: number; y: number }
   | { type: 'hit'; x: number; y: number }
@@ -59,6 +62,9 @@ export type GameEvent =
   | { type: 'demolished'; name: string; x: number; y: number }
   | { type: 'pickup'; item: ItemId; qty: number; into: 'hold' | 'pack' }
   | { type: 'no-room'; item: ItemId; into: 'hold' | 'pack' };
+
+/** `to` names the one player an event concerns; without it, everyone in sight hears of it. */
+export type GameEvent = Happening & { to?: number };
 
 /** Items floating in the sea (or lying on the ground), waiting to be picked up. */
 export interface Drop {
@@ -82,8 +88,26 @@ const DROP_STACK = 6;
 const DROP_SETTLE = 0.8;
 const CHARACTER_REACH = 1.6;
 
+/** Someone playing: their ship, their body, and what they are currently asking for. */
+export interface Player {
+  id: number;
+  name: string;
+  ship: Ship;
+  character: Character;
+  input: PlayerInput;
+  kills: number;
+}
+
 export interface Game {
   time: number;
+  /** Everyone in the world. The rules treat them all alike. */
+  players: Player[];
+  /**
+   * The viewpoint: on a client, you. `player` and `character` are this player's
+   * ship and body. On the server it is nobody (not in `players`), and nothing
+   * in the rules may depend on it.
+   */
+  local: Player;
   player: Ship;
   /** All ships, player included. */
   ships: Ship[];
@@ -134,8 +158,12 @@ export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 
     player.sailNotch = 0;
     if (cls.length <= HOME.harbor.berths[0].maxLength) moor(player, HOME.harbor, 0, true);
   }
+  const character = createCharacter(player);
+  const local: Player = { id: 0, name: 'You', ship: player, character, input: { turn: 0 }, kills: 0 };
   const game: Game = {
     time: 0,
+    players: [local],
+    local,
     player,
     ships: [player],
     balls: [],
@@ -151,7 +179,7 @@ export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 
     structures: [homeStructure()],
     workTimer: 0,
     monsterSpawns: homeSpawns(),
-    character: createCharacter(player),
+    character,
   };
   syncWorld(game);
   // Enough in the hold to try building: a few chests and a small harbour.
@@ -228,7 +256,9 @@ function pickClass(game: Game): ShipClass {
 }
 
 function spawnEnemy(game: Game, cls: ShipClass = pickClass(game)): void {
-  const p = game.player;
+  // Near someone, so there is always something to chase; off the home island if nobody is about.
+  const ps = game.players;
+  const p = ps.length ? ps[ps.length > 1 ? Math.floor(game.rng() * ps.length) : 0].ship : { x: HOME.pier.x1, y: HOME.pier.y1 + 200 };
   let x = p.x + 300;
   let y = p.y;
   for (let i = 0; i < 20; i++) {
@@ -251,38 +281,119 @@ function spawnEnemy(game: Game, cls: ShipClass = pickClass(game)): void {
 /** What holding F would do right now. */
 export type HoldAction = 'dock' | 'cast-off' | 'overboard' | 'refused';
 
-export function holdAction(game: Game): HoldAction | null {
-  const c = game.character;
+export function holdAction(game: Game, who: Player = game.local): HoldAction | null {
+  const c = who.character;
   if (!c.aboard) return null;
   if (!c.atHelm) return 'overboard';
-  if (game.player.mooring) return 'cast-off';
-  const check = dockCheck(game.ships, game.player);
+  if (who.ship.mooring) return 'cast-off';
+  const check = dockCheck(game.ships, who.ship);
   if (!check) return 'overboard';
   return check.refusal ? 'refused' : 'dock';
 }
 
 /** Carry out the hold-F action: dock, cast off, or jump overboard. */
-export function holdInteract(game: Game): HoldAction | null {
-  const action = holdAction(game);
-  const ship = game.player;
-  if (action === 'overboard') goOverboard(game.character, ship);
+export function holdInteract(game: Game, who: Player = game.local): HoldAction | null {
+  const action = holdAction(game, who);
+  const ship = who.ship;
+  if (action === 'overboard') goOverboard(who.character, ship);
   else if (action === 'cast-off') {
     const harbor = getHarbor(ship.mooring!.harbor);
     castOff(ship);
-    game.events.push({ type: 'cast-off', harbor: harbor?.name ?? 'harbour' });
+    game.events.push({ type: 'cast-off', harbor: harbor?.name ?? 'harbour', to: who.id });
   } else if (action === 'dock' || action === 'refused') {
     const check = dockCheck(game.ships, ship)!;
-    if (check.refusal) game.events.push({ type: 'dock-refused', harbor: check.harbor.name, reason: check.refusal });
+    if (check.refusal) game.events.push({ type: 'dock-refused', harbor: check.harbor.name, reason: check.refusal, to: who.id });
     else {
       moor(ship, check.harbor, check.berth);
-      game.events.push({ type: 'docked', harbor: check.harbor.name });
+      game.events.push({ type: 'docked', harbor: check.harbor.name, to: who.id });
     }
   }
   return action;
 }
 
-export function interact(game: Game): Action | null {
-  return characterInteract(game.character, game.player);
+export function interact(game: Game, who: Player = game.local): Action | null {
+  return characterInteract(who.character, who.ship);
+}
+
+/** Somewhere at home for a ship to lie: a free berth she fits, or failing that at anchor off the pier. */
+function bringHome(game: Game, ship: Ship): void {
+  ship.vx = ship.vy = ship.angVel = 0;
+  ship.rudder = 0;
+  ship.sail = 0;
+  ship.sailNotch = 0;
+  ship.aground = false;
+  ship.mooring = null;
+  const h = HOME.harbor;
+  for (let i = 0; i < h.berths.length; i++) {
+    if (ship.cls.length > h.berths[i].maxLength || berthTaken(game.ships, h, i)) continue;
+    moor(ship, h, i, true);
+    const pose = berthPose(h.berths[i], ship.cls);
+    ship.x = pose.x;
+    ship.y = pose.y;
+    ship.heading = pose.heading;
+    return;
+  }
+  // No berth: anchor in the first clear spot in rows beyond the pier head.
+  const out = HOME.spawn.facing;
+  for (let k = 0; k < 60; k++) {
+    const along = 70 + Math.floor(k / 5) * 60;
+    const across = ((k % 5) - 2) * 50;
+    const x = HOME.pier.x1 + Math.cos(out) * along - Math.sin(out) * across;
+    const y = HOME.pier.y1 + Math.sin(out) * along + Math.cos(out) * across;
+    ship.x = x;
+    ship.y = y;
+    ship.heading = out;
+    if (game.ships.every((o) => o === ship || Math.hypot(o.x - x, o.y - y) > 45)) return;
+  }
+}
+
+function putAshore(c: Character): void {
+  c.aboard = false;
+  c.atHelm = false;
+  c.swimming = false;
+  c.x = HOME.spawn.x;
+  c.y = HOME.spawn.y;
+  c.vx = 0;
+  c.vy = 0;
+  c.facing = HOME.spawn.facing;
+}
+
+/** Someone joins the world: a ship at home, and them standing on the beach beside it. */
+export function addPlayer(game: Game, name: string, cls: ShipClass = BRIG): Player {
+  const ship = createShip(0, 0, game.nextId++, cls);
+  bringHome(game, ship);
+  game.ships.push(ship);
+  const character = createCharacter(ship);
+  putAshore(character);
+  const player: Player = { id: game.nextId++, name, ship, character, input: { turn: 0 }, kills: 0 };
+  game.players.push(player);
+  return player;
+}
+
+/** Someone leaves, and their ship goes with them. */
+export function removePlayer(game: Game, who: Player): void {
+  game.players = game.players.filter((p) => p !== who);
+  game.ships = game.ships.filter((s) => s !== who.ship);
+}
+
+/** A world with nobody in it yet, for a server. Players arrive through `addPlayer`. */
+export function createWorld(seed = 1): Game {
+  const game = createGame(seed);
+  removePlayer(game, game.local);
+  return game;
+}
+
+/** A sunk player gets their ship back at home, empty. If they went down with her, they wash up on the beach. */
+function refloat(game: Game, who: Player): void {
+  const s = who.ship;
+  s.hp = s.maxHp;
+  s.sinking = 0;
+  for (const b of s.batteries) {
+    b.reload = 0;
+    b.next = -1;
+  }
+  bringHome(game, s);
+  if (who.character.aboard) putAshore(who.character);
 }
 
 /** Order a broadside. Returns false if that side isn't loaded. */
@@ -359,6 +470,8 @@ function stepBalls(game: Game, dt: number): void {
         s.sinking = 1e-6;
         game.events.push({ type: 'sunk', x: s.x, y: s.y });
         spill(game, s.hold, s.x, s.y, s.cls.length * 0.35);
+        const killer = game.players.find((p) => p.ship.id === b.owner);
+        if (killer) killer.kills++;
         if (b.owner === game.player.id) game.kills++;
       }
       done = true;
@@ -382,8 +495,6 @@ function stepBalls(game: Game, dt: number): void {
  * takes them into their pack. Whatever doesn't fit stays in the water.
  */
 function stepDrops(game: Game, dt: number): void {
-  const c = game.character;
-  const ship = game.player;
   const drag = Math.max(0, 1 - 0.8 * dt);
   for (let i = game.drops.length - 1; i >= 0; i--) {
     const d = game.drops[i];
@@ -398,24 +509,30 @@ function stepDrops(game: Game, dt: number): void {
     }
     if (d.age < DROP_SETTLE) continue;
 
-    let into: 'hold' | 'pack' | null = null;
-    if (c.aboard) {
-      if (ship.sinking === 0 && pointInHull(ship, d.x, d.y, 1.5)) into = 'hold';
-    } else if (Math.hypot(c.x - d.x, c.y - d.y) < CHARACTER_REACH) {
-      into = 'pack';
-    }
-    if (!into) continue;
+    // Whoever is over it takes what they can; the rest stays for the next.
+    for (const p of game.players) {
+      const c = p.character;
+      const ship = p.ship;
+      let into: 'hold' | 'pack' | null = null;
+      if (c.aboard) {
+        if (ship.sinking === 0 && pointInHull(ship, d.x, d.y, 1.5)) into = 'hold';
+      } else if (Math.hypot(c.x - d.x, c.y - d.y) < CHARACTER_REACH) {
+        into = 'pack';
+      }
+      if (!into) continue;
 
-    const took = addItem(into === 'hold' ? ship.hold : c.pack, d.item, d.qty);
-    if (took > 0) {
-      d.qty -= took;
-      game.events.push({ type: 'pickup', item: d.item, qty: took, into });
+      const took = addItem(into === 'hold' ? ship.hold : c.pack, d.item, d.qty);
+      if (took > 0) {
+        d.qty -= took;
+        game.events.push({ type: 'pickup', item: d.item, qty: took, into, to: p.id });
+      }
+      if (d.qty <= 0) break;
+      if (game.time - d.refusedAt > 4) {
+        d.refusedAt = game.time;
+        game.events.push({ type: 'no-room', item: d.item, into, to: p.id });
+      }
     }
     if (d.qty <= 0) game.drops.splice(i, 1);
-    else if (game.time - d.refusedAt > 4) {
-      d.refusedAt = game.time;
-      game.events.push({ type: 'no-room', item: d.item, into });
-    }
   }
 }
 
@@ -448,9 +565,28 @@ function separateShips(game: Game): void {
   }
 }
 
-export function stepGame(game: Game, input: PlayerInput, dt: number): void {
+function nearestPlayerShip(game: Game, s: Ship): Ship | null {
+  let best: Ship | null = null;
+  let bestD = Infinity;
+  for (const p of game.players) {
+    const d = Math.hypot(p.ship.x - s.x, p.ship.y - s.y);
+    if (d < bestD) {
+      bestD = d;
+      best = p.ship;
+    }
+  }
+  return best;
+}
+
+/**
+ * One step of the whole world. `input` is the local player's controls (a
+ * single-player client); a server passes null and sets each `player.input`.
+ */
+export function stepGame(game: Game, input: PlayerInput | null, dt: number): void {
+  if (input) game.local.input = input;
   for (const s of game.ships) {
     let turn = 0;
+    const owner = game.players.find((p) => p.ship === s);
     if (s.sinking > 0) {
       s.sinking += dt;
       s.sailNotch = 0;
@@ -458,10 +594,10 @@ export function stepGame(game: Game, input: PlayerInput, dt: number): void {
       const k = Math.max(0, 1 - 1.5 * dt);
       s.vx *= k;
       s.vy *= k;
-    } else if (s === game.player) {
-      if (game.character.atHelm) {
-        turn = input.turn;
-      } else if (game.character.aboard) {
+    } else if (owner) {
+      if (owner.character.atHelm) {
+        turn = clampUnit(owner.input.turn);
+      } else if (owner.character.aboard) {
         // Walking the deck: the wheel centres and she holds her course under the sail already set.
       } else {
         // Nobody aboard: sails come in and the ship rides at anchor.
@@ -472,7 +608,8 @@ export function stepGame(game: Game, input: PlayerInput, dt: number): void {
       }
     } else {
       const ai = game.ai.get(s.id);
-      if (ai) turn = aiTurn(s, ai, game.player, game.rng, dt);
+      const near = nearestPlayerShip(game, s);
+      if (ai && near) turn = aiTurn(s, ai, near, game.rng, dt);
     }
     if (s.mooring && s.sinking === 0) {
       // Tied up in harbour: held in the berth, going nowhere.
@@ -485,20 +622,33 @@ export function stepGame(game: Game, input: PlayerInput, dt: number): void {
     stepBatteries(game, s, dt);
   }
   separateShips(game);
-  stepCharacter(game.character, { moveX: input.moveX ?? 0, moveY: input.moveY ?? 0 }, game.player, game.ships, dt);
-  stepLand(game, input.attack ?? false, dt, input.aim);
+  for (const p of game.players) {
+    // A direction, not a speed: anything longer than a full push is cut back to one, keeping its heading.
+    let moveX = Number.isFinite(p.input.moveX) ? p.input.moveX! : 0;
+    let moveY = Number.isFinite(p.input.moveY) ? p.input.moveY! : 0;
+    const len = Math.hypot(moveX, moveY);
+    if (len > 1) {
+      moveX /= len;
+      moveY /= len;
+    }
+    stepCharacter(p.character, { moveX, moveY }, p.ship, game.ships, dt);
+  }
+  stepLand(game, dt);
   stepStructures(game, dt);
   stepBalls(game, dt);
   stepDrops(game, dt);
 
   for (let i = game.ships.length - 1; i >= 0; i--) {
     const s = game.ships[i];
-    if (s.sinking > SINK_TIME && s !== game.player) {
+    if (s.sinking <= SINK_TIME) continue;
+    const owner = game.players.find((p) => p.ship === s);
+    if (owner) refloat(game, owner);
+    else {
       game.ships.splice(i, 1);
       game.ai.delete(s.id);
     }
   }
-  if (game.ships.length - 1 < game.maxEnemies) {
+  if (game.ships.length - game.players.length < game.maxEnemies) {
     game.respawn += dt;
     if (game.respawn >= RESPAWN_DELAY) {
       game.respawn = 0;

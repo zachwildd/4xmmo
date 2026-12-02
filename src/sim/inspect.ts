@@ -1,6 +1,6 @@
 import { availableAction } from './character.ts';
 import { holdAction, holdInteract, interact } from './game.ts';
-import type { Drop, Game } from './game.ts';
+import type { Drop, Game, Player } from './game.ts';
 import { dockCheck, freeBerths } from './harbor.ts';
 import { ITEMS, storageStacks, storageUsed } from './items.ts';
 import type { Monster } from './monsters.ts';
@@ -69,9 +69,10 @@ interface Inspectable<T> {
   /** Is this world point on it? `slop` is extra reach in metres so small things stay clickable when zoomed out. */
   hit(game: Game, e: T, x: number, y: number, slop: number): boolean;
   bounds(game: Game, e: T): { x: number; y: number; r: number };
-  describe(game: Game, e: T): { title: string; lines: Line[] };
-  actions(game: Game, e: T): ActionDef[];
-  act(game: Game, e: T, id: string): ActResult;
+  /** `who` is the player looking: what you are told and offered depends on who you are and where you stand. */
+  describe(game: Game, e: T, who: Player): { title: string; lines: Line[] };
+  actions(game: Game, e: T, who: Player): ActionDef[];
+  act(game: Game, e: T, id: string, who: Player): ActResult;
 }
 
 function costText(cost: Cost): string {
@@ -147,8 +148,9 @@ const ship: Inspectable<Ship> = {
     return (f / (s.cls.length / 2 + slop)) ** 2 + (l / (s.cls.beam / 2 + 1 + slop)) ** 2 <= 1;
   },
   bounds: (_g, s) => ({ x: s.x, y: s.y, r: s.cls.length / 2 + 3 }),
-  describe: (game, s) => {
-    const mine = s === game.player;
+  describe: (game, s, who) => {
+    const mine = s === who.ship;
+    const owner = game.players.find((p) => p.ship === s);
     const moored = s.mooring ? getHarbor(s.mooring.harbor) : null;
     const lines: Line[] = [
       { t: 'text', left: 'Status', right: s.sinking > 0 ? 'Sinking' : moored ? `Moored at ${moored.name}` : shipSpeed(s) < 0.3 ? 'Stopped' : 'Under way', tone: s.sinking > 0 ? 'bad' : undefined },
@@ -163,11 +165,11 @@ const ship: Inspectable<Ship> = {
     // What you know depends on whose ship it is.
     if (mine) for (const st of storageStacks(s.hold).slice(0, 6)) lines.push({ t: 'text', left: ITEMS[st.id].name, right: String(st.qty) });
     else lines.push({ t: 'text', left: 'Cargo unknown until she is sunk', tone: 'dim' });
-    return { title: mine ? `Your ship · ${s.cls.name}` : s.cls.name, lines };
+    return { title: mine ? `Your ship · ${s.cls.name}` : owner ? `${owner.name} · ${s.cls.name}` : s.cls.name, lines };
   },
-  actions: (game, s) => (s === game.player && availableAction(game.character, s) === 'board' ? [{ id: 'board', label: 'Climb aboard', enabled: true }] : []),
-  act: (game, s, id) => {
-    if (id === 'board' && s === game.player && availableAction(game.character, s) === 'board') interact(game);
+  actions: (_g, s, who) => (s === who.ship && availableAction(who.character, s) === 'board' ? [{ id: 'board', label: 'Climb aboard', enabled: true }] : []),
+  act: (game, s, id, who) => {
+    if (id === 'board' && s === who.ship && availableAction(who.character, s) === 'board') interact(game, who);
     return {};
   },
 };
@@ -183,7 +185,7 @@ const structure: Inspectable<Structure> = {
     const len = HARBOR_TIERS[def.tier!].length;
     return { x: s.x + (Math.cos(s.rot) * len) / 2, y: s.y + (Math.sin(s.rot) * len) / 2, r: len / 2 + 6 };
   },
-  describe: (game, s) => {
+  describe: (game, s, who) => {
     const def = STRUCTURES[s.kind];
     const harbor = s.built ? getHarbor(s.id) : harborOf(s);
     const lines: Line[] = [];
@@ -223,19 +225,19 @@ const structure: Inspectable<Structure> = {
       lines.push({ t: 'head', text: s.built ? `BERTHS · ${freeBerths(game.ships, harbor)} OF ${harbor.berths.length} FREE` : 'BERTHS (WHEN BUILT)' });
       harbor.berths.forEach((b, i) => {
         const lying = s.built ? game.ships.find((o) => o.sinking === 0 && o.mooring?.harbor === harbor.id && o.mooring.berth === i) : undefined;
-        const who = lying ? (lying === game.player ? 'Your ship' : lying.cls.name) : 'Free';
-        lines.push({ t: 'text', left: `Berth ${i + 1} · ships up to ${b.maxLength} m`, right: s.built ? who : '', tone: lying ? undefined : 'good' });
+        const whose = lying ? (lying === who.ship ? 'Your ship' : game.players.find((p) => p.ship === lying)?.name ?? lying.cls.name) : 'Free';
+        lines.push({ t: 'text', left: `Berth ${i + 1} · ships up to ${b.maxLength} m`, right: s.built ? whose : '', tone: lying ? undefined : 'good' });
       });
     }
     return { title: harbor && s.built ? (s.fixed ? harbor.name : `${def.name} · ${harbor.name}`) : def.name, lines };
   },
-  actions: (game, s) => {
+  actions: (game, s, who) => {
     const def = STRUCTURES[s.kind];
     const out: ActionDef[] = [];
-    const offer = dockCheck(game.ships, game.player);
-    if (s.built && holdAction(game) === 'dock' && offer?.harbor.id === s.id) out.push({ id: 'dock', label: 'Dock here', enabled: true });
+    const offer = dockCheck(game.ships, who.ship);
+    if (s.built && holdAction(game, who) === 'dock' && offer?.harbor.id === s.id) out.push({ id: 'dock', label: 'Dock here', enabled: true });
     if (s.built && s.storage) {
-      const here = nearContainer(game) === s;
+      const here = nearContainer(game, who) === s;
       out.push({ id: 'open', label: here ? 'Open' : 'Stand next to it to open', enabled: here });
     }
     if (!s.built) out.push({ id: 'cancel', label: 'Cancel this plan', enabled: true, danger: true });
@@ -254,9 +256,9 @@ const structure: Inspectable<Structure> = {
     }
     return out;
   },
-  act: (game, s, id) => {
-    if (id === 'dock') holdInteract(game);
-    else if (id === 'open') return nearContainer(game) === s ? { open: s } : {};
+  act: (game, s, id, who) => {
+    if (id === 'dock') holdInteract(game, who);
+    else if (id === 'open') return nearContainer(game, who) === s ? { open: s } : {};
     else if (id === 'upgrade') markUpgrade(s);
     else if (id === 'remove') markDemolish(game, s);
     else if (id === 'cancel') {
@@ -292,28 +294,28 @@ export function pickAt(game: Game, x: number, y: number, slop = 0): Ref | null {
 }
 
 /** Everything the detail view shows about a thing, or null if it no longer exists. */
-export function inspect(game: Game, ref: Ref): { info: Info; actions: ActionDef[] } | null {
+export function inspect(game: Game, ref: Ref, who: Player = game.local): { info: Info; actions: ActionDef[] } | null {
   const r = resolve(game, ref);
   if (!r) return null;
   const b = r.kind.bounds(game, r.e);
-  const d = r.kind.describe(game, r.e);
+  const d = r.kind.describe(game, r.e, who);
   // Distance is common to everything: from the ship if you are aboard her, else from you.
-  const me = game.character.aboard ? game.player : game.character;
+  const me = who.character.aboard ? who.ship : who.character;
   let dist = Math.hypot(b.x - me.x, b.y - me.y);
   if (ref.kind === 'structure') {
     const h = getHarbor(ref.id);
     if (h) dist = pierClosest(h.pier, me.x, me.y).d;
   }
-  const self = ref.kind === 'ship' && r.e === game.player && game.character.aboard;
+  const self = ref.kind === 'ship' && r.e === who.ship && who.character.aboard;
   const lines = [...d.lines];
   if (!self) lines.splice(1, 0, { t: 'text', left: 'Distance', right: `${dist.toFixed(0)} m` });
-  return { info: { title: d.title, ...b, lines }, actions: r.kind.actions(game, r.e) };
+  return { info: { title: d.title, ...b, lines }, actions: r.kind.actions(game, r.e, who) };
 }
 
 /** Carry out one of the actions `inspect` offered. */
-export function act(game: Game, ref: Ref, id: string): ActResult {
+export function act(game: Game, ref: Ref, id: string, who: Player = game.local): ActResult {
   const r = resolve(game, ref);
   if (!r) return { deselect: true };
-  if (!r.kind.actions(game, r.e).some((a) => a.id === id && a.enabled)) return {};
-  return r.kind.act(game, r.e, id);
+  if (!r.kind.actions(game, r.e, who).some((a) => a.id === id && a.enabled)) return {};
+  return r.kind.act(game, r.e, id, who);
 }

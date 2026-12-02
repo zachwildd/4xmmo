@@ -187,8 +187,7 @@ function moveToward(m: Monster, tx: number, ty: number, speed: number, dt: numbe
   }
 }
 
-function killPlayer(game: Game): void {
-  const c = game.character;
+function killPlayer(game: Game, c: Character): void {
   game.events.push({ type: 'player-die', x: c.x, y: c.y });
   // Everything they carried is left where they fell.
   for (const { id, qty } of storageStacks(c.pack)) dropItems(game, c.x, c.y, id, qty, 1.2);
@@ -203,8 +202,7 @@ function killPlayer(game: Game): void {
   for (const m of game.monsters) if (m.state !== 'idle') m.state = 'return';
 }
 
-function hurtPlayer(game: Game, m: Monster): void {
-  const c = game.character;
+function hurtPlayer(game: Game, m: Monster, c: Character): void {
   c.hp -= m.kind.damage;
   c.sinceHurt = 0;
   // Knocked back a step.
@@ -212,11 +210,32 @@ function hurtPlayer(game: Game, m: Monster): void {
   c.vx += Math.cos(a) * 5;
   c.vy += Math.sin(a) * 5;
   game.events.push({ type: 'player-hit', x: c.x, y: c.y });
-  if (c.hp <= 0) killPlayer(game);
+  if (c.hp <= 0) killPlayer(game, c);
 }
 
+/** Who a monster has eyes for: the nearest person ashore within its leash, else the nearest ashore at all. */
+function quarry(game: Game, m: Monster): Character | null {
+  let best: Character | null = null;
+  let bestD = Infinity;
+  for (const p of game.players) {
+    const c = p.character;
+    if (c.aboard) continue;
+    const far = Math.hypot(c.x - m.homeX, c.y - m.homeY) >= m.kind.leash;
+    const d = Math.hypot(c.x - m.x, c.y - m.y) + (far ? 1e6 : 0);
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
+/** Stands in when there is nobody ashore to notice. */
+const NOBODY = { x: 1e9, y: 1e9, aboard: true };
+
 function stepMonster(game: Game, m: Monster, dt: number): void {
-  const c = game.character;
+  const prey = quarry(game, m);
+  const c = prey ?? NOBODY;
   const k = m.kind;
   m.sinceHurt += dt;
   const dist = Math.hypot(c.x - m.x, c.y - m.y);
@@ -254,7 +273,7 @@ function stepMonster(game: Game, m: Monster, dt: number): void {
       m.timer -= dt;
       if (m.timer <= 0) {
         // The blow lands only if the player is still in front of it.
-        if (!c.aboard && gap < k.reach * 1.3) hurtPlayer(game, m);
+        if (prey && gap < k.reach * 1.3) hurtPlayer(game, m, prey);
         m.state = 'recover';
         m.timer = k.cooldown;
       }
@@ -340,14 +359,15 @@ export function canFight(c: Character): boolean {
   return !c.aboard && !c.swimming;
 }
 
-export function stepLand(game: Game, attack: boolean, dt: number, aim?: number): void {
-  const c = game.character;
-  c.swingCooldown = Math.max(0, c.swingCooldown - dt);
-  c.sinceSwing += dt;
-  c.sinceHurt += dt;
-  if (c.sinceHurt > REGEN_DELAY) c.hp = Math.min(c.maxHp, c.hp + REGEN_RATE * dt);
-
-  if (attack && c.swingCooldown === 0 && canFight(c)) swing(game, c, aim);
+export function stepLand(game: Game, dt: number): void {
+  for (const p of game.players) {
+    const c = p.character;
+    c.swingCooldown = Math.max(0, c.swingCooldown - dt);
+    c.sinceSwing += dt;
+    c.sinceHurt += dt;
+    if (c.sinceHurt > REGEN_DELAY) c.hp = Math.min(c.maxHp, c.hp + REGEN_RATE * dt);
+    if (p.input.attack && c.swingCooldown === 0 && canFight(c)) swing(game, c, Number.isFinite(p.input.aim) ? p.input.aim : undefined);
+  }
 
   for (const m of game.monsters) stepMonster(game, m, dt);
 
@@ -367,14 +387,17 @@ export function stepLand(game: Game, attack: boolean, dt: number, aim?: number):
       b.x += (dx / d) * push;
       b.y += (dy / d) * push;
     }
-    if (c.aboard) continue;
-    const dx = a.x - c.x;
-    const dy = a.y - c.y;
-    const d = Math.hypot(dx, dy) || 1e-6;
-    const min = a.kind.radius + 0.5;
-    if (d < min && nearIsland(c.x + (dx / d) * min, c.y + (dy / d) * min, -a.kind.radius)) {
-      a.x = c.x + (dx / d) * min;
-      a.y = c.y + (dy / d) * min;
+    for (const p of game.players) {
+      const c = p.character;
+      if (c.aboard) continue;
+      const dx = a.x - c.x;
+      const dy = a.y - c.y;
+      const d = Math.hypot(dx, dy) || 1e-6;
+      const min = a.kind.radius + 0.5;
+      if (d < min && nearIsland(c.x + (dx / d) * min, c.y + (dy / d) * min, -a.kind.radius)) {
+        a.x = c.x + (dx / d) * min;
+        a.y = c.y + (dy / d) * min;
+      }
     }
   }
 
@@ -384,7 +407,7 @@ export function stepLand(game: Game, attack: boolean, dt: number, aim?: number):
     if (s.respawn <= 0) continue;
     s.respawn -= dt;
     if (s.respawn > 0) continue;
-    if (!c.aboard && Math.hypot(c.x - s.x, c.y - s.y) < RESPAWN_CLEARANCE) s.respawn = 5;
+    if (game.players.some((p) => !p.character.aboard && Math.hypot(p.character.x - s.x, p.character.y - s.y) < RESPAWN_CLEARANCE)) s.respawn = 5;
     else spawnMonster(game, i);
   }
 }
