@@ -287,7 +287,8 @@ function stepInWorld(c: Character, input: MoveInput, ships: Ship[], dt: number):
   const ty = len > 0 ? (input.moveY / len) * speed : 0;
   c.vx = approach(c.vx, tx, accel);
   c.vy = approach(c.vy, ty, accel);
-  if (len > 0) c.facing = Math.atan2(input.moveY, input.moveX);
+  // Mid-swing they keep facing where they aimed, so you can back away while punching.
+  if (len > 0 && c.swingCooldown === 0) c.facing = Math.atan2(input.moveY, input.moveX);
 
   c.x += c.vx * dt;
   c.y += c.vy * dt;

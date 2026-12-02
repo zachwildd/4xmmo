@@ -71,7 +71,7 @@ const HELP = {
     '<b>W / S</b> raise / lower sails · <b>A / D</b> rudder · <b>Q / E</b> fire port / starboard · ' +
     '<b>Space</b> fire both · <b>F</b> leave the helm · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
   deck: '<b>W A S D</b> walk the deck · <b>F</b> take the helm (at the wheel) · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
-  foot: '<b>W A S D</b> walk / swim · <b>Left click</b> attack · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
+  foot: '<b>W A S D</b> walk / swim · <b>Left click</b> attack toward the cursor · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
 };
 function refreshHelp(): void {
   help.innerHTML = HELP[mode()].replaceAll(' · ', ' &nbsp;·&nbsp; ');
@@ -142,7 +142,22 @@ window.addEventListener('keyup', (e) => {
 });
 // Hold the left mouse button to keep attacking.
 let mouseDown = false;
+const mouse = { x: 0, y: 0 }; // CSS pixels from the canvas corner
+function trackMouse(e: MouseEvent): void {
+  const rect = canvas.getBoundingClientRect();
+  mouse.x = e.clientX - rect.left;
+  mouse.y = e.clientY - rect.top;
+}
+/** The direction from the character to the cursor, in world terms. */
+function aimAngle(): number {
+  const rect = canvas.getBoundingClientRect();
+  const wx = cam.x + (mouse.x - rect.width / 2) / cam.zoom;
+  const wy = cam.y + (mouse.y - rect.height / 2) / cam.zoom;
+  return Math.atan2(wy - game.character.y, wx - game.character.x);
+}
+window.addEventListener('mousemove', trackMouse);
 canvas.addEventListener('mousedown', (e) => {
+  trackMouse(e);
   if (e.button === 0) mouseDown = true;
 });
 window.addEventListener('mouseup', (e) => {
@@ -185,7 +200,7 @@ function axis(neg: string[], pos: string[]): number {
 function readInput(): PlayerInput {
   const x = axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
   const y = axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
-  return game.character.atHelm ? { turn: x } : { turn: 0, moveX: x, moveY: y, attack: mouseDown };
+  return game.character.atHelm ? { turn: x } : { turn: 0, moveX: x, moveY: y, attack: mouseDown, aim: mouseDown ? aimAngle() : undefined };
 }
 
 // --- Loop -------------------------------------------------------------------

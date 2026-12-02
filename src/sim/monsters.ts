@@ -290,16 +290,17 @@ function killMonster(game: Game, index: number): void {
 }
 
 /** The player's swing: hits everything in an arc in front of them. */
-function swing(game: Game, c: Character): void {
+function swing(game: Game, c: Character, aim?: number): void {
   const weapon = bestWeapon(c.pack);
   const armed = weapon > 0;
   const damage = armed ? weapon : FIST_DAMAGE;
   const reach = armed ? BLADE_REACH : FIST_REACH;
 
-  // With only a keyboard to aim with, turn to face the nearest thing in range.
+  // Turn to where the player aimed. With no aim given, face the nearest thing in range.
   let nearest: Monster | null = null;
   let best = reach + AIM_ASSIST;
-  for (const m of game.monsters) {
+  if (aim !== undefined) c.facing = aim;
+  else for (const m of game.monsters) {
     const d = Math.hypot(m.x - c.x, m.y - c.y) - m.kind.radius;
     if (d < best) {
       best = d;
@@ -339,14 +340,14 @@ export function canFight(c: Character): boolean {
   return !c.aboard && !c.swimming;
 }
 
-export function stepLand(game: Game, attack: boolean, dt: number): void {
+export function stepLand(game: Game, attack: boolean, dt: number, aim?: number): void {
   const c = game.character;
   c.swingCooldown = Math.max(0, c.swingCooldown - dt);
   c.sinceSwing += dt;
   c.sinceHurt += dt;
   if (c.sinceHurt > REGEN_DELAY) c.hp = Math.min(c.maxHp, c.hp + REGEN_RATE * dt);
 
-  if (attack && c.swingCooldown === 0 && canFight(c)) swing(game, c);
+  if (attack && c.swingCooldown === 0 && canFight(c)) swing(game, c, aim);
 
   for (const m of game.monsters) stepMonster(game, m, dt);
 

@@ -102,6 +102,8 @@ export interface PlayerInput {
   moveY?: number;
   /** Swing at whatever is in front of you (on foot only). */
   attack?: boolean;
+  /** World angle to swing toward. Without it, a swing faces the nearest creature in range. */
+  aim?: number;
 }
 
 /**
@@ -424,7 +426,7 @@ export function stepGame(game: Game, input: PlayerInput, dt: number): void {
   }
   separateShips(game);
   stepCharacter(game.character, { moveX: input.moveX ?? 0, moveY: input.moveY ?? 0 }, game.player, game.ships, dt);
-  stepLand(game, input.attack ?? false, dt);
+  stepLand(game, input.attack ?? false, dt, input.aim);
   stepBalls(game, dt);
   stepDrops(game, dt);
 

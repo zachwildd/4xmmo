@@ -485,6 +485,19 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     check('swings only hit what is in reach; a near target is faced automatically', missed && hitsOf(e.g) === 1, `out of reach: ${hitsOf(d.g)} hits; back turned but adjacent: ${hitsOf(e.g)} hit`);
   }
 
+  // With an aim given, the punch goes where it was aimed: no auto-facing.
+  {
+    const away = duel(CRAB);
+    run(away.g, 0.1, { turn: 0, attack: true, aim: Math.PI / 2 });
+    const at = duel(CRAB);
+    at.g.character.facing = Math.PI / 2;
+    run(at.g, 0.1, { turn: 0, attack: true, aim: -Math.PI / 2 });
+    // Walking the other way mid-swing does not turn them round.
+    const back = duel(CRAB);
+    run(back.g, 0.2, { turn: 0, attack: true, aim: -Math.PI / 2, moveX: 0, moveY: 1 });
+    check('an aimed swing goes where it is aimed and turns the character', hitsOf(away.g) === 0 && Math.abs(away.g.character.facing - Math.PI / 2) < 1e-9 && hitsOf(at.g) === 1 && Math.abs(back.g.character.facing + Math.PI / 2) < 1e-9, `aimed away: ${hitsOf(away.g)} hits; aimed at it: ${hitsOf(at.g)} hit; facing held while backing off`);
+  }
+
   // Stand still next to a boar: it winds up, hits, and eventually kills. Death drops the pack and sends you home.
   {
     const d = duel(BOAR);
