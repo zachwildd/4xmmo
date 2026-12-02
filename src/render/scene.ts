@@ -24,6 +24,8 @@ interface Palette {
   pennant: string;
 }
 const PLAYER: Palette = { hull: '#5b3a21', deck: '#b98f5e', sail: '#f4ecd8', pennant: '#2f6fd6' };
+/** Another player. */
+const OTHER: Palette = { hull: '#4a3524', deck: '#a8835a', sail: '#efe6d0', pennant: '#3fa860' };
 const ENEMY: Palette = { hull: '#33241f', deck: '#8f7358', sail: '#cdb99a', pennant: '#d6392e' };
 
 export interface Camera {
@@ -137,12 +139,27 @@ export function drawScene(
   }
   if (game.character.atHelm) drawFiringArcs(ctx, game.player);
   for (const ship of game.ships) {
-    drawShip(ctx, ship, t, ship === game.player ? PLAYER : ENEMY);
+    drawShip(ctx, ship, t, ship === game.player ? PLAYER : game.players.some((p) => p.ship === ship) ? OTHER : ENEMY);
   }
   for (const m of game.monsters) {
     if (m.x > x0 - 3 && m.x < x1 + 3 && m.y > y0 - 3 && m.y < y1 + 3) drawMonster(ctx, m, t);
   }
+  // Other players, then you on top, then their names.
+  for (const p of game.players) if (p !== game.local) drawCharacter(ctx, p.character, t);
   drawCharacter(ctx, game.character, t);
+  ctx.font = `600 ${12 / cam.zoom}px -apple-system, "Segoe UI", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  for (const p of game.players) {
+    if (p === game.local) continue;
+    // The name rides over the ship while they are aboard her, over their head otherwise.
+    const at = p.character.aboard ? { x: p.ship.x, y: p.ship.y - p.ship.cls.length / 2 - 4 } : { x: p.character.x, y: p.character.y - 1.4 };
+    ctx.lineWidth = 3 / cam.zoom;
+    ctx.strokeStyle = 'rgba(8, 24, 36, 0.7)';
+    ctx.strokeText(p.name, at.x, at.y);
+    ctx.fillStyle = '#d8f5df';
+    ctx.fillText(p.name, at.x, at.y);
+  }
   drawBalls(ctx, game);
   effects.draw(ctx);
 }

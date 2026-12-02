@@ -3,7 +3,7 @@ import type { Action } from '../sim/character.ts';
 import type { Character } from '../sim/character.ts';
 import type { Game, GameEvent } from '../sim/game.ts';
 import { ITEMS, storageStacks, storageUsed, transfer } from '../sim/items.ts';
-import type { Storage } from '../sim/items.ts';
+import type { ItemId, Storage } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
 import type { BuildView, DetailView, Tool } from '../build.ts';
 import { BUILDABLE, costEntries, hasJob, sources, STRUCTURES, SUPPLY_RANGE } from '../sim/structures.ts';
@@ -17,6 +17,17 @@ import { getHarbor } from '../sim/world.ts';
 import { SAIL_NOTCHES, shipSpeed } from '../sim/ship.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Camera } from './scene.ts';
+
+/** Moves items between an open container and what it trades with. Offline it just does it; online it asks the server. */
+type Mover = (game: Game, container: Structure, dir: 'in' | 'out', item: ItemId, qty: number) => void;
+let move: Mover = (game, s, dir, item, qty) => {
+  const other = counterpart(game, s).storage;
+  if (dir === 'in') transfer(other, s.storage!, item, qty);
+  else transfer(s.storage!, other, item, qty);
+};
+export function setMover(m: Mover): void {
+  move = m;
+}
 
 const KNOTS = 1.944;
 const PANEL = 'rgba(8, 24, 36, 0.55)';
@@ -120,7 +131,7 @@ export function drawHud(
   ctx.font = `600 13px ${FONT}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`Sunk: ${game.kills}`, 30, 32);
+  ctx.fillText(`Sunk: ${game.local.kills}`, 30, 32);
 }
 
 // --- Cargo ---------------------------------------------------------------------
@@ -446,7 +457,7 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game:
       ctx.fillText(ITEMS[st.id].name, x + 28, y + ROW / 2 - 1);
       ctx.textAlign = 'right';
       ctx.fillText(`${st.qty}  ${i === 0 ? '›' : '‹'}`, x + COL - 8, y + ROW / 2 - 1);
-      regions.push({ x, y, w: COL, h: ROW - 3, act: (all) => void transfer(side.storage, side.to, st.id, all ? st.qty : 1) });
+      regions.push({ x, y, w: COL, h: ROW - 3, act: (all) => move(game, s, i === 0 ? 'in' : 'out', st.id, all ? st.qty : 1) });
     });
 
     // Move everything across.
@@ -465,7 +476,7 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game:
       w: COL,
       h: 28,
       act: () => {
-        for (const st of storageStacks(side.storage)) transfer(side.storage, side.to, st.id, st.qty);
+        for (const st of storageStacks(side.storage)) move(game, s, i === 0 ? 'in' : 'out', st.id, st.qty);
       },
     });
   });

@@ -8,19 +8,22 @@ import { goOverboard } from './sim/character.ts';
 import { createGame, dropItems, interact, orderFire, stepGame, holdInteract } from './sim/game.ts';
 import { BRIG, GALLEON, SLOOP } from './sim/classes.ts';
 import type { BuildView, DetailView, Tool } from './build.ts';
-import { act, inspect, pickAt } from './sim/inspect.ts';
+import { inspect, pickAt } from './sim/inspect.ts';
 import type { Ref } from './sim/inspect.ts';
 import { hudClick, TOOL_ORDER } from './render/hud.ts';
 import { storageStacks, transfer } from './sim/items.ts';
 import { availableAction } from './sim/character.ts';
-import { cancelJob, checkPlacement, demolishBlock, hasJob, markDemolish, markUpgrade, placeGhost, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
+import { checkPlacement, demolishBlock, hasJob, markDemolish, markUpgrade, placeGhost, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
 import { nearContainer } from './sim/structures.ts';
 import type { Structure, StructureKind } from './sim/structures.ts';
 import { ITEMS } from './sim/items.ts';
 import type { ItemId } from './sim/items.ts';
 import { clamp } from './sim/math.ts';
 import { BOAR, CRAB, spawnMonster } from './sim/monsters.ts';
-import { SAIL_NOTCHES } from './sim/ship.ts';
+import { applyCommand } from './sim/commands.ts';
+import type { Command } from './sim/commands.ts';
+import { Connection } from './net/client.ts';
+import { setMover } from './render/hud.ts';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -66,6 +69,25 @@ function debugMonsters(): void {
 let game = newGame();
 debugLoot();
 debugMonsters();
+
+// --- Online --------------------------------------------------------------------
+// ?online plays on a game server instead of alone (?online=ws://host:port to name one).
+// The secret that is your account lives in this browser; &as=name keeps a separate one, for trying two players in one browser.
+function connect(): Connection | null {
+  if (!params.has('online')) return null;
+  const url = params.get('online') || `ws://${location.hostname || 'localhost'}:8080`;
+  const key = `token:${params.get('as') ?? ''}`;
+  let token = localStorage.getItem(key);
+  if (!token) localStorage.setItem(key, (token = crypto.randomUUID() + crypto.randomUUID()));
+  return new Connection(url, token, params.get('name') || params.get('as') || 'Sailor');
+}
+const net = connect();
+/** Do something in the world: offline, here and now; online, by asking the server. */
+function command(cmd: Command): void {
+  if (net) net.command(cmd);
+  else applyCommand(game, game.local, cmd);
+}
+if (net) setMover((_g, s, dir, item, qty) => net.command({ c: 'transfer', structure: s.id, item, qty, dir }));
 const wakes = new Map<number, Wake>();
 const effects = new Effects();
 // Sailing, walking the deck and walking ashore want different scales, so each remembers its own zoom.
@@ -174,11 +196,10 @@ function useTool(): void {
   // A click on something that is already there, with nothing to do to it, shows its details.
   const there = pick(x, y);
   if (there && (tool === null || isStructure(tool))) selected = there;
-  else if (isStructure(tool)) placeGhost(game, tool, x, y);
+  else if (isStructure(tool)) command({ c: 'place', kind: tool, x, y });
   else if (tool) {
     const s = structureAt(game, x, y);
-    if (s && tool === 'upgrade') markUpgrade(s);
-    if (s && tool === 'demolish') markDemolish(game, s);
+    if (s) command({ c: tool, id: s.id });
   }
 }
 
@@ -199,9 +220,9 @@ function detailView(): DetailView | null {
   return {
     ...found,
     act: (id) => {
-      const result = act(game, ref, id);
-      if (result.open) openContainer = result.open;
-      if (result.deselect) selected = null;
+      // Opening a container is only a panel on this screen; everything else changes the world.
+      if (id === 'open') openContainer = nearContainer(game);
+      else command({ c: 'act', ref, id });
       refreshHelp();
     },
     close: () => {
@@ -252,28 +273,24 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') setBuild(false);
     if (digit || ['KeyQ', 'KeyE', 'KeyR', 'Space', 'Escape'].includes(e.code)) return;
   }
-  const ship = game.player;
-  const atHelm = game.character.atHelm;
   switch (e.code) {
     case 'KeyW':
     case 'ArrowUp':
-      if (atHelm && !ship.mooring) ship.sailNotch = Math.min(SAIL_NOTCHES, ship.sailNotch + 1);
+      command({ c: 'sail', d: 1 });
       break;
     case 'KeyS':
     case 'ArrowDown':
-      if (atHelm) ship.sailNotch = Math.max(0, ship.sailNotch - 1);
+      command({ c: 'sail', d: -1 });
       break;
     case 'KeyQ':
-      if (atHelm) orderFire(ship, 0);
+      command({ c: 'fire', side: 0 });
       break;
     case 'KeyE':
-      if (atHelm) orderFire(ship, 1);
+      command({ c: 'fire', side: 1 });
       break;
     case 'Space':
-      if (atHelm) {
-        orderFire(ship, 0);
-        orderFire(ship, 1);
-      }
+      command({ c: 'fire', side: 0 });
+      command({ c: 'fire', side: 1 });
       break;
     case 'KeyF':
       // Aboard, F waits to see if it is a tap or a hold. In the water there is
@@ -282,11 +299,13 @@ window.addEventListener('keydown', (e) => {
       else if (openContainer) openContainer = null;
       else if (nearContainer(game) && !availableAction(game.character, game.player)) openContainer = nearContainer(game);
       else {
-        interact(game);
+        command({ c: 'interact' });
         refreshHelp();
       }
       break;
     case 'KeyR':
+      // The shared world is not yours to reset.
+      if (net) break;
       game = newGame();
       debugLoot();
       debugMonsters();
@@ -302,7 +321,7 @@ window.addEventListener('keyup', (e) => {
   // Released before the hold completed: it was a tap, so do the usual context action.
   if (e.code === 'KeyF' && fDownAt !== null) {
     fDownAt = null;
-    interact(game);
+    command({ c: 'interact' });
     refreshHelp();
   }
 });
@@ -343,7 +362,7 @@ canvas.addEventListener('contextmenu', (e) => {
   const { x, y } = mouseWorld();
   const s = structureAt(game, x, y);
   // Right click calls off a plan; on nothing, it empties the hand.
-  if (s && hasJob(s)) cancelJob(game, s);
+  if (s && hasJob(s)) command({ c: 'cancel', id: s.id });
   else build.tool = null;
 });
 canvas.addEventListener('mousedown', (e) => {
@@ -388,7 +407,7 @@ function updateHold(now: number): number {
   if (p < 1) return p;
   fDownAt = null;
   if (game.character.aboard) {
-    holdInteract(game);
+    command({ c: 'hold' });
     refreshHelp();
   }
   return 0;
@@ -505,6 +524,53 @@ if (params.has('build')) {
   }
 }
 
+/** One frame of an online game: send the controls, take the server's picture of the world. False until there is one. */
+let shownMode = '';
+function online(now: number, dt: number): boolean {
+  const view = net!.view(now);
+  if (net!.status !== 'playing' || !view) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#1d5a7a';
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '600 18px -apple-system, "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(net!.status === 'closed' ? net!.reason : 'Joining the world…', width / 2, height / 2);
+    if (net!.status === 'closed') {
+      ctx.font = '14px -apple-system, "Segoe UI", sans-serif';
+      ctx.fillText('Reload the page to try again', width / 2, height / 2 + 30);
+    }
+    return false;
+  }
+  const first = shownMode === '';
+  game = view;
+  net!.input(readInput(), now);
+  for (const e of net!.events) {
+    effects.spawn(e);
+    notify(e);
+  }
+  net!.events.length = 0;
+  effects.update(dt);
+  for (const s of game.ships) {
+    let wake = wakes.get(s.id);
+    if (!wake) wakes.set(s.id, (wake = new Wake()));
+    wake.update(s, dt);
+  }
+  for (const id of wakes.keys()) if (!game.ships.some((s) => s.id === id)) wakes.delete(id);
+  // The server decides when you have boarded or taken the helm, so the key hints follow what it says.
+  if (mode() !== shownMode) {
+    shownMode = mode();
+    refreshHelp();
+  }
+  if (first) {
+    cam.x = game.character.x;
+    cam.y = game.character.y;
+    cam.zoom = zoom[mode()];
+  }
+  return true;
+}
+
 function frame(now: number): void {
   const frameDt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -520,9 +586,17 @@ function frame(now: number): void {
     }
   }
 
-  while (acc >= STEP) {
-    step(readInput());
-    acc -= STEP;
+  if (net) {
+    acc = 0;
+    if (!online(now, frameDt)) {
+      requestAnimationFrame(frame);
+      return;
+    }
+  } else {
+    while (acc >= STEP) {
+      step(readInput());
+      acc -= STEP;
+    }
   }
 
   // Camera leads the ship slightly so you can see where you're going.
@@ -537,7 +611,8 @@ function frame(now: number): void {
   cam.zoom *= Math.pow(targetZoom / cam.zoom, 1 - Math.exp(-4 * frameDt));
 
   // Walk away from an open container, or lose it, and it closes.
-  if (openContainer && nearContainer(game) !== openContainer) openContainer = null;
+  const at = nearContainer(game);
+  openContainer = openContainer && at?.id === openContainer.id ? at : null;
   const view = buildView();
   const detail = detailView();
   drawScene(ctx, width, height, dpr, cam, game, wakes, effects, view, detail && { x: detail.info.x, y: detail.info.y, r: Math.max(detail.info.r, 10 / cam.zoom) });
