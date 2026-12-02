@@ -71,7 +71,7 @@ const HELP = {
     '<b>W / S</b> raise / lower sails · <b>A / D</b> rudder · <b>Q / E</b> fire port / starboard · ' +
     '<b>Space</b> fire both · <b>F</b> leave the helm · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
   deck: '<b>W A S D</b> walk the deck · <b>F</b> take the helm (at the wheel) · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
-  foot: '<b>W A S D</b> walk / swim · <b>Space</b> attack · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
+  foot: '<b>W A S D</b> walk / swim · <b>Left click</b> attack · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
 };
 function refreshHelp(): void {
   help.innerHTML = HELP[mode()].replaceAll(' · ', ' &nbsp;·&nbsp; ');
@@ -140,7 +140,17 @@ window.addEventListener('keyup', (e) => {
     refreshHelp();
   }
 });
+// Hold the left mouse button to keep attacking.
+let mouseDown = false;
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 0) mouseDown = true;
+});
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 0) mouseDown = false;
+});
+
 window.addEventListener('blur', () => {
+  mouseDown = false;
   held.clear();
   fDownAt = null;
 });
@@ -175,7 +185,7 @@ function axis(neg: string[], pos: string[]): number {
 function readInput(): PlayerInput {
   const x = axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
   const y = axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
-  return game.character.atHelm ? { turn: x } : { turn: 0, moveX: x, moveY: y, attack: held.has('Space') };
+  return game.character.atHelm ? { turn: x } : { turn: 0, moveX: x, moveY: y, attack: mouseDown };
 }
 
 // --- Loop -------------------------------------------------------------------
