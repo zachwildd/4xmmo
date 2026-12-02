@@ -88,6 +88,14 @@ export class Effects {
       case 'player-die':
         this.add({ x: e.x, y: e.y, life: 1.2, r0: 0.6, r1: 4, color: '255, 70, 60', alpha: 0.7, ring: true });
         break;
+      case 'supplied':
+        this.burst(e.x, e.y, 2, [0.5, 2], { life: 0.5, r0: 0.25, r1: 0.6, color: '215, 195, 140', alpha: 0.6, drag: 3 });
+        break;
+      case 'built':
+      case 'demolished':
+        this.add({ x: e.x, y: e.y, life: 0.6, r0: 1, r1: 5, color: '235, 248, 252', alpha: 0.7, ring: true });
+        this.burst(e.x, e.y, 10, [2, 7], { life: 0.9, r0: 0.5, r1: 1.4, color: '215, 195, 140', alpha: 0.6, drag: 3 });
+        break;
       case 'sunk':
         this.add({ x: e.x, y: e.y, life: 2.8, r0: 4, r1: 30, color: '240, 250, 255', alpha: 0.6, ring: true });
         this.burst(e.x, e.y, 10, [2, 8], { life: 2.5, r0: 1.5, r1: 4, color: '240, 250, 255', alpha: 0.5, drag: 1.5 });

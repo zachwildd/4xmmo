@@ -5,10 +5,13 @@ import type { Game, GameEvent } from '../sim/game.ts';
 import { ITEMS, storageStacks, storageUsed } from '../sim/items.ts';
 import type { Storage } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
+import type { BuildView, Tool } from '../build.ts';
+import { BUILDABLE, costEntries, hasJob, STRUCTURES, SUPPLY_RANGE, supplier } from '../sim/structures.ts';
+import type { Cost } from '../sim/structures.ts';
 import { holdAction } from '../sim/game.ts';
 import { dockCheck, freeBerths } from '../sim/harbor.ts';
 import type { DockRefusal } from '../sim/harbor.ts';
-import { HARBORS } from '../sim/world.ts';
+import { getHarbor } from '../sim/world.ts';
 import { SAIL_NOTCHES, shipSpeed } from '../sim/ship.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Camera } from './scene.ts';
@@ -44,6 +47,9 @@ export function drawHud(
   cam: Camera,
   /** 0..1 progress of the hold-to-jump-overboard gesture. */
   hold = 0,
+  build: BuildView | null = null,
+  /** 0..1 progress of the hold-B-to-enter-build-mode gesture. */
+  entering = 0,
 ): void {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = game.player;
@@ -78,7 +84,7 @@ export function drawHud(
   const holdDoes = holdAction(game);
   const check = c.atHelm ? dockCheck(game.ships, ship) : null;
   let holdLabel = ACTION_LABEL.overboard;
-  if (holdDoes === 'cast-off') holdLabel = `Cast off from ${HARBORS[ship.mooring!.harbor].name}`;
+  if (holdDoes === 'cast-off') holdLabel = `Cast off from ${getHarbor(ship.mooring!.harbor)?.name ?? 'harbour'}`;
   else if (holdDoes === 'dock') holdLabel = `Dock at ${check!.harbor.name}`;
   if (check) drawHarborNote(ctx, w / 2, h - 106, check.harbor.name, freeBerths(game.ships, check.harbor), check.harbor.berths.length, check.refusal ? REFUSAL[check.refusal](ship.cls.name) : null);
   if (holdDoes === 'refused') {
@@ -86,6 +92,10 @@ export function drawHud(
   } else if (hold > 0.15 && c.aboard) drawPrompt(ctx, w / 2, h - 72, 'F', holdLabel, hold);
   else if (holdDoes === 'dock' || holdDoes === 'cast-off') drawPrompt(ctx, w / 2, h - 72, 'F', `Hold to ${holdLabel[0].toLowerCase()}${holdLabel.slice(1)}`);
   else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
+
+  if (entering > 0.15) drawPrompt(ctx, w / 2, h - 72, 'B', 'Build mode', entering);
+  drawJobs(ctx, w / 2, build ? 152 : 30, game);
+  if (build) drawBuild(ctx, w, h, cam, game, build);
 
   drawCargo(ctx, w - 16 - 190, 204, ship.hold, c.pack);
   drawToasts(ctx, w / 2, h - 116);
@@ -185,6 +195,10 @@ export function notify(e: GameEvent): void {
     const text = e.into === 'hold' ? `Hold full: no room for ${ITEMS[e.item].name}` : `Too big to carry: ${ITEMS[e.item].name}`;
     const full = e.into === 'pack' && !ITEMS[e.item].bulk;
     toasts.push({ key: 'no-room', text: full ? `Pack full: can't take ${ITEMS[e.item].name}` : text, color: WARN, at: now, qty: 0 });
+  } else if (e.type === 'built') {
+    toasts.push({ key: 'built', text: `Built: ${e.name}`, color: '#8fe38a', at: now, qty: 0 });
+  } else if (e.type === 'demolished') {
+    toasts.push({ key: 'built', text: `Removed: ${e.name}`, color: TEXT, at: now, qty: 0 });
   } else if (e.type === 'docked') {
     toasts.push({ key: 'harbor', text: `Docked at ${e.harbor}`, color: TEXT, at: now, qty: 0 });
   } else if (e.type === 'cast-off') {
@@ -331,6 +345,109 @@ function drawFootPanel(
   ctx.fillRect(px, y + 104, W - 28, 8);
   ctx.fillStyle = frac < 0.35 ? BAD : '#8fe38a';
   ctx.fillRect(px, y + 104, (W - 28) * frac, 8);
+}
+
+function costText(cost: Cost): string {
+  return costEntries(cost).map(([item, n]) => `${n} ${ITEMS[item].name}`).join(', ');
+}
+
+/** One line on the state of construction: how many jobs are waiting, and on what. */
+function drawJobs(ctx: CanvasRenderingContext2D, cx: number, cy: number, game: Game): void {
+  const jobs = game.structures.filter(hasJob);
+  if (!jobs.length) return;
+  const served = jobs.filter((s) => supplier(game, s));
+  const missing = served.find((s) => s.missing)?.missing;
+  const working = served.some((s) => s.demolish || !s.missing);
+  const n = `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'}`;
+  let text = `Crew at work · ${n} planned`;
+  let color = TEXT;
+  if (!served.length) {
+    text = `${n} planned · stop your ship within ${SUPPLY_RANGE} m to supply them`;
+    color = WARN;
+  } else if (!working && missing) {
+    text = `${n} planned · no ${ITEMS[missing].name} in the hold`;
+    color = WARN;
+  }
+  ctx.font = `600 13px ${FONT}`;
+  const tw = ctx.measureText(text).width;
+  ctx.fillStyle = PANEL;
+  ctx.beginPath();
+  ctx.roundRect(cx - tw / 2 - 12, cy - 13, tw + 24, 26, 8);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, cx, cy + 1);
+}
+
+const TOOLS: { tool: Tool; name: string; detail: string }[] = [
+  ...BUILDABLE.map((kind) => ({ tool: kind as Tool, name: STRUCTURES[kind].name, detail: costText(STRUCTURES[kind].cost) })),
+  { tool: 'upgrade', name: 'Upgrade', detail: 'Improve a structure' },
+  { tool: 'demolish', name: 'Remove', detail: 'Take a structure down' },
+];
+export const TOOL_ORDER: Tool[] = TOOLS.map((t) => t.tool);
+
+/** Build mode: a banner, the tool bar, and a note by the cursor saying what a click would do. */
+function drawBuild(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Camera, game: Game, build: BuildView): void {
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.font = `700 13px ${FONT}`;
+  const title = 'BUILD MODE';
+  const tw = ctx.measureText(title).width;
+  ctx.fillStyle = 'rgba(40, 110, 190, 0.9)';
+  ctx.beginPath();
+  ctx.roundRect(w / 2 - tw / 2 - 14, 16, tw + 28, 28, 8);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(title, w / 2, 31);
+  // A blue frame round the screen, so the mode is unmistakable.
+  ctx.strokeStyle = 'rgba(110, 190, 255, 0.55)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, w - 4, h - 4);
+
+  // Tool bar.
+  const SW = 150;
+  const GAP = 8;
+  const total = TOOLS.length * SW + (TOOLS.length - 1) * GAP;
+  const y = 84;
+  TOOLS.forEach((t, i) => {
+    const x = w / 2 - total / 2 + i * (SW + GAP);
+    const on = build.tool === t.tool;
+    ctx.fillStyle = on ? 'rgba(40, 110, 190, 0.95)' : PANEL;
+    ctx.beginPath();
+    ctx.roundRect(x, y, SW, 48, 8);
+    ctx.fill();
+    ctx.fillStyle = TEXT;
+    ctx.beginPath();
+    ctx.roundRect(x + 8, y + 13, 22, 22, 5);
+    ctx.fill();
+    ctx.fillStyle = '#0c2433';
+    ctx.font = `700 13px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(String(i + 1), x + 19, y + 25);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = TEXT;
+    ctx.fillText(t.name, x + 38, y + 17);
+    ctx.fillStyle = on ? TEXT : DIM;
+    ctx.font = `11px ${FONT}`;
+    ctx.fillText(t.detail, x + 38, y + 34);
+  });
+
+  // The note by the cursor.
+  if (build.note) {
+    const sx = (build.x - cam.x) * cam.zoom + w / 2;
+    const sy = (build.y - cam.y) * cam.zoom + h / 2;
+    ctx.font = `600 12px ${FONT}`;
+    const nw = ctx.measureText(build.note).width;
+    ctx.fillStyle = PANEL;
+    ctx.beginPath();
+    ctx.roundRect(sx + 16, sy + 14, nw + 16, 24, 6);
+    ctx.fill();
+    ctx.fillStyle = build.ok ? TEXT : BAD;
+    ctx.textAlign = 'left';
+    ctx.fillText(build.note, sx + 24, sy + 27);
+  }
+  void game;
 }
 
 /** The harbour in range: its name and free berths, and in red why the ship can't dock, if it can't. */

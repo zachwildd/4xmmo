@@ -11,9 +11,11 @@ import { BRIG, ENEMY_CLASSES } from './classes.ts';
 import type { ShipClass } from './classes.ts';
 import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
 import type { Ship } from './ship.ts';
+import { stepStructures, syncWorld } from './structures.ts';
+import type { Structure } from './structures.ts';
 import { berthPose, castOff, dockCheck, moor, stepMooring } from './harbor.ts';
 import type { DockRefusal } from './harbor.ts';
-import { collideShip, HARBORS, HOME, nearIsland } from './world.ts';
+import { collideShip, getHarbor, HOME, nearIsland } from './world.ts';
 
 // --- Gunnery tuning -----------------------------------------------------------
 const MUZZLE_SPEED = 120;
@@ -52,6 +54,9 @@ export type GameEvent =
   | { type: 'docked'; harbor: string }
   | { type: 'cast-off'; harbor: string }
   | { type: 'dock-refused'; harbor: string; reason: DockRefusal }
+  | { type: 'supplied'; item: ItemId; x: number; y: number }
+  | { type: 'built'; name: string; x: number; y: number }
+  | { type: 'demolished'; name: string; x: number; y: number }
   | { type: 'pickup'; item: ItemId; qty: number; into: 'hold' | 'pack' }
   | { type: 'no-room'; item: ItemId; into: 'hold' | 'pack' };
 
@@ -93,6 +98,10 @@ export interface Game {
   nextId: number;
   drops: Drop[];
   monsters: Monster[];
+  /** Everything built or planned: structures and their ghosts, oldest first. */
+  structures: Structure[];
+  /** Seconds until the next piece of construction work. */
+  workTimer: number;
   monsterSpawns: MonsterSpawn[];
   /** The player's body: at the helm of `player`, or walking / swimming in the world. */
   character: Character;
@@ -139,9 +148,17 @@ export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 
     nextId: 1,
     drops: [],
     monsters: [],
+    structures: [],
+    workTimer: 0,
     monsterSpawns: homeSpawns(),
     character: createCharacter(player),
   };
+  syncWorld(game);
+  // Enough in the hold to try building: a few chests and a small harbour.
+  if (atHome) {
+    addItem(player.hold, 'timber', 24);
+    addItem(player.hold, 'iron', 8);
+  }
   for (let i = 0; i < game.monsterSpawns.length; i++) spawnMonster(game, i);
   if (atHome) {
     const c = game.character;
@@ -250,9 +267,9 @@ export function holdInteract(game: Game): HoldAction | null {
   const ship = game.player;
   if (action === 'overboard') goOverboard(game.character, ship);
   else if (action === 'cast-off') {
-    const harbor = HARBORS[ship.mooring!.harbor];
+    const harbor = getHarbor(ship.mooring!.harbor);
     castOff(ship);
-    game.events.push({ type: 'cast-off', harbor: harbor.name });
+    game.events.push({ type: 'cast-off', harbor: harbor?.name ?? 'harbour' });
   } else if (action === 'dock' || action === 'refused') {
     const check = dockCheck(game.ships, ship)!;
     if (check.refusal) game.events.push({ type: 'dock-refused', harbor: check.harbor.name, reason: check.refusal });
@@ -470,6 +487,7 @@ export function stepGame(game: Game, input: PlayerInput, dt: number): void {
   separateShips(game);
   stepCharacter(game.character, { moveX: input.moveX ?? 0, moveY: input.moveY ?? 0 }, game.player, game.ships, dt);
   stepLand(game, input.attack ?? false, dt, input.aim);
+  stepStructures(game, dt);
   stepBalls(game, dt);
   stepDrops(game, dt);
 

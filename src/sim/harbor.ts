@@ -1,7 +1,7 @@
 import type { ShipClass } from './classes.ts';
 import { wrapAngle } from './math.ts';
 import type { Ship } from './ship.ts';
-import { HARBORS, pierClosest } from './world.ts';
+import { getHarbor, HARBORS, pierClosest } from './world.ts';
 import type { Berth, Harbor } from './world.ts';
 
 // Harbours: structures with a fixed number of berths. A ship that comes close
@@ -97,7 +97,13 @@ export function castOff(ship: Ship): void {
 export function stepMooring(ship: Ship, dt: number): void {
   const m = ship.mooring;
   if (!m) return;
-  const pose = berthPose(HARBORS[m.harbor].berths[m.berth], ship.cls);
+  const harbor = getHarbor(m.harbor);
+  if (!harbor || !harbor.berths[m.berth]) {
+    // The harbour is gone: the ship is adrift.
+    ship.mooring = null;
+    return;
+  }
+  const pose = berthPose(harbor.berths[m.berth], ship.cls);
   m.t = Math.min(1, m.t + dt / DOCK_TIME);
   const k = m.t * m.t * (3 - 2 * m.t); // ease in and out
   ship.x = m.fromX + (pose.x - m.fromX) * k;

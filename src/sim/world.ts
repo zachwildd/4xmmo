@@ -119,48 +119,77 @@ export function pierClosest(p: Pier, x: number, y: number): { x: number; y: numb
   return { x: cx, y: cy, d: Math.hypot(x - cx, y - cy) };
 }
 
-/** Where a new game starts: the home island, its harbour and where the player stands. */
-function makeHome() {
-  const island = islandInCell(0, 0)!;
-  const angle = Math.PI / 2; // the pier runs due south off the beach
+export type HarborTier = 'small' | 'large';
+
+/**
+ * Harbour sizes. Berths are [metres out from the shore, side of the pier, longest ship].
+ * The large harbour is the small one with a longer pier and two more berths, in the
+ * same order, so a ship moored in a small harbour keeps its berth through an upgrade.
+ */
+export const HARBOR_TIERS: Record<HarborTier, { length: number; berths: [number, 1 | -1, number][] }> = {
+  small: { length: 45, berths: [[29, 1, 30], [24, -1, 22]] },
+  large: { length: 80, berths: [[29, 1, 30], [24, -1, 22], [63, 1, 30], [50, -1, 22]] },
+};
+
+/** Lay out a harbour whose pier leaves an island's shore at `angle` (as seen from the island's centre). */
+export function layoutHarbor(id: number, name: string, island: Island, angle: number, tier: HarborTier): Harbor {
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
   const shore = islandRadius(island, angle);
-  // A point `out` metres from the island centre along the pier, `side` metres to its east.
+  // A point `out` metres from the island centre along the pier, `side` metres to its left looking out to sea.
   const at = (out: number, side = 0) => ({
     x: island.x + dx * out + dy * side,
     y: island.y + dy * out - dx * side,
   });
   const width = 4;
   const start = at(shore - 8);
-  const end = at(shore + 80);
+  const end = at(shore + HARBOR_TIERS[tier].length);
   const pier: Pier = { x0: start.x, y0: start.y, x1: end.x, y1: end.y, width, island };
-  // Berths lie along both sides of the pier, bows pointing out to sea: two long
-  // enough for a brig on the east side, two sloop-sized ones on the west.
-  const berth = (out: number, side: 1 | -1, maxLength: number): Berth => ({
+  const berths = HARBOR_TIERS[tier].berths.map(([out, side, maxLength]): Berth => ({
     ...at(shore + out, (side * width) / 2),
     nx: dy * side,
     ny: -dx * side,
-    heading: angle,
+    heading: angle, // bows point out to sea
     maxLength,
-  });
-  const harbor: Harbor = {
-    id: 0,
-    name: 'Home Harbour',
-    pier,
-    berths: [berth(29, 1, 30), berth(63, 1, 30), berth(24, -1, 22), berth(50, -1, 22)],
-  };
+  }));
+  return { id, name, pier, berths };
+}
+
+/** Where a new game starts: the home island, its harbour and where the player stands. */
+function makeHome() {
+  const island = islandInCell(0, 0)!;
+  const angle = Math.PI / 2; // the pier runs due south off the beach
+  const harbor = layoutHarbor(0, 'Home Harbour', island, angle, 'large');
+  const shore = islandRadius(island, angle);
   return {
     island,
-    pier,
+    pier: harbor.pier,
     harbor,
     /** On the beach at the foot of the pier, looking down it. */
-    spawn: { ...at(shore - 12), facing: angle },
+    spawn: { x: island.x + Math.cos(angle) * (shore - 12), y: island.y + Math.sin(angle) * (shore - 12), facing: angle },
   };
 }
 export const HOME = makeHome();
+
+// Piers and harbours in the world right now. The home harbour is always first;
+// the rest are player-built and are kept in step with the game's structures.
+// (One shared list: fine for a single running game, to be owned by the game when there is a server.)
 export const PIERS: Pier[] = [HOME.pier];
 export const HARBORS: Harbor[] = [HOME.harbor];
+
+/** Replace the player-built harbours. */
+export function setBuiltHarbors(list: Harbor[]): void {
+  HARBORS.length = 1;
+  PIERS.length = 1;
+  for (const h of list) {
+    HARBORS.push(h);
+    PIERS.push(h.pier);
+  }
+}
+
+export function getHarbor(id: number): Harbor | undefined {
+  return HARBORS.find((h) => h.id === id);
+}
 
 /** Can a person stand here? Islands and piers count. */
 export function onLand(x: number, y: number): boolean {

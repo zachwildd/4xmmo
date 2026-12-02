@@ -7,6 +7,10 @@ import type { PlayerInput } from './sim/game.ts';
 import { goOverboard } from './sim/character.ts';
 import { createGame, dropItems, interact, orderFire, stepGame, holdInteract } from './sim/game.ts';
 import { BRIG, GALLEON, SLOOP } from './sim/classes.ts';
+import type { BuildView, Tool } from './build.ts';
+import { TOOL_ORDER } from './render/hud.ts';
+import { cancelJob, checkPlacement, demolishBlock, hasJob, markDemolish, markUpgrade, placeGhost, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
+import type { StructureKind } from './sim/structures.ts';
 import { ITEMS } from './sim/items.ts';
 import type { ItemId } from './sim/items.ts';
 import { clamp } from './sim/math.ts';
@@ -75,10 +79,92 @@ const HELP = {
   deck: '<b>W A S D</b> walk the deck · <b>F</b> take the helm (at the wheel) · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
   foot: '<b>W A S D</b> walk / swim · <b>Left click</b> attack toward the cursor · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
 };
+const BUILD_HELP =
+  '<b>1–4</b> pick · <b>Left click</b> place / mark (drag to place several) · <b>Right click</b> cancel a plan · <b>Q</b> empty hand · <b>B / Esc</b> leave build mode · <b>W A S D</b> still move';
 function refreshHelp(): void {
-  help.innerHTML = HELP[mode()].replaceAll(' · ', ' &nbsp;·&nbsp; ');
+  help.innerHTML = (build.on ? BUILD_HELP : HELP[mode()] + ' · <b>Hold B</b> build').replaceAll(' · ', ' &nbsp;·&nbsp; ');
 }
+
+// &plan=chest@340,460;harbor-small@560,350 (debug) leaves ghosts before the warp, so the crew can build them during it.
+// &build=<tool> starts in build mode holding that tool, and &cursor=x,y puts the cursor at a world point.
+let debugCursor: { x: number; y: number } | null = null;
+function debugBuild(): void {
+  for (const part of (params.get('plan') || '').split(';').filter(Boolean)) {
+    const [kind, at] = part.split('@');
+    const [x, y] = at.split(',').map(Number);
+    if (kind === 'upgrade' || kind === 'demolish') {
+      const s = structureAt(game, x, y);
+      if (s && kind === 'upgrade') markUpgrade(s);
+      if (s && kind === 'demolish') markDemolish(game, s);
+    } else placeGhost(game, kind as StructureKind, x, y);
+  }
+}
+
+// --- Build mode ---------------------------------------------------------------
+// Hold B to enter. Inside it the mouse plans construction instead of fighting:
+// pick a structure and click to leave a ghost, or mark what is there to be
+// upgraded or removed. The ship's crew does the building (see sim/structures.ts).
+const build: { on: boolean; tool: Tool | null; dragging: boolean } = { on: false, tool: null, dragging: false };
+let bDownAt: number | null = null;
 refreshHelp();
+
+function mouseWorld(): { x: number; y: number } {
+  if (debugCursor) return debugCursor;
+  const rect = canvas.getBoundingClientRect();
+  return { x: cam.x + (mouse.x - rect.width / 2) / cam.zoom, y: cam.y + (mouse.y - rect.height / 2) / cam.zoom };
+}
+
+function isStructure(tool: Tool | null): tool is StructureKind {
+  return tool !== null && tool !== 'upgrade' && tool !== 'demolish';
+}
+
+/** What build mode shows this frame: the ghost under the cursor, or what a tool would do. */
+function buildView(): BuildView | null {
+  if (!build.on) return null;
+  const { x, y } = mouseWorld();
+  const tool = build.tool;
+  const view: BuildView = { tool, x, y, placement: null, target: null, note: '', ok: true };
+  if (isStructure(tool)) {
+    view.placement = checkPlacement(game, tool, x, y);
+    view.ok = view.placement.ok;
+    view.note = view.placement.reason;
+    return view;
+  }
+  view.target = structureAt(game, x, y);
+  if (tool === null) {
+    view.note = view.target && hasJob(view.target) ? 'Right click to cancel this plan' : '';
+    return view;
+  }
+  if (!view.target) return view;
+  const block = tool === 'upgrade' ? upgradeBlock(view.target) : demolishBlock(game, view.target);
+  view.ok = !block;
+  if (block) view.note = block;
+  else if (tool === 'upgrade') {
+    const to = STRUCTURES[STRUCTURES[view.target.kind].upgradeTo!];
+    view.note = `Upgrade to ${to.name}`;
+  } else view.note = view.target.built ? `Remove ${STRUCTURES[view.target.kind].name}` : 'Cancel this plan';
+  return view;
+}
+
+/** Left click in build mode. */
+function useTool(): void {
+  const { x, y } = mouseWorld();
+  const tool = build.tool;
+  if (isStructure(tool)) placeGhost(game, tool, x, y);
+  else if (tool) {
+    const s = structureAt(game, x, y);
+    if (s && tool === 'upgrade') markUpgrade(s);
+    if (s && tool === 'demolish') markDemolish(game, s);
+  }
+}
+
+function setBuild(on: boolean): void {
+  build.on = on;
+  build.tool = null;
+  build.dragging = false;
+  mouseDown = false;
+  refreshHelp();
+}
 
 // --- Input ------------------------------------------------------------------
 // Tap F for the context action. Hold it at the helm to dock or cast off when a
@@ -92,6 +178,19 @@ window.addEventListener('keydown', (e) => {
   held.add(e.code);
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   if (!first) return;
+  if (e.code === 'KeyB') {
+    if (build.on) setBuild(false);
+    else bDownAt = performance.now();
+    return;
+  }
+  if (build.on) {
+    // Build mode takes the keys that would otherwise fire guns or reset the game.
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (digit && TOOL_ORDER[Number(digit[1]) - 1]) build.tool = TOOL_ORDER[Number(digit[1]) - 1];
+    if (e.code === 'KeyQ') build.tool = null;
+    if (e.code === 'Escape') setBuild(false);
+    if (digit || ['KeyQ', 'KeyE', 'KeyR', 'Space', 'Escape'].includes(e.code)) return;
+  }
   const ship = game.player;
   const atHelm = game.character.atHelm;
   switch (e.code) {
@@ -136,6 +235,7 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   held.delete(e.code);
+  if (e.code === 'KeyB') bDownAt = null;
   // Released before the hold completed: it was a tap, so do the usual context action.
   if (e.code === 'KeyF' && fDownAt !== null) {
     fDownAt = null;
@@ -158,13 +258,33 @@ function aimAngle(): number {
   const wy = cam.y + (mouse.y - rect.height / 2) / cam.zoom;
   return Math.atan2(wy - game.character.y, wx - game.character.x);
 }
-window.addEventListener('mousemove', trackMouse);
+window.addEventListener('mousemove', (e) => {
+  trackMouse(e);
+  // Dragging with a structure in hand lays a row of them, as far as each fits.
+  if (build.on && build.dragging && build.tool === 'chest') useTool();
+});
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (!build.on) return;
+  trackMouse(e);
+  const { x, y } = mouseWorld();
+  const s = structureAt(game, x, y);
+  // Right click calls off a plan; on nothing, it empties the hand.
+  if (s && hasJob(s)) cancelJob(game, s);
+  else build.tool = null;
+});
 canvas.addEventListener('mousedown', (e) => {
   trackMouse(e);
-  if (e.button === 0) mouseDown = true;
+  if (e.button === 0 && build.on) {
+    build.dragging = true;
+    useTool();
+  } else if (e.button === 0) mouseDown = true;
 });
 window.addEventListener('mouseup', (e) => {
-  if (e.button === 0) mouseDown = false;
+  if (e.button === 0) {
+    mouseDown = false;
+    build.dragging = false;
+  }
 });
 
 window.addEventListener('blur', () => {
@@ -266,11 +386,39 @@ if (params.has('zoom')) {
   zoom.ship = zoom.deck = zoom.foot = cam.zoom;
 }
 
+debugBuild();
+if (params.has('build')) {
+  // Let the planned work happen, then show build mode.
+  for (let i = 0; i < (Number(params.get('work')) || 0) / STEP; i++) step({ turn: 0 });
+  for (const part of (params.get('then') || '').split(';').filter(Boolean)) {
+    const [kind, at] = part.split('@');
+    const [x, y] = at.split(',').map(Number);
+    const t = structureAt(game, x, y);
+    if (t && kind === 'upgrade') markUpgrade(t);
+    if (t && kind === 'demolish') markDemolish(game, t);
+  }
+  setBuild(true);
+  build.tool = (params.get('build') || null) as Tool | null;
+  if (params.has('cursor')) {
+    const [x, y] = (params.get('cursor') || '').split(',').map(Number);
+    debugCursor = { x, y };
+  }
+}
+
 function frame(now: number): void {
   const frameDt = Math.min(0.1, (now - last) / 1000);
   last = now;
   acc += frameDt;
   const hold = updateHold(now);
+  let entering = 0;
+  if (bDownAt !== null) {
+    entering = (now - bDownAt) / HOLD_MS;
+    if (entering >= 1) {
+      bDownAt = null;
+      entering = 0;
+      setBuild(true);
+    }
+  }
 
   while (acc >= STEP) {
     step(readInput());
@@ -288,8 +436,9 @@ function frame(now: number): void {
   const targetZoom = zoom[mode()];
   cam.zoom *= Math.pow(targetZoom / cam.zoom, 1 - Math.exp(-4 * frameDt));
 
-  drawScene(ctx, width, height, dpr, cam, game, wakes, effects);
-  drawHud(ctx, width, height, dpr, game, cam, hold);
+  const view = buildView();
+  drawScene(ctx, width, height, dpr, cam, game, wakes, effects, view);
+  drawHud(ctx, width, height, dpr, game, cam, hold, view, entering);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -4,9 +4,10 @@ import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.t
 import { createGame, dropItems, GUN_RANGE, holdAction, holdInteract, interact, orderFire, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageUsed } from '../src/sim/items.ts';
 import { BOAR, CRAB, spawnMonster } from '../src/sim/monsters.ts';
-import { berthPose, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
+import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
+import { cancelJob, checkPlacement, jobProgress, markDemolish, markUpgrade, placeGhost, STRUCTURES, SUPPLY_RANGE, supplier, upgradeBlock } from '../src/sim/structures.ts';
 import { createShip, shipSpeed, stepShip, topSpeed } from '../src/sim/ship.ts';
-import { collideShip, HOME, islandInCell, nearIsland, onLand } from '../src/sim/world.ts';
+import { collideShip, getHarbor, HARBORS, HOME, islandInCell, islandRadius, nearIsland, onLand } from '../src/sim/world.ts';
 
 const STEP = 1 / 60;
 
@@ -619,7 +620,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const p = g.player;
     const pose = berthPose(H.berths[p.mooring?.berth ?? 0], p.cls);
     const off = Math.hypot(p.x - pose.x, p.y - pose.y);
-    check('a ship in range docks with a hold of F and ends up lying in a berth', holdAction(far) === 'overboard' && offered === 'dock' && p.mooring?.berth === 1 && p.mooring.t === 1 && off < 1e-6 && g.character.atHelm && g.events.some((e) => e.type === 'docked'), `offered ${offered}; berth ${p.mooring?.berth}, ${off.toFixed(2)} m from its place; out of range offers ${holdAction(far)}`);
+    check('a ship in range docks with a hold of F and ends up lying in a berth', holdAction(far) === 'overboard' && offered === 'dock' && p.mooring?.berth === 2 && p.mooring.t === 1 && off < 1e-6 && g.character.atHelm && g.events.some((e) => e.type === 'docked'), `offered ${offered}; berth ${p.mooring?.berth}, ${off.toFixed(2)} m from its place; out of range offers ${holdAction(far)}`);
 
     // Cast off and sail away; the berth is free again.
     const before = freeBerths(g.ships, H);
@@ -639,10 +640,10 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     holdInteract(galleon);
     holdInteract(sloop);
     const brig = approach();
-    fill(brig, 0); fill(brig, 1); // both long berths taken, short ones free
+    fill(brig, 0); fill(brig, 2); // both long berths taken, short ones free
     const bCheck = dockCheck(brig.ships, brig.player);
     const sloop2 = approach(SLOOP);
-    fill(sloop2, 0); fill(sloop2, 1);
+    fill(sloop2, 0); fill(sloop2, 2);
     check('a ship docks only if a free berth is long enough for it', sloop.player.mooring !== null && gCheck?.refusal === 'too-big' && !galleon.player.mooring && galleon.character.aboard && galleon.events.some((e) => e.type === 'dock-refused') && bCheck?.refusal === 'too-big' && dockCheck(sloop2.ships, sloop2.player)?.refusal === null, `sloop docks; galleon: ${gCheck?.refusal}; brig with only short berths free: ${bCheck?.refusal}; sloop there: ok`);
   }
 
@@ -654,9 +655,129 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const offered = holdAction(g);
     holdInteract(g);
     const refused = !g.player.mooring;
-    hulks[2].sinking = 0.1; // one of them goes down at its berth
+    hulks[3].sinking = 0.1; // one of them goes down at its berth
     const after = dockCheck(g.ships, g.player);
-    check('a full harbour turns ships away until a berth is vacated', full?.refusal === 'full' && offered === 'refused' && refused && freeBerths(g.ships, H) === 1 && after?.berth === 2, `all ${H.berths.length} taken: ${full?.refusal}; after one sinks: berth ${after?.berth} offered`);
+    check('a full harbour turns ships away until a berth is vacated', full?.refusal === 'full' && offered === 'refused' && refused && freeBerths(g.ships, H) === 1 && after?.berth === 3, `all ${H.berths.length} taken: ${full?.refusal}; after one sinks: berth ${after?.berth} offered`);
+  }
+}
+
+// --- Construction ------------------------------------------------------------------
+{
+  const run = (g: ReturnType<typeof createGame>, sec: number) => { for (let i = 0; i < sec / STEP; i++) stepGame(g, { turn: 0 }, STEP); };
+  /** A home game with the player at the helm of the moored ship. */
+  const fresh = () => {
+    const g = createGame();
+    g.maxEnemies = 0; g.ships.length = 1; g.ai.clear();
+    g.character.aboard = true; g.character.atHelm = true;
+    return g;
+  };
+  const count = (g: ReturnType<typeof createGame>, item: 'timber' | 'iron') => g.player.hold.items[item] ?? 0;
+  const isl = HOME.island;
+  const east = { x: isl.x + islandRadius(isl, 0) + 5, y: isl.y }; // just off the east shore
+  /** Move the player's ship to lie stopped off the east shore. */
+  const shipEast = (g: ReturnType<typeof createGame>) => {
+    castOff(g.player);
+    g.player.x = east.x + 45; g.player.y = east.y + 40; g.player.vx = g.player.vy = 0; g.player.sailNotch = 0; g.player.sail = 0;
+  };
+
+  // Where things may go.
+  {
+    const g = fresh();
+    const land = checkPlacement(g, 'chest', 340.3, 459.6);
+    const sea = checkPlacement(g, 'chest', 420, 560);
+    placeGhost(g, 'chest', 340, 460);
+    const taken = checkPlacement(g, 'chest', 340.4, 460.2);
+    const shore = checkPlacement(g, 'harbor-small', east.x, east.y);
+    const inland = checkPlacement(g, 'harbor-small', isl.x, isl.y);
+    const crowded = checkPlacement(g, 'harbor-small', HOME.pier.x0 + 30, HOME.pier.y0);
+    check('chests go on a land grid, harbours on a clear shoreline', land.ok && land.x === 340 && land.y === 460 && !sea.ok && !taken.ok && shore.ok && Math.abs(shore.rot) < 0.01 && !inland.ok && !crowded.ok, `sea: "${sea.reason}"; occupied: "${taken.reason}"; inland harbour: "${inland.reason}"; beside home harbour: "${crowded.reason}"`);
+  }
+
+  // Placing is free and leaves a ghost; the moored ship's crew builds it from the hold.
+  {
+    const g = fresh();
+    const s = placeGhost(g, 'chest', 340, 460)!;
+    const atPlace = { timber: count(g, 'timber'), built: s.built };
+    run(g, 2);
+    check('a ghost costs nothing to place and is built from the ship\'s hold', atPlace.timber === 24 && !atPlace.built && s.built && count(g, 'timber') === 22 && s.storage?.capacity === 200 && g.events.some((e) => e.type === 'built'), `timber 24 at placing, ${count(g, 'timber')} once built`);
+
+    // Out of the ship's reach nothing happens, however long you wait.
+    const far = placeGhost(g, 'chest', isl.x, isl.y - 100)!;
+    run(g, 20);
+    check('a ghost beyond the ship\'s reach waits', !far.built && jobProgress(far) === 0 && count(g, 'timber') === 22 && supplier(g, far) === null, `${Math.hypot(g.player.x - far.x, g.player.y - far.y).toFixed(0)} m from the ship (reach ${SUPPLY_RANGE} m)`);
+  }
+
+  // No material, no building; it resumes when the hold has some.
+  {
+    const g = fresh();
+    g.player.hold.items = {};
+    const s = placeGhost(g, 'chest', 340, 460)!;
+    run(g, 5);
+    const stalled = !s.built && s.missing === 'timber';
+    addItem(g.player.hold, 'timber', 1);
+    run(g, 2);
+    const half = jobProgress(s);
+    addItem(g.player.hold, 'timber', 1);
+    run(g, 2);
+    check('building waits for missing materials and resumes', stalled && half === 0.5 && s.built, `stalled on ${stalled ? 'timber' : '?'}, half built with one crate, finished with two`);
+  }
+
+  // A ship under way does not supply.
+  {
+    const g = fresh();
+    castOff(g.player);
+    g.player.sailNotch = 1;
+    run(g, 3);
+    const s = placeGhost(g, 'chest', 340, 460)!;
+    run(g, 2);
+    check('a ship under way does not supply', !s.built && count(g, 'timber') === 24, `moving at ${shipSpeed(g.player).toFixed(1)} m/s, ${Math.hypot(g.player.x - s.x, g.player.y - s.y).toFixed(0)} m away`);
+  }
+
+  // Build a harbour somewhere new, dock at it, improve it, then take it down.
+  {
+    const g = fresh();
+    const s = placeGhost(g, 'harbor-small', east.x, east.y)!;
+    run(g, 10);
+    const waited = !s.built;
+    shipEast(g);
+    run(g, 5);
+    const h = getHarbor(s.id);
+    const afterBuild = { timber: count(g, 'timber'), iron: count(g, 'iron') };
+    check('a harbour is built once the ship lies off the site', waited && s.built && !!h && h.berths.length === 2 && HARBORS.length === 2 && afterBuild.timber === 16 && afterBuild.iron === 6, `hold after: ${afterBuild.timber} timber, ${afterBuild.iron} iron; ${HARBORS.length} harbours in the world`);
+
+    const offer = dockCheck(g.ships, g.player);
+    holdInteract(g);
+    run(g, DOCK_TIME + 0.5);
+    const berth = g.player.mooring?.berth;
+    const lying = { x: g.player.x, y: g.player.y };
+    check('ships can dock at a player-built harbour', offer?.harbor.id === s.id && g.player.mooring?.harbor === s.id && g.player.mooring.t === 1, `docked in berth ${berth} of ${h?.name}`);
+
+    // Improve it: costs the difference, and the moored ship stays where she is.
+    const why = markUpgrade(s);
+    run(g, 8);
+    const big = getHarbor(s.id);
+    check('upgrading costs the difference and keeps moored ships in place', why === '' && s.kind === 'harbor-large' && s.upgrade === null && big?.berths.length === 4 && count(g, 'timber') === 4 && count(g, 'iron') === 2 && g.player.mooring?.berth === berth && Math.hypot(g.player.x - lying.x, g.player.y - lying.y) < 1e-6 && upgradeBlock(s) !== '', `now a ${STRUCTURES[s.kind].name} with ${big?.berths.length} berths; hold ${count(g, 'timber')} timber, ${count(g, 'iron')} iron`);
+
+    // Take it down: not while a ship is moored; afterwards the materials come back.
+    const refused = markDemolish(g, s);
+    castOff(g.player);
+    const allowed = markDemolish(g, s);
+    run(g, 1);
+    check('removing a structure returns its materials, but not from under a moored ship', refused !== '' && allowed === '' && !g.structures.includes(s) && HARBORS.length === 1 && getHarbor(s.id) === undefined && count(g, 'timber') === 24 && count(g, 'iron') === 8, `first try: "${refused}"; then removed, hold back to ${count(g, 'timber')} timber, ${count(g, 'iron')} iron`);
+  }
+
+  // Cancelling a half-supplied ghost gives back what was delivered.
+  {
+    const g = fresh();
+    shipEast(g);
+    const s = placeGhost(g, 'harbor-small', east.x, east.y)!;
+    run(g, 1.2);
+    const part = jobProgress(s);
+    const inHold = count(g, 'timber') + count(g, 'iron');
+    cancelJob(g, s);
+    check('cancelling a ghost returns what was delivered', part > 0 && part < 1 && inHold < 32 && !g.structures.includes(s) && count(g, 'timber') === 24 && count(g, 'iron') === 8, `${Math.round(part * 100)}% supplied when cancelled; hold restored`);
+    const g2 = createGame();
+    check('a new game starts with only the home harbour', HARBORS.length === 1 && g2.structures.length === 0, `${HARBORS.length} harbour`);
   }
 }
 

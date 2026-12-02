@@ -7,6 +7,9 @@ import { hash2, TAU } from '../sim/math.ts';
 import { BOAR, SWING_TIME } from '../sim/monsters.ts';
 import type { Monster } from '../sim/monsters.ts';
 import type { Ship } from '../sim/ship.ts';
+import type { BuildView } from '../build.ts';
+import { harborOf, hasJob, jobProgress, STRUCTURES } from '../sim/structures.ts';
+import type { Structure, StructureKind } from '../sim/structures.ts';
 import { berthTaken } from '../sim/harbor.ts';
 import { CELL, HARBORS, islandInCell, islandRadius, onLand, PIERS } from '../sim/world.ts';
 import type { Harbor, Pier } from '../sim/world.ts';
@@ -42,6 +45,7 @@ export function drawScene(
   game: Game,
   wakes: Map<number, Wake>,
   effects: Effects,
+  build: BuildView | null = null,
 ): void {
   const t = game.time;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -79,8 +83,24 @@ export function drawScene(
     fillBlob(ctx, isl, 0.55, '#5a8f4a');
     drawDecor(ctx, isl, x0, y0, x1, y1);
   }
+  // Planned harbours (and the bigger harbour an upgrade will make) lie under the real piers.
+  for (const s of game.structures) {
+    if (STRUCTURES[s.kind].site === 'shore' && (!s.built || s.upgrade)) drawGhost(ctx, s.upgrade ?? s.kind, s, GHOST);
+  }
   for (const harbor of HARBORS) drawBerths(ctx, harbor, game.ships);
   for (const pier of PIERS) drawPier(ctx, pier);
+  for (const s of game.structures) drawStructure(ctx, s, cam.zoom);
+  if (build?.placement && build.tool && build.tool !== 'upgrade' && build.tool !== 'demolish') {
+    drawGhost(ctx, build.tool, build.placement, build.placement.ok ? GHOST_OK : GHOST_BAD);
+  } else if (build?.target) {
+    // Ring the thing a tool would act on.
+    const s = build.target;
+    ctx.strokeStyle = build.ok ? (build.tool === 'demolish' ? 'rgba(255, 110, 100, 0.9)' : 'rgba(140, 235, 140, 0.9)') : 'rgba(255, 255, 255, 0.5)';
+    ctx.lineWidth = 2 / cam.zoom;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, STRUCTURES[s.kind].site === 'land' ? 1.5 : 6, 0, TAU);
+    ctx.stroke();
+  }
   for (const d of game.drops) {
     if (d.x > x0 - 5 && d.x < x1 + 5 && d.y > y0 - 5 && d.y < y1 + 5) drawDrop(ctx, d, t, cam.zoom);
   }
@@ -169,6 +189,84 @@ function drawDrop(ctx: CanvasRenderingContext2D, d: Drop, t: number, zoom: numbe
 }
 
 /** A plank walkway on posts. */
+const GHOST = '110, 190, 255';
+const GHOST_OK = '130, 235, 140';
+const GHOST_BAD = '255, 100, 90';
+
+/** A plan of a structure: translucent, in the given "r, g, b". */
+function drawGhost(ctx: CanvasRenderingContext2D, kind: StructureKind, at: { x: number; y: number; rot: number }, rgb: string): void {
+  ctx.fillStyle = `rgba(${rgb}, 0.35)`;
+  ctx.strokeStyle = `rgba(${rgb}, 0.9)`;
+  if (STRUCTURES[kind].site === 'land') {
+    ctx.lineWidth = 0.08;
+    ctx.fillRect(at.x - 0.6, at.y - 0.45, 1.2, 0.9);
+    ctx.strokeRect(at.x - 0.6, at.y - 0.45, 1.2, 0.9);
+    return;
+  }
+  const h = harborOf({ id: -1, kind, x: at.x, y: at.y, rot: at.rot } as Structure);
+  if (!h) return;
+  const p = h.pier;
+  const len = Math.hypot(p.x1 - p.x0, p.y1 - p.y0);
+  ctx.save();
+  ctx.translate(p.x0, p.y0);
+  ctx.rotate(Math.atan2(p.y1 - p.y0, p.x1 - p.x0));
+  ctx.lineWidth = 0.3;
+  ctx.fillRect(0, -p.width / 2, len, p.width);
+  ctx.strokeRect(0, -p.width / 2, len, p.width);
+  ctx.restore();
+  for (const b of h.berths) {
+    const wid = b.maxLength * 0.3;
+    ctx.save();
+    ctx.translate(b.x + b.nx * (0.5 + wid / 2), b.y + b.ny * (0.5 + wid / 2));
+    ctx.rotate(b.heading);
+    ctx.lineWidth = 0.25;
+    ctx.setLineDash([1.6, 1.6]);
+    ctx.strokeRect(-b.maxLength / 2, -wid / 2, b.maxLength, wid);
+    ctx.restore();
+  }
+}
+
+/** A chest (built or planned), and the marks and progress of any job on a structure. */
+function drawStructure(ctx: CanvasRenderingContext2D, s: Structure, zoom: number): void {
+  const land = STRUCTURES[s.kind].site === 'land';
+  if (land && !s.built) drawGhost(ctx, s.kind, s, GHOST);
+  else if (land) {
+    ctx.fillStyle = 'rgba(0, 20, 20, 0.25)';
+    ctx.fillRect(s.x - 0.5, s.y - 0.3, 1.2, 0.9);
+    ctx.fillStyle = '#8a6238';
+    ctx.strokeStyle = '#3a2616';
+    ctx.lineWidth = 0.08;
+    ctx.fillRect(s.x - 0.6, s.y - 0.45, 1.2, 0.9);
+    ctx.strokeRect(s.x - 0.6, s.y - 0.45, 1.2, 0.9);
+    ctx.fillStyle = '#5b3a21';
+    ctx.fillRect(s.x - 0.6, s.y - 0.1, 1.2, 0.14);
+    ctx.fillStyle = '#d8a93a';
+    ctx.fillRect(s.x - 0.1, s.y - 0.16, 0.2, 0.26);
+  }
+  if (!hasJob(s)) return;
+  // Marks sit at a readable size whatever the zoom.
+  const u = Math.max(0.5, 9 / zoom);
+  const my = s.y - (land ? 0.9 : 0) - u * 0.9;
+  if (s.demolish) {
+    ctx.strokeStyle = '#ff6e64';
+    ctx.lineWidth = u * 0.22;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(s.x - u * 0.5, my - u * 0.5);
+    ctx.lineTo(s.x + u * 0.5, my + u * 0.5);
+    ctx.moveTo(s.x + u * 0.5, my - u * 0.5);
+    ctx.lineTo(s.x - u * 0.5, my + u * 0.5);
+    ctx.stroke();
+    return;
+  }
+  // Progress bar: materials delivered so far.
+  const w = u * 2.2;
+  ctx.fillStyle = 'rgba(8, 24, 36, 0.75)';
+  ctx.fillRect(s.x - w / 2 - u * 0.06, my - u * 0.06, w + u * 0.12, u * 0.37);
+  ctx.fillStyle = s.upgrade ? '#8fe38a' : '#6ebeff';
+  ctx.fillRect(s.x - w / 2, my, w * jobProgress(s), u * 0.25);
+}
+
 /** Each berth: a dashed outline on the water for a free slot, and bollards on the pier edge. */
 function drawBerths(ctx: CanvasRenderingContext2D, harbor: Harbor, ships: Ship[]): void {
   harbor.berths.forEach((b, i) => {
