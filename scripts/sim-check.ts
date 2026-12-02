@@ -280,7 +280,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   check('swims at swimming speed', Math.abs(swim - 2.2) < 0.05, `${swim.toFixed(2)} m/s`);
   check('abandoned ship furls and stops', shipSpeed(ship) < 0.1 && ship.sailNotch === 0 && Math.abs(ship.angVel) < 0.01, `${shipSpeed(ship).toFixed(2)} m/s`);
 
-  // Swim far away: can't board. Swim back: can, and you arrive on deck, not at the wheel.
+  // Swim far away: can't board. Swim back: can, and with the wheel free you take it straight away.
   for (let i = 0; i < 10 / STEP; i++) stepGame(g, { turn: 0, moveX: 1, moveY: 0 }, STEP);
   const far = interact(g);
   let t = 0;
@@ -288,7 +288,8 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     stepGame(g, { turn: 0, moveX: ship.x - c.x, moveY: ship.y - c.y }, STEP);
     t += STEP;
   }
-  check('can only climb aboard when alongside, and arrive on deck', far === null && c.aboard && !c.atHelm && hullK() < 1, `refused when far, boarded after swimming back ${t.toFixed(0)} s`);
+  stepGame(g, { turn: 1 }, STEP);
+  check('can only climb aboard when alongside, and take the empty helm', far === null && c.aboard && c.atHelm && ship.rudder > 0, `refused when far, boarded after swimming back ${t.toFixed(0)} s`);
 
   // Swimming straight at the hull must not pass through it.
   goOverboard(c, ship);

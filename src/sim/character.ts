@@ -181,8 +181,22 @@ export function goOverboard(c: Character, ship: Ship): void {
   c.swimming = !nearIsland(c.x, c.y, 0);
 }
 
-/** Come over the rail at the nearest point and stand on deck there. */
+/** Is someone already steering? Always false until ships can carry other crew. */
+function helmTaken(_ship: Ship): boolean {
+  return false;
+}
+
+/**
+ * Climb back aboard. If nobody is at the wheel, go straight to it; otherwise
+ * come over the rail at the nearest point and stand on deck there.
+ */
 function climbAboard(c: Character, ship: Ship): void {
+  if (!helmTaken(ship)) {
+    c.aboard = true;
+    c.atHelm = true;
+    standAtHelm(c, ship);
+    return;
+  }
   const p = toLocal(ship, c.x, c.y);
   const deck = deckExtent(ship);
   const k = Math.hypot(p.lx / deck.a, p.ly / deck.b);
