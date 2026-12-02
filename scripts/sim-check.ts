@@ -1,0 +1,263 @@
+// Headless sanity check of the sailing model: node scripts/sim-check.ts
+import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
+import { createGame, GUN_RANGE, orderFire, stepGame, toggleAboard } from '../src/sim/game.ts';
+import { createShip, shipSpeed, stepShip } from '../src/sim/ship.ts';
+import { windAt } from '../src/sim/wind.ts';
+import { collideShip, islandInCell, SPAWN } from '../src/sim/world.ts';
+
+const STEP = 1 / 60;
+let failures = 0;
+function check(name: string, ok: boolean, detail: string): void {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} — ${detail}`);
+  if (!ok) failures++;
+}
+
+function run(seconds: number, setup: (s: ReturnType<typeof createShip>) => void, turn = 0) {
+  const s = createShip(SPAWN.x, SPAWN.y);
+  setup(s);
+  let t = 0;
+  for (let i = 0; i < seconds / STEP; i++) {
+    stepShip(s, { turn }, windAt(t), STEP);
+    collideShip(s, STEP);
+    t += STEP;
+  }
+  return s;
+}
+
+const wind0 = windAt(0);
+
+const reach = run(40, (s) => { s.sailNotch = 3; s.heading = wind0.dir - Math.PI / 3; });
+check('tailwind gets up to speed', shipSpeed(reach) > 8 && shipSpeed(reach) < 13, `${shipSpeed(reach).toFixed(2)} m/s`);
+
+const upwind = run(40, (s) => { s.sailNotch = 3; s.heading = wind0.dir + Math.PI; });
+check('dead upwind is slower but still sails', shipSpeed(upwind) > 4 && shipSpeed(upwind) < shipSpeed(reach) * 0.75, `${shipSpeed(upwind).toFixed(2)} m/s`);
+
+// From a standstill with sails furled, hard-over rudder should still swing the bow.
+const pivot = run(6, (s) => { s.sailNotch = 0; }, 1);
+check('can turn while stopped', Math.abs(pivot.heading + Math.PI / 2) > 1, `turned ${(Math.abs(pivot.heading + Math.PI / 2) * 180 / Math.PI).toFixed(0)}° in 6 s`);
+
+// Time to reach 80% of top speed from rest.
+{
+  const s = createShip(SPAWN.x, SPAWN.y);
+  s.sailNotch = 3; s.heading = wind0.dir - Math.PI / 4;
+  let t = 0;
+  while (shipSpeed(s) < shipSpeed(reach) * 0.8 && t < 60) { stepShip(s, { turn: 0 }, windAt(t), STEP); t += STEP; }
+  check('gets under way quickly', t < 7, `${t.toFixed(1)} s to 80% of top speed`);
+}
+
+const furled = run(40, (s) => { s.sailNotch = 0; });
+check('furled sails stay put', shipSpeed(furled) < 0.1, `${shipSpeed(furled).toFixed(2)} m/s`);
+
+const circle = run(120, (s) => { s.sailNotch = 3; }, 1);
+check('hard-over rudder stays finite', Number.isFinite(circle.x + circle.y + circle.heading), `pos ${circle.x.toFixed(0)},${circle.y.toFixed(0)}`);
+
+// Aim straight at the nearest island and make sure we stop at the shore.
+let target = null;
+for (let r = 1; r < 6 && !target; r++)
+  for (let cy = -r; cy <= r && !target; cy++)
+    for (let cx = -r; cx <= r && !target; cx++) target = islandInCell(cx, cy);
+if (target) {
+  const isl = target;
+  const s = createShip(SPAWN.x, SPAWN.y);
+  s.heading = Math.atan2(isl.y - s.y, isl.x - s.x);
+  // Motor straight in with a fake tailwind so the test doesn't depend on wind angle.
+  let hit = false;
+  for (let i = 0; i < 600 / STEP && !hit; i++) {
+    stepShip(s, { turn: 0 }, { dir: s.heading, speed: 9 }, STEP);
+    collideShip(s, STEP);
+    hit = s.aground;
+  }
+  const d = Math.hypot(s.x - isl.x, s.y - isl.y);
+  check('runs aground on an island', hit && d > isl.r * 0.5, `dist ${d.toFixed(0)} m, island r ${isl.r.toFixed(0)} m`);
+} else {
+  check('found an island near spawn', false, 'none within 5 cells');
+}
+
+// --- Gunnery -------------------------------------------------------------------
+// A motionless hulk `dist` metres off the player's starboard beam.
+function gunnery(dist: number, side: 0 | 1) {
+  const g = createGame();
+  g.ships.length = 1;
+  g.ai.clear();
+  g.maxEnemies = 1;
+  g.player.sailNotch = 0;
+  const hulk = createShip(g.player.x + dist, g.player.y, 99); // player heads north, so east = starboard
+  hulk.sailNotch = 0;
+  g.ships.push(hulk);
+  const fired = orderFire(g.player, side);
+  const again = orderFire(g.player, side);
+  for (let i = 0; i < 4 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  return { g, hulk, fired, again };
+}
+
+const stbd = gunnery(100, 1);
+check('starboard broadside hits a ship abeam', stbd.fired && stbd.hulk.hp < stbd.hulk.maxHp, `target hp ${stbd.hulk.hp}/${stbd.hulk.maxHp}`);
+check('cannot fire again while firing/reloading', !stbd.again && stbd.g.player.batteries[1].reload > 0, `reload ${stbd.g.player.batteries[1].reload.toFixed(1)} s`);
+const port = gunnery(100, 0);
+check('port broadside misses a ship to starboard', port.hulk.hp === port.hulk.maxHp && port.g.balls.length === 0, `target hp ${port.hulk.hp}`);
+const far = gunnery(GUN_RANGE + 60, 1);
+check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${far.hulk.hp}`);
+
+// Keep firing until it goes down, then check a replacement arrives.
+{
+  const { g, hulk } = gunnery(60, 1);
+  let t = 0;
+  while (hulk.hp > 0 && t < 120) { orderFire(g.player, 1); stepGame(g, { turn: 0 }, STEP); t += STEP; }
+  const sunkAt = t;
+  for (let i = 0; i < 12 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  const fresh = g.ships.find((s) => s !== g.player);
+  check('sustained fire sinks the target', hulk.hp === 0 && g.kills === 1, `after ${sunkAt.toFixed(0)} s`);
+  check('a new enemy spawns afterwards', !!fresh && fresh.id !== 99 && fresh.hp === fresh.maxHp, `ships ${g.ships.length}`);
+}
+
+// --- Ship classes ----------------------------------------------------------------
+// Top speed and turning circle per class, same wind, full sail.
+{
+  const stats = [SLOOP, BRIG, GALLEON].map((cls) => {
+    const s = createShip(SPAWN.x, SPAWN.y, 0, cls);
+    s.sailNotch = 3;
+    s.heading = wind0.dir;
+    for (let i = 0; i < 30 / STEP; i++) stepShip(s, { turn: 0 }, wind0, STEP);
+    const top = shipSpeed(s);
+    for (let i = 0; i < 10 / STEP; i++) stepShip(s, { turn: 1 }, wind0, STEP);
+    return { cls, top, turnRate: Math.abs(s.angVel) };
+  });
+  const line = stats.map((r) => `${r.cls.name} ${r.top.toFixed(1)} m/s, ${((r.turnRate * 180) / Math.PI).toFixed(0)}°/s`).join(' | ');
+  check('sloop > brig > galleon for speed and agility', stats[0].top > stats[1].top && stats[1].top > stats[2].top && stats[0].turnRate > stats[1].turnRate && stats[1].turnRate > stats[2].turnRate, line);
+}
+
+// A sloop turns away when the player closes in; a brig does not care.
+{
+  const closing = (cls: typeof SLOOP) => {
+    const g = createGame();
+    g.ships.length = 1;
+    g.ai.clear();
+    g.maxEnemies = 1;
+    g.player.sailNotch = 0;
+    const e = createShip(g.player.x + 100, g.player.y, 50, cls);
+    e.heading = Math.PI; // pointing straight at the player
+    g.ships.push(e);
+    g.ai.set(e.id, { course: e.heading, timer: 30 });
+    for (let i = 0; i < 12 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+    return Math.hypot(e.x - g.player.x, e.y - g.player.y);
+  };
+  const sloop = closing(SLOOP);
+  const brig = closing(BRIG);
+  check('sloop flees a nearby player', sloop > 150 && sloop > brig, `sloop ends ${sloop.toFixed(0)} m away, brig ${brig.toFixed(0)} m`);
+}
+
+// Starts with one of each class, and replaces losses to keep the count up.
+{
+  const g = createGame();
+  const names = g.ships.slice(1).map((s) => s.cls.name).sort().join(', ');
+  check('starts with one of each enemy class', g.ships.length === 1 + ENEMY_CLASSES.length, names);
+  g.ships[1].hp = 0;
+  g.ships[1].sinking = 1e-6;
+  for (let i = 0; i < 12 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  check('replaces a sunk enemy', g.ships.length === 1 + ENEMY_CLASSES.length && g.ships.every((s) => s.sinking === 0), `ships ${g.ships.length}`);
+}
+
+// More guns per side means more hits per broadside.
+{
+  const hits = (cls: typeof SLOOP) => {
+    const g = createGame();
+    g.ships.length = 1;
+    g.ai.clear();
+    g.maxEnemies = 1;
+    const shooter = createShip(SPAWN.x, SPAWN.y, 0, cls);
+    shooter.sailNotch = 0;
+    g.player = shooter;
+    g.ships[0] = shooter;
+    const hulk = createShip(shooter.x + 60, shooter.y, 99, GALLEON);
+    hulk.sailNotch = 0;
+    g.ships.push(hulk);
+    orderFire(shooter, 1);
+    for (let i = 0; i < 3 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+    return (hulk.maxHp - hulk.hp) / 8;
+  };
+  const h = [SLOOP, BRIG, GALLEON].map(hits);
+  check('broadside weight scales with class', h[0] === 2 && h[1] === 4 && h[2] === 7, `hits at 60 m: sloop ${h[0]}, brig ${h[1]}, galleon ${h[2]}`);
+}
+
+// Let the AI patrol for 10 minutes: every class should keep moving and stay in touch.
+{
+  const g = createGame();
+  g.player.sailNotch = 0;
+  const enemies = g.ships.slice(1);
+  const aground = enemies.map(() => 0);
+  const slow = enemies.map(() => 0);
+  const n = 600 / STEP;
+  for (let i = 0; i < n; i++) {
+    stepGame(g, { turn: 0 }, STEP);
+    enemies.forEach((e, k) => {
+      if (e.aground) aground[k]++;
+      if (shipSpeed(e) < 1) slow[k]++;
+    });
+  }
+  enemies.forEach((e, k) => {
+    const d = Math.hypot(e.x - g.player.x, e.y - g.player.y);
+    check(`${e.cls.name} patrol keeps sailing and stays near`, slow[k] / n < 0.1 && aground[k] / n < 0.05 && d < 1200, `slow ${((100 * slow[k]) / n).toFixed(0)}%, aground ${((100 * aground[k]) / n).toFixed(0)}%, ${d.toFixed(0)} m away`);
+  });
+}
+
+// --- Going ashore ------------------------------------------------------------------
+{
+  const g = createGame();
+  g.maxEnemies = 0;
+  g.ships.length = 1;
+  g.ai.clear();
+  const ship = g.player;
+  const c = g.character;
+  for (let i = 0; i < 5 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  check('character rides at the helm', c.aboard && Math.hypot(c.x - ship.x, c.y - ship.y) < ship.cls.length / 2, `${Math.hypot(c.x - ship.x, c.y - ship.y).toFixed(1)} m from midships`);
+
+  const r1 = toggleAboard(g);
+  const beside = Math.hypot(c.x - ship.x, c.y - ship.y);
+  check('going over the side lands in the water beside the ship', r1 === 'disembarked' && !c.aboard && c.swimming && beside > ship.cls.beam / 2 && beside < ship.cls.length, `${beside.toFixed(1)} m from midships`);
+
+  for (let i = 0; i < 6 / STEP; i++) stepGame(g, { turn: 1, moveX: 1, moveY: 0 }, STEP);
+  const swim = Math.hypot(c.vx, c.vy);
+  check('swims at swimming speed', Math.abs(swim - 2.2) < 0.05, `${swim.toFixed(2)} m/s`);
+  check('unmanned ship furls and stops', shipSpeed(ship) < 0.1 && ship.sailNotch === 0 && Math.abs(ship.angVel) < 0.01, `${shipSpeed(ship).toFixed(2)} m/s`);
+
+  // Swim far away: can't board. Swim back: can.
+  for (let i = 0; i < 10 / STEP; i++) stepGame(g, { turn: 0, moveX: 1, moveY: 0 }, STEP);
+  const far = toggleAboard(g);
+  let t = 0;
+  while (toggleAboard(g) !== 'boarded' && t < 60) {
+    const dx = ship.x - c.x, dy = ship.y - c.y;
+    stepGame(g, { turn: 0, moveX: dx, moveY: dy }, STEP);
+    t += STEP;
+  }
+  check('can only climb aboard when alongside', far === 'too-far' && c.aboard, `refused when far, boarded after swimming back ${t.toFixed(0)} s`);
+
+  // Swimming straight at the hull must not pass through it.
+  toggleAboard(g);
+  let inside = 0;
+  for (let i = 0; i < 8 / STEP; i++) {
+    stepGame(g, { turn: 0, moveX: ship.x - c.x, moveY: ship.y - c.y }, STEP);
+    const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
+    const lx = (c.x - ship.x) * fx + (c.y - ship.y) * fy, ly = -(c.x - ship.x) * fy + (c.y - ship.y) * fx;
+    if (Math.hypot(lx / (ship.cls.length / 2), ly / (ship.cls.beam / 2)) < 0.999) inside++;
+  }
+  check('cannot swim through a hull', inside === 0, `${inside} steps inside`);
+
+  // Walk across the nearest island: faster than swimming, and back to swimming on the far side.
+  let isl = null;
+  for (let r = 1; r < 6 && !isl; r++)
+    for (let cy = -r; cy <= r && !isl; cy++)
+      for (let cx = -r; cx <= r && !isl; cx++) isl = islandInCell(cx, cy);
+  if (isl) {
+    c.x = isl.x - isl.r * 2; c.y = isl.y; c.vx = c.vy = 0;
+    let walked = false, topWalk = 0, swamAfter = false, wasSwimmingFirst = false;
+    for (let i = 0; i < 400 / STEP && !swamAfter; i++) {
+      stepGame(g, { turn: 0, moveX: 1, moveY: 0 }, STEP);
+      if (!walked && c.swimming) wasSwimmingFirst = true;
+      if (!c.swimming) { walked = true; topWalk = Math.max(topWalk, Math.hypot(c.vx, c.vy)); }
+      else if (walked) swamAfter = true;
+    }
+    check('swim to an island, walk across it, swim off the far side', wasSwimmingFirst && walked && swamAfter && Math.abs(topWalk - 5) < 0.05, `walk speed ${topWalk.toFixed(2)} m/s`);
+  }
+}
+
+process.exit(failures ? 1 : 0);
