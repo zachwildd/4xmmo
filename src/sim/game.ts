@@ -1,8 +1,8 @@
 import { aiTurn } from './ai.ts';
 import type { AiState } from './ai.ts';
 import { approach, makeRng, TAU } from './math.ts';
-import { canBoard, createCharacter, disembark, standAtHelm, stepCharacter } from './character.ts';
-import type { Character } from './character.ts';
+import { createCharacter, interact as characterInteract, stepCharacter } from './character.ts';
+import type { Action, Character } from './character.ts';
 import { BRIG, ENEMY_CLASSES } from './classes.ts';
 import type { ShipClass } from './classes.ts';
 import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
@@ -117,20 +117,9 @@ function spawnEnemy(game: Game, cls: ShipClass = pickClass(game)): void {
   game.ai.set(s.id, { course: s.heading, timer: 0 });
 }
 
-/**
- * Leave the helm and go over the side, or climb back aboard if alongside.
- * Returns what happened so the UI can react.
- */
-export function toggleAboard(game: Game): 'disembarked' | 'boarded' | 'too-far' {
-  const c = game.character;
-  if (c.aboard) {
-    disembark(c, game.player);
-    return 'disembarked';
-  }
-  if (!canBoard(c, game.player)) return 'too-far';
-  c.aboard = true;
-  standAtHelm(c, game.player);
-  return 'boarded';
+/** The interact key: leave or take the helm, jump overboard, or climb aboard. */
+export function interact(game: Game): Action | null {
+  return characterInteract(game.character, game.player);
 }
 
 /** Order a broadside. Returns false if that side isn't loaded. */
@@ -265,10 +254,12 @@ export function stepGame(game: Game, input: PlayerInput, dt: number): void {
       s.vx *= k;
       s.vy *= k;
     } else if (s === game.player) {
-      if (game.character.aboard) {
+      if (game.character.atHelm) {
         turn = input.turn;
+      } else if (game.character.aboard) {
+        // Walking the deck: the wheel centres and she holds her course under the sail already set.
       } else {
-        // Nobody at the helm: sails come in and the ship rides at anchor.
+        // Nobody aboard: sails come in and the ship rides at anchor.
         s.sailNotch = 0;
         const k = Math.max(0, 1 - 1.5 * dt);
         s.vx *= k;
@@ -283,8 +274,7 @@ export function stepGame(game: Game, input: PlayerInput, dt: number): void {
     stepBatteries(game, s, dt);
   }
   separateShips(game);
-  if (game.character.aboard) standAtHelm(game.character, game.player);
-  else stepCharacter(game.character, { moveX: input.moveX ?? 0, moveY: input.moveY ?? 0 }, game.ships, dt);
+  stepCharacter(game.character, { moveX: input.moveX ?? 0, moveY: input.moveY ?? 0 }, game.player, game.ships, dt);
   stepBalls(game, dt);
 
   for (let i = game.ships.length - 1; i >= 0; i--) {

@@ -1,4 +1,5 @@
-import { canBoard } from '../sim/character.ts';
+import { availableAction } from '../sim/character.ts';
+import type { Action } from '../sim/character.ts';
 import type { Character } from '../sim/character.ts';
 import type { Game } from '../sim/game.ts';
 import { TAU } from '../sim/math.ts';
@@ -15,6 +16,12 @@ const WIND = '#7fe0ff';
 const WARN = '#ffc857';
 const BAD = '#ff7a6b';
 const SHIP_BLUE = '#6aa5ff';
+const ACTION_LABEL: Record<Action, string> = {
+  'leave-helm': 'Leave the helm',
+  'take-helm': 'Take the helm',
+  overboard: 'Jump overboard',
+  board: 'Climb aboard',
+};
 const FONT = 'system-ui, sans-serif';
 const PANEL_H = 192;
 
@@ -51,8 +58,10 @@ export function drawHud(
     const sy = (ship.y - cam.y) * cam.zoom + h / 2;
     if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ship ${range.toFixed(0)} m`);
     drawFootPanel(ctx, 16, h - 16 - 92, c, range);
-    if (canBoard(c, ship)) drawPrompt(ctx, w / 2, h - 72, 'F', 'Climb aboard');
   }
+  // Say what F will do, except at the helm where the help bar already covers it.
+  const action = availableAction(c, ship);
+  if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
 
   ctx.fillStyle = PANEL;
   ctx.beginPath();

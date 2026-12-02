@@ -1,4 +1,4 @@
-import { CHARACTER_RADIUS } from '../sim/character.ts';
+import { CHARACTER_RADIUS, helmPosition } from '../sim/character.ts';
 import type { Character } from '../sim/character.ts';
 import { GUN_RANGE, GUN_SPREAD, SINK_TIME } from '../sim/game.ts';
 import type { Game } from '../sim/game.ts';
@@ -76,7 +76,7 @@ export function drawScene(
     fillBlob(ctx, isl, 0.55, '#5a8f4a');
     drawDecor(ctx, isl, x0, y0, x1, y1);
   }
-  if (game.character.aboard) drawFiringArcs(ctx, game.player);
+  if (game.character.atHelm) drawFiringArcs(ctx, game.player);
   for (const ship of game.ships) {
     drawShip(ctx, ship, wind, t, ship === game.player ? PLAYER : ENEMY);
   }
@@ -147,7 +147,8 @@ function drawDecor(
 function drawCharacter(ctx: CanvasRenderingContext2D, c: Character, t: number): void {
   // Drawn a little larger than the collision size so the figure reads clearly.
   const r = CHARACTER_RADIUS * 1.35;
-  const moving = Math.hypot(c.vx, c.vy) > 0.3 && !c.aboard;
+  // On deck the world velocity includes the ship's, so judge walking by movement across the planks.
+  const moving = c.aboard ? Math.hypot(c.lvx, c.lvy) > 0.3 : Math.hypot(c.vx, c.vy) > 0.3;
   ctx.save();
   ctx.translate(c.x, c.y);
 
@@ -390,6 +391,19 @@ function drawShip(
   for (const y of [-B * 0.18, 0, B * 0.18]) {
     ctx.moveTo(-L * 0.4, y);
     ctx.lineTo(L * 0.36, y);
+  }
+  ctx.stroke();
+
+  // The wheel, so there is something to walk back to.
+  const helm = helmPosition(ship);
+  ctx.strokeStyle = '#3a2616';
+  ctx.lineWidth = 0.18;
+  ctx.beginPath();
+  ctx.arc(helm.x, helm.y, 0.7, 0, TAU);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 4;
+    ctx.moveTo(helm.x - Math.cos(a) * 0.95, helm.y - Math.sin(a) * 0.95);
+    ctx.lineTo(helm.x + Math.cos(a) * 0.95, helm.y + Math.sin(a) * 0.95);
   }
   ctx.stroke();
 

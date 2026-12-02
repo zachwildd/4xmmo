@@ -1,6 +1,7 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
 import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
-import { createGame, GUN_RANGE, orderFire, stepGame, toggleAboard } from '../src/sim/game.ts';
+import { availableAction, goOverboard } from '../src/sim/character.ts';
+import { createGame, GUN_RANGE, interact, orderFire, stepGame } from '../src/sim/game.ts';
 import { createShip, shipSpeed, stepShip } from '../src/sim/ship.ts';
 import { windAt } from '../src/sim/wind.ts';
 import { collideShip, islandInCell, SPAWN } from '../src/sim/world.ts';
@@ -200,7 +201,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   });
 }
 
-// --- Going ashore ------------------------------------------------------------------
+// --- Deck walking and going ashore -------------------------------------------------
 {
   const g = createGame();
   g.maxEnemies = 0;
@@ -208,37 +209,93 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   g.ai.clear();
   const ship = g.player;
   const c = g.character;
-  for (let i = 0; i < 5 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
-  check('character rides at the helm', c.aboard && Math.hypot(c.x - ship.x, c.y - ship.y) < ship.cls.length / 2, `${Math.hypot(c.x - ship.x, c.y - ship.y).toFixed(1)} m from midships`);
+  const local = () => {
+    const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
+    return { lx: (c.x - ship.x) * fx + (c.y - ship.y) * fy, ly: -(c.x - ship.x) * fy + (c.y - ship.y) * fx };
+  };
+  const hullK = () => { const p = local(); return Math.hypot(p.lx / (ship.cls.length / 2), p.ly / (ship.cls.beam / 2)); };
 
-  const r1 = toggleAboard(g);
+  for (let i = 0; i < 5 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  check('character rides at the helm', c.aboard && c.atHelm && hullK() < 1, `${Math.hypot(c.x - ship.x, c.y - ship.y).toFixed(1)} m from midships`);
+
+  // Leave the wheel and walk about while the ship sails on, turning hard beforehand so the deck is moving under them.
+  const left = interact(g);
+  let maxK = 0, minSpeed = 99, reachedBow = 0;
+  for (let i = 0; i < 20 / STEP; i++) {
+    // Walk a square in screen directions: the ship is under way the whole time.
+    const phase = Math.floor((i * STEP) / 5) % 4;
+    stepGame(g, { turn: 1, moveX: [0, 1, 0, -1][phase], moveY: [-1, 0, 1, 0][phase] }, STEP);
+    maxK = Math.max(maxK, hullK());
+    minSpeed = Math.min(minSpeed, shipSpeed(ship));
+    reachedBow = Math.max(reachedBow, local().lx);
+  }
+  check('leaving the helm keeps you aboard', left === 'leave-helm' && c.aboard && !c.atHelm, `action ${left}`);
+  check('the rail keeps you on deck', maxK < 1, `furthest out ${(maxK * 100).toFixed(0)}% of the way to the rail`);
+  check('can walk forward past the mainmast', reachedBow > 4, `got ${reachedBow.toFixed(1)} m forward of midships`);
+  check('ship sails on, wheel centred, with nobody steering', minSpeed > 3 && Math.abs(ship.angVel) < 0.01, `slowest ${minSpeed.toFixed(1)} m/s, turn rate ${ship.angVel.toFixed(3)}`);
+
+  // Masts block the way.
+  {
+    const mast = ship.cls.masts[0];
+    let closest = 99;
+    for (let i = 0; i < 12 / STEP; i++) {
+      const p = local();
+      const dx = mast.x - p.lx, dy = -p.ly;
+      const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
+      stepGame(g, { turn: 0, moveX: dx * fx - dy * fy, moveY: dx * fy + dy * fx }, STEP);
+      const q = local();
+      closest = Math.min(closest, Math.hypot(q.lx - mast.x, q.ly));
+    }
+    check('cannot walk through a mast', closest > 1.3 && closest < 1.5, `closest ${closest.toFixed(2)} m from its centre`);
+  }
+
+  // Back to the wheel.
+  {
+    let t = 0;
+    while (availableAction(c, ship) !== 'take-helm' && t < 30) {
+      const p = local();
+      const dx = -ship.cls.length * 0.3 - p.lx, dy = -p.ly;
+      const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
+      stepGame(g, { turn: 0, moveX: dx * fx - dy * fy, moveY: dx * fy + dy * fx }, STEP);
+      t += STEP;
+    }
+    const took = interact(g);
+    stepGame(g, { turn: 1 }, STEP);
+    check('walk back to the wheel and take it', took === 'take-helm' && c.atHelm && ship.rudder > 0, `after ${t.toFixed(1)} s`);
+  }
+
+  // Leave again, walk to the starboard rail and jump.
+  interact(g);
+  for (let i = 0; i < 3 / STEP; i++) {
+    const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
+    stepGame(g, { turn: 0, moveX: -fy, moveY: fx }, STEP);
+  }
+  const sideBefore = local().ly;
+  const r1 = interact(g);
   const beside = Math.hypot(c.x - ship.x, c.y - ship.y);
-  check('going over the side lands in the water beside the ship', r1 === 'disembarked' && !c.aboard && c.swimming && beside > ship.cls.beam / 2 && beside < ship.cls.length, `${beside.toFixed(1)} m from midships`);
+  check('jumping from the starboard rail lands in the water to starboard', r1 === 'overboard' && !c.aboard && c.swimming && sideBefore > 1 && local().ly > ship.cls.beam / 2, `${beside.toFixed(1)} m from midships`);
 
   for (let i = 0; i < 6 / STEP; i++) stepGame(g, { turn: 1, moveX: 1, moveY: 0 }, STEP);
   const swim = Math.hypot(c.vx, c.vy);
   check('swims at swimming speed', Math.abs(swim - 2.2) < 0.05, `${swim.toFixed(2)} m/s`);
-  check('unmanned ship furls and stops', shipSpeed(ship) < 0.1 && ship.sailNotch === 0 && Math.abs(ship.angVel) < 0.01, `${shipSpeed(ship).toFixed(2)} m/s`);
+  check('abandoned ship furls and stops', shipSpeed(ship) < 0.1 && ship.sailNotch === 0 && Math.abs(ship.angVel) < 0.01, `${shipSpeed(ship).toFixed(2)} m/s`);
 
-  // Swim far away: can't board. Swim back: can.
+  // Swim far away: can't board. Swim back: can, and you arrive on deck, not at the wheel.
   for (let i = 0; i < 10 / STEP; i++) stepGame(g, { turn: 0, moveX: 1, moveY: 0 }, STEP);
-  const far = toggleAboard(g);
+  const far = interact(g);
   let t = 0;
-  while (toggleAboard(g) !== 'boarded' && t < 60) {
-    const dx = ship.x - c.x, dy = ship.y - c.y;
-    stepGame(g, { turn: 0, moveX: dx, moveY: dy }, STEP);
+  while (interact(g) !== 'board' && t < 60) {
+    stepGame(g, { turn: 0, moveX: ship.x - c.x, moveY: ship.y - c.y }, STEP);
     t += STEP;
   }
-  check('can only climb aboard when alongside', far === 'too-far' && c.aboard, `refused when far, boarded after swimming back ${t.toFixed(0)} s`);
+  check('can only climb aboard when alongside, and arrive on deck', far === null && c.aboard && !c.atHelm && hullK() < 1, `refused when far, boarded after swimming back ${t.toFixed(0)} s`);
 
   // Swimming straight at the hull must not pass through it.
-  toggleAboard(g);
+  goOverboard(c, ship);
   let inside = 0;
   for (let i = 0; i < 8 / STEP; i++) {
     stepGame(g, { turn: 0, moveX: ship.x - c.x, moveY: ship.y - c.y }, STEP);
-    const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
-    const lx = (c.x - ship.x) * fx + (c.y - ship.y) * fy, ly = -(c.x - ship.x) * fy + (c.y - ship.y) * fx;
-    if (Math.hypot(lx / (ship.cls.length / 2), ly / (ship.cls.beam / 2)) < 0.999) inside++;
+    if (hullK() < 0.999) inside++;
   }
   check('cannot swim through a hull', inside === 0, `${inside} steps inside`);
 

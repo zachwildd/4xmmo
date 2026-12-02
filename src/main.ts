@@ -4,7 +4,8 @@ import { drawScene } from './render/scene.ts';
 import type { Camera } from './render/scene.ts';
 import { Wake } from './render/wake.ts';
 import type { PlayerInput } from './sim/game.ts';
-import { createGame, orderFire, stepGame, toggleAboard } from './sim/game.ts';
+import { goOverboard } from './sim/character.ts';
+import { createGame, interact, orderFire, stepGame } from './sim/game.ts';
 import { clamp } from './sim/math.ts';
 import { SAIL_NOTCHES } from './sim/ship.ts';
 import { windAt } from './sim/wind.ts';
@@ -29,19 +30,24 @@ resize();
 let game = createGame();
 const wakes = new Map<number, Wake>();
 const effects = new Effects();
-// Sailing and walking want very different scales, so each remembers its own zoom.
-const zoom = { ship: 2.6, foot: 14 };
+// Sailing, walking the deck and walking ashore want different scales, so each remembers its own zoom.
+const zoom = { ship: 2.6, deck: 9, foot: 14 };
+function mode(): 'ship' | 'deck' | 'foot' {
+  const c = game.character;
+  return c.atHelm ? 'ship' : c.aboard ? 'deck' : 'foot';
+}
 const cam: Camera = { x: game.player.x, y: game.player.y, zoom: zoom.ship };
 
 const help = document.getElementById('help')!;
 const HELP = {
   ship:
     '<b>W / S</b> raise / lower sails · <b>A / D</b> rudder · <b>Q / E</b> fire port / starboard · ' +
-    '<b>Space</b> fire both · <b>F</b> go ashore · <b>Scroll</b> zoom · <b>R</b> reset',
+    '<b>Space</b> fire both · <b>F</b> leave the helm · <b>Scroll</b> zoom · <b>R</b> reset',
+  deck: '<b>W A S D</b> walk the deck · <b>F</b> take the helm (at the wheel) or jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
   foot: '<b>W A S D</b> walk / swim · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
 };
 function refreshHelp(): void {
-  help.innerHTML = (game.character.aboard ? HELP.ship : HELP.foot).replaceAll(' · ', ' &nbsp;·&nbsp; ');
+  help.innerHTML = HELP[mode()].replaceAll(' · ', ' &nbsp;·&nbsp; ');
 }
 refreshHelp();
 
@@ -54,7 +60,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   if (!first) return;
   const ship = game.player;
-  const atHelm = game.character.aboard;
+  const atHelm = game.character.atHelm;
   switch (e.code) {
     case 'KeyW':
     case 'ArrowUp':
@@ -77,7 +83,7 @@ window.addEventListener('keydown', (e) => {
       }
       break;
     case 'KeyF':
-      toggleAboard(game);
+      interact(game);
       refreshHelp();
       break;
     case 'KeyR':
@@ -94,8 +100,8 @@ window.addEventListener(
   'wheel',
   (e) => {
     e.preventDefault();
-    const mode = game.character.aboard ? 'ship' : 'foot';
-    zoom[mode] = clamp(zoom[mode] * Math.exp(-e.deltaY * 0.0015), 1.2, 24);
+    const m = mode();
+    zoom[m] = clamp(zoom[m] * Math.exp(-e.deltaY * 0.0015), 1.2, 24);
   },
   { passive: false },
 );
@@ -108,7 +114,7 @@ function axis(neg: string[], pos: string[]): number {
 function readInput(): PlayerInput {
   const x = axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
   const y = axis(['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
-  return game.character.aboard ? { turn: x } : { turn: 0, moveX: x, moveY: y };
+  return game.character.atHelm ? { turn: x } : { turn: 0, moveX: x, moveY: y };
 }
 
 // --- Loop -------------------------------------------------------------------
@@ -153,19 +159,21 @@ for (let i = 0; i < (Number(params.get('warp')) || 0) / STEP; i++) {
   }
   step({ turn: warpTurn });
 }
-// &ashore=x,y goes over the side after the warp and walks that direction for 4 s.
-if (params.has('ashore')) {
-  const [mx, my] = (params.get('ashore') || '').split(',').map(Number);
-  toggleAboard(game);
+// &deck=x,y leaves the helm after the warp and walks the deck that direction for &walk seconds.
+// &ashore=x,y goes over the side instead and swims / walks that direction.
+if (params.has('deck') || params.has('ashore')) {
+  const [mx, my] = (params.get('deck') || params.get('ashore') || '').split(',').map(Number);
+  interact(game);
+  if (params.has('ashore')) goOverboard(game.character, game.player);
   for (let i = 0; i < (Number(params.get('walk')) || 4) / STEP; i++) step({ turn: 0, moveX: mx || 0, moveY: my || 0 });
   refreshHelp();
 }
 cam.x = game.character.x;
 cam.y = game.character.y;
-cam.zoom = game.character.aboard ? zoom.ship : zoom.foot;
+cam.zoom = zoom[mode()];
 if (params.has('zoom')) {
   cam.zoom = clamp(Number(params.get('zoom')) || cam.zoom, 0.5, 24);
-  zoom.ship = zoom.foot = cam.zoom;
+  zoom.ship = zoom.deck = zoom.foot = cam.zoom;
 }
 
 function frame(now: number): void {
@@ -179,14 +187,14 @@ function frame(now: number): void {
   }
 
   // Camera leads the ship slightly so you can see where you're going.
-  // On foot it follows the character instead, and eases to the closer zoom.
+  // Off the helm it follows the character instead, and eases to a closer zoom.
   const c = game.character;
-  const focus = c.aboard ? game.player : c;
-  const lead = c.aboard ? 0.6 : 0.25;
+  const focus = c.atHelm ? game.player : c;
+  const lead = c.atHelm ? 0.6 : 0.25;
   const k = 1 - Math.exp(-3 * frameDt);
   cam.x += (focus.x + focus.vx * lead - cam.x) * k;
   cam.y += (focus.y + focus.vy * lead - cam.y) * k;
-  const targetZoom = c.aboard ? zoom.ship : zoom.foot;
+  const targetZoom = zoom[mode()];
   cam.zoom *= Math.pow(targetZoom / cam.zoom, 1 - Math.exp(-4 * frameDt));
 
   const wind = windAt(game.time);
