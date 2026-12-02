@@ -1,5 +1,5 @@
 import { Effects } from './render/effects.ts';
-import { drawHud, notify } from './render/hud.ts';
+import { drawHud, notify, notifyText } from './render/hud.ts';
 import { drawScene } from './render/scene.ts';
 import type { Camera } from './render/scene.ts';
 import { Wake } from './render/wake.ts';
@@ -11,7 +11,7 @@ import type { BuildView, DetailView, Tool } from './build.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
 import type { Ref } from './sim/inspect.ts';
 import { hudClick, TOOL_ORDER } from './render/hud.ts';
-import { storageStacks, transfer } from './sim/items.ts';
+import { addItem, storageStacks, transfer } from './sim/items.ts';
 import { availableAction } from './sim/character.ts';
 import { checkPlacement, demolishBlock, hasJob, markDemolish, markUpgrade, placeGhost, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
 import { nearContainer } from './sim/structures.ts';
@@ -24,6 +24,7 @@ import { applyCommand } from './sim/commands.ts';
 import type { Command } from './sim/commands.ts';
 import { Connection } from './net/client.ts';
 import { setMover } from './render/hud.ts';
+import { Sound, soundCheck } from './audio/sound.ts';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -66,8 +67,14 @@ function debugMonsters(): void {
     spawnMonster(game, game.monsterSpawns.length - 1);
   });
 }
+// &arm=mace (debug) puts a weapon in the player's hand.
+function debugArm(): void {
+  const id = params.get('arm') as ItemId | null;
+  if (id && ITEMS[id]?.weapon) addItem(game.character.pack, id, 1);
+}
 let game = newGame();
 debugLoot();
+debugArm();
 debugMonsters();
 
 // --- Online --------------------------------------------------------------------
@@ -89,6 +96,20 @@ function command(cmd: Command): void {
 }
 if (net) setMover((_g, s, dir, item, qty) => net.command({ c: 'transfer', structure: s.id, item, qty, dir }));
 const wakes = new Map<number, Wake>();
+const sound = new Sound();
+/** Where you hear from: your ship while aboard her, yourself otherwise. */
+const ears = () => (game.character.aboard ? game.player : game.character);
+// ?soundcheck (debug) renders every sound silently and prints how loud each is.
+if (params.has('soundcheck')) {
+  void soundCheck().then((report) => {
+    const pre = document.createElement('pre');
+    pre.id = 'soundcheck';
+    pre.textContent = report;
+    document.body.append(pre);
+    // &report=url also posts it there, for a machine to read.
+    if (params.get('report')) void fetch(params.get('report')!, { method: 'POST', mode: 'no-cors', body: report });
+  });
+}
 const effects = new Effects();
 // Sailing, walking the deck and walking ashore want different scales, so each remembers its own zoom.
 const zoom = { ship: 2.6, deck: 9, foot: 14 };
@@ -109,7 +130,7 @@ const HELP = {
 const BUILD_HELP =
   '<b>1–5</b> pick · <b>Left click</b> place / mark · <b>Drag</b> move the view · <b>Right click</b> cancel a plan · <b>Q</b> empty hand · <b>B / Esc</b> leave build mode · <b>W A S D</b> still move';
 function refreshHelp(): void {
-  help.innerHTML = (build.on ? BUILD_HELP : HELP[mode()] + ' · <b>Hold B</b> build').replaceAll(' · ', ' &nbsp;·&nbsp; ');
+  help.innerHTML = (build.on ? BUILD_HELP : HELP[mode()] + ' · <b>Hold B</b> build · <b>M</b> sound').replaceAll(' · ', ' &nbsp;·&nbsp; ');
 }
 
 // &plan=chest@340,460;harbor-small@560,350 (debug) leaves ghosts before the warp, so the crew can build them during it.
@@ -195,11 +216,19 @@ function useTool(): void {
   const tool = build.tool;
   // A click on something that is already there, with nothing to do to it, shows its details.
   const there = pick(x, y);
-  if (there && (tool === null || isStructure(tool))) selected = there;
-  else if (isStructure(tool)) command({ c: 'place', kind: tool, x, y });
-  else if (tool) {
+  if (there && (tool === null || isStructure(tool))) {
+    selected = there;
+    sound.play('click');
+  } else if (isStructure(tool)) {
+    // The same test the rules will make, so the sound says whether it will take.
+    sound.play(checkPlacement(game, tool, x, y).ok ? 'place' : 'error');
+    command({ c: 'place', kind: tool, x, y });
+  } else if (tool) {
     const s = structureAt(game, x, y);
-    if (s) command({ c: tool, id: s.id });
+    if (s) {
+      sound.play((tool === 'upgrade' ? upgradeBlock(s) : demolishBlock(game, s)) ? 'error' : 'place');
+      command({ c: tool, id: s.id });
+    }
   }
 }
 
@@ -239,6 +268,7 @@ function setBuild(on: boolean): void {
   build.panX = 0;
   build.panY = 0;
   mouseDown = false;
+  sound.play(on ? 'open' : 'click');
   refreshHelp();
 }
 
@@ -252,11 +282,16 @@ window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const first = !held.has(e.code);
   held.add(e.code);
+  sound.unlock();
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
   if (!first) return;
   if (e.code === 'Escape' && openContainer) openContainer = null;
   else if (e.code === 'Escape' && selected) {
     selected = null;
+    return;
+  }
+  if (e.code === 'KeyM') {
+    notifyText(sound.toggleMute() ? 'Sound off' : 'Sound on');
     return;
   }
   if (e.code === 'KeyB') {
@@ -268,7 +303,10 @@ window.addEventListener('keydown', (e) => {
   if (build.on) {
     // Build mode takes the keys that would otherwise fire guns or reset the game.
     const digit = /^Digit([1-9])$/.exec(e.code);
-    if (digit && TOOL_ORDER[Number(digit[1]) - 1]) build.tool = TOOL_ORDER[Number(digit[1]) - 1];
+    if (digit && TOOL_ORDER[Number(digit[1]) - 1]) {
+      build.tool = TOOL_ORDER[Number(digit[1]) - 1];
+      sound.play('click');
+    }
     if (e.code === 'KeyQ') build.tool = null;
     if (e.code === 'Escape') setBuild(false);
     if (digit || ['KeyQ', 'KeyE', 'KeyR', 'Space', 'Escape'].includes(e.code)) return;
@@ -276,10 +314,12 @@ window.addEventListener('keydown', (e) => {
   switch (e.code) {
     case 'KeyW':
     case 'ArrowUp':
+      if (game.character.atHelm && !game.player.mooring && game.player.sailNotch < 3) sound.play('sail');
       command({ c: 'sail', d: 1 });
       break;
     case 'KeyS':
     case 'ArrowDown':
+      if (game.character.atHelm && game.player.sailNotch > 0) sound.play('sail');
       command({ c: 'sail', d: -1 });
       break;
     case 'KeyQ':
@@ -297,7 +337,10 @@ window.addEventListener('keydown', (e) => {
       // nothing to hold for, so it acts at once.
       if (game.character.aboard) fDownAt = performance.now();
       else if (openContainer) openContainer = null;
-      else if (nearContainer(game) && !availableAction(game.character, game.player)) openContainer = nearContainer(game);
+      else if (nearContainer(game) && !availableAction(game.character, game.player)) {
+        openContainer = nearContainer(game);
+        sound.play('open');
+      }
       else {
         command({ c: 'interact' });
         refreshHelp();
@@ -367,8 +410,12 @@ canvas.addEventListener('contextmenu', (e) => {
 });
 canvas.addEventListener('mousedown', (e) => {
   trackMouse(e);
+  sound.unlock();
   // Panels get the click first, in or out of build mode.
-  if (e.button === 0 && (selected || openContainer) && hudClick(mouse.x, mouse.y, e.shiftKey)) return;
+  if (e.button === 0 && (selected || openContainer) && hudClick(mouse.x, mouse.y, e.shiftKey)) {
+    sound.play('click');
+    return;
+  }
   if (e.button === 0 && build.on) {
     build.pressed = true;
     build.dragged = false;
@@ -381,6 +428,7 @@ canvas.addEventListener('mousedown', (e) => {
     // and on a monster it is both: you swing at it and see how it is doing.
     const { x, y } = mouseWorld();
     selected = pick(x, y);
+    if (selected) sound.play('click');
     if (!selected || selected.kind === 'monster') mouseDown = true;
   }
 });
@@ -446,7 +494,8 @@ function step(input: PlayerInput): void {
   // Everything below is presentation reacting to the sim.
   for (const e of game.events) {
     effects.spawn(e);
-    notify(e);
+    notify(e, game.local.id);
+    sound.event(e, ears());
   }
   game.events.length = 0;
   effects.update(STEP);
@@ -548,7 +597,8 @@ function online(now: number, dt: number): boolean {
   net!.input(readInput(), now);
   for (const e of net!.events) {
     effects.spawn(e);
-    notify(e);
+    notify(e, game.local.id);
+    sound.event(e, ears());
   }
   net!.events.length = 0;
   effects.update(dt);
@@ -611,6 +661,7 @@ function frame(now: number): void {
   cam.zoom *= Math.pow(targetZoom / cam.zoom, 1 - Math.exp(-4 * frameDt));
 
   // Walk away from an open container, or lose it, and it closes.
+  sound.ambient(game);
   const at = nearContainer(game);
   openContainer = openContainer && at?.id === openContainer.id ? at : null;
   const view = buildView();

@@ -2,9 +2,10 @@ import { CHARACTER_RADIUS, helmPosition } from '../sim/character.ts';
 import type { Character } from '../sim/character.ts';
 import { DROP_LIFE, GUN_RANGE, GUN_SPREAD, SINK_TIME } from '../sim/game.ts';
 import type { Drop, Game } from '../sim/game.ts';
-import { bestWeapon, ITEMS } from '../sim/items.ts';
+import { FISTS, ITEMS, wieldedItem } from '../sim/items.ts';
+import type { ItemId } from '../sim/items.ts';
 import { hash2, TAU } from '../sim/math.ts';
-import { BOAR, SWING_TIME } from '../sim/monsters.ts';
+import { BOAR } from '../sim/monsters.ts';
 import type { Monster } from '../sim/monsters.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { BuildView } from '../build.ts';
@@ -161,6 +162,7 @@ export function drawScene(
     ctx.fillText(p.name, at.x, at.y);
   }
   drawBalls(ctx, game);
+  drawShots(ctx, game);
   effects.draw(ctx);
 }
 
@@ -215,23 +217,47 @@ function drawDrop(ctx: CanvasRenderingContext2D, d: Drop, t: number, zoom: numbe
       ctx.fillRect(-s * 0.7, -s * 0.28, s * 1.4, s * 0.56);
     }
     ctx.lineCap = 'round';
-    ctx.strokeStyle = `rgb(${def.color})`;
-    ctx.lineWidth = s * 0.13;
-    ctx.beginPath();
-    ctx.moveTo(-s * 0.2, 0);
-    ctx.lineTo(s * 0.6, 0);
-    ctx.stroke();
-    ctx.strokeStyle = '#d8a93a';
-    ctx.lineWidth = s * 0.12;
-    ctx.beginPath();
-    ctx.moveTo(-s * 0.22, -s * 0.2);
-    ctx.lineTo(-s * 0.22, s * 0.2);
-    ctx.stroke();
-    ctx.strokeStyle = '#3a2616';
-    ctx.beginPath();
-    ctx.moveTo(-s * 0.5, 0);
-    ctx.lineTo(-s * 0.26, 0);
-    ctx.stroke();
+    if (def.weapon.style === 'gun') {
+      // A gun lying on its side, drawn to the same pattern as the one in the hand.
+      ctx.scale(s * 0.75, s * 0.75);
+      drawGun(ctx, -GUNS[d.item]!.barrel / 2 - 0.1, 0, 0, 0.3, d.item);
+    } else if (def.weapon.style === 'bow') {
+      ctx.scale(s * 0.75, s * 0.75);
+      drawBow(ctx, 0, 0, 0);
+    } else if (def.weapon.style === 'blunt') {
+      // A mace: a wooden haft with a lump of iron on the end.
+      ctx.strokeStyle = '#6b4a2c';
+      ctx.lineWidth = s * 0.12;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.5, 0);
+      ctx.lineTo(s * 0.35, 0);
+      ctx.stroke();
+      ctx.fillStyle = `rgb(${def.color})`;
+      ctx.strokeStyle = '#2a2d34';
+      ctx.lineWidth = s * 0.06;
+      ctx.beginPath();
+      ctx.arc(s * 0.42, 0, s * 0.2, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = `rgb(${def.color})`;
+      ctx.lineWidth = s * 0.13;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.2, 0);
+      ctx.lineTo(s * 0.6, 0);
+      ctx.stroke();
+      ctx.strokeStyle = '#d8a93a';
+      ctx.lineWidth = s * 0.12;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.22, -s * 0.2);
+      ctx.lineTo(-s * 0.22, s * 0.2);
+      ctx.stroke();
+      ctx.strokeStyle = '#3a2616';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.5, 0);
+      ctx.lineTo(-s * 0.26, 0);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -582,12 +608,19 @@ function drawMonster(ctx: CanvasRenderingContext2D, m: Monster, t: number): void
 /**
  * Two round fists that float beside the body with no arms. Unarmed, they take
  * turns jabbing straight out at the target. Armed, the right one holds the
- * blade and slashes across. Drawn in the character's frame (x = forward).
+ * weapon: a blade slashes across, a mace comes straight down in front, a pistol
+ * is levelled and kicks. Drawn in the character's frame (x = forward).
  */
 function drawHands(ctx: CanvasRenderingContext2D, c: Character, r: number, t: number, moving: boolean): void {
-  const armed = bestWeapon(c.pack) > 0;
+  const item = wieldedItem(c.pack);
+  const weapon = item ? ITEMS[item].weapon! : FISTS;
+  const armed = weapon.style !== 'fist';
+  const blunt = weapon.style === 'blunt';
+  const gun = weapon.style === 'gun';
+  const drawWeapon = blunt ? drawMace : drawBlade;
   const fist = r * 0.36;
-  const p = c.aboard ? 1 : Math.min(1, c.sinceSwing / (SWING_TIME * 0.8)); // 0..1 through the blow
+  // The blow is over a little before the next can start; a slow weapon does not make for a slow-motion one.
+  const p = c.aboard ? 1 : Math.min(1, c.sinceSwing / Math.min(weapon.swingTime * 0.8, 0.5)); // 0..1 through the blow
   const active = p < 1;
   // Out fast, back slower: 0 at rest, 1 at full stretch.
   const ext = !active ? 0 : p < 0.3 ? 1 - (1 - p / 0.3) ** 3 : 1 - ((p - 0.3) / 0.7) ** 2;
@@ -611,15 +644,88 @@ function drawHands(ctx: CanvasRenderingContext2D, c: Character, r: number, t: nu
     ctx.stroke();
   };
 
+  if (weapon.style === 'bow') {
+    // The left hand holds the bow out in front; the right draws the string, and is flung back as it looses.
+    const ready = c.aboard || c.swingCooldown === 0;
+    // How far the string is drawn: slack just after a shot, pulled back again as the next arrow is nocked.
+    const drawn = ready ? 1 : Math.max(0, 1 - c.swingCooldown / (weapon.swingTime * 0.6));
+    const bx = r * 1.45;
+    drawBow(ctx, bx, 0, drawn);
+    if (drawn > 0.3) {
+      // The arrow on the string.
+      ctx.strokeStyle = '#4a321c';
+      ctx.lineWidth = 0.06;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bx - BOW_DRAW * drawn, 0);
+      ctx.lineTo(bx - BOW_DRAW * drawn + 1.0, 0);
+      ctx.stroke();
+    }
+    drawFist(bx + 0.12, 0);
+    drawFist(bx - BOW_DRAW * drawn - 0.05, r * 0.12);
+    return;
+  }
+
+  if (gun && !c.aboard && c.swingCooldown > 0 && weapon.swingTime >= 2) {
+    // Reloading: a ring round the body that closes as the pistol comes ready.
+    const done = 1 - c.swingCooldown / weapon.swingTime;
+    ctx.lineWidth = 0.09;
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 2.1, 0, TAU);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 2.1, -Math.PI / 2, -Math.PI / 2 + TAU * done);
+    ctx.stroke();
+  }
+
   for (const side of [-1, 1]) {
     // Guard position: up in front of the shoulders.
     const restX = r * 0.75 + sway * side;
     const restY = side * r * 1.05;
-    if (!active || side !== hitting) {
+    if (gun && side === 1) {
+      // Held out level in the right hand, pointing where they face. Firing kicks it back and up.
+      const kick = active ? ext : 0;
+      const gx = r * 1.0 - kick * r * 0.4;
+      const gy = r * 0.3;
+      const spec = GUNS[item!]!;
+      // A long gun kicks back into the shoulder; a pistol flips up as well.
+      const tilt = spec.twoHanded ? 0 : -0.5 * kick;
+      drawGun(ctx, gx, gy, tilt, fist, item!);
+      drawFist(gx, gy);
+      continue;
+    }
+    if (gun && GUNS[item!]!.twoHanded) {
+      // The left hand goes under the barrel.
+      const kick = active ? ext : 0;
+      drawFist(r * 1.0 - kick * r * 0.4 + fist + GUNS[item!]!.barrel * 0.45, r * 0.3);
+      continue;
+    }
+    if (gun || !active || side !== hitting) {
       // The other hand draws back a little as its partner goes out.
       const back = active ? ext * r * 0.35 : 0;
-      if (armed && side === 1) drawBlade(ctx, restX, restY, 0.5, fist);
+      if (armed && side === 1) drawWeapon(ctx, restX, restY, 0.5, fist);
       drawFist(restX - back, restY);
+      continue;
+    }
+    if (blunt) {
+      // A smash: the hand drives out to the middle and the head lands at full reach.
+      const hx = restX + (r * 1.1 - restX) * ext;
+      const hy = restY * (1 - ext);
+      if (p > 0.25 && p < 0.8) {
+        // Where it lands: a ring thrown out from the head.
+        const q = (p - 0.25) / 0.55;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.6 * (1 - q)})`;
+        ctx.lineWidth = 0.14 * (1 - q) + 0.04;
+        ctx.beginPath();
+        ctx.arc(r * 1.1 + fist + MACE_LENGTH, 0, 0.3 + 0.7 * q, 0, TAU);
+        ctx.stroke();
+      }
+      // Seen from above, a weapon raised overhead looks short; it lengthens as it comes down.
+      drawMace(ctx, hx, hy, 0.5 * (1 - ext), fist, p < 0.3 ? 0.55 + 0.45 * (p / 0.3) : 1);
+      drawFist(hx, hy, 1 + ext * 0.15);
       continue;
     }
     if (armed) {
@@ -678,6 +784,108 @@ function drawBlade(ctx: CanvasRenderingContext2D, x: number, y: number, angle: n
   ctx.beginPath();
   ctx.moveTo(fist, -0.22);
   ctx.lineTo(fist, 0.22);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** How each gun is drawn: how far the barrel runs beyond the fist, how thick, and whether it takes both hands. */
+const GUNS: Partial<Record<ItemId, { barrel: number; bore: number; twoHanded: boolean; flare?: boolean }>> = {
+  pistol: { barrel: 0.7, bore: 0.11, twoHanded: false },
+  musket: { barrel: 1.6, bore: 0.11, twoHanded: true },
+  blunderbuss: { barrel: 1.0, bore: 0.16, twoHanded: true, flare: true },
+};
+
+/** A gun held in a fist at (x, y), pointing along `angle`. */
+function drawGun(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, fist: number, item: ItemId): void {
+  const g = GUNS[item]!;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.lineCap = 'round';
+  // The wood: a short grip on a pistol, a butt back to the shoulder and a stock under the barrel on a long gun.
+  ctx.strokeStyle = `rgb(${ITEMS[item].color})`;
+  if (item === 'blunderbuss') ctx.strokeStyle = '#6b4a2c'; // its colour is its brass, not its stock
+  ctx.lineWidth = 0.2;
+  ctx.beginPath();
+  ctx.moveTo(g.twoHanded ? -0.45 : 0, 0);
+  ctx.lineTo(fist + (g.twoHanded ? g.barrel * 0.55 : 0.25), 0);
+  ctx.stroke();
+  ctx.strokeStyle = g.flare ? `rgb(${ITEMS[item].color})` : '#3c4048';
+  ctx.lineWidth = g.bore;
+  ctx.beginPath();
+  ctx.moveTo(fist * 0.6, 0);
+  ctx.lineTo(fist + g.barrel, 0);
+  ctx.stroke();
+  if (g.flare) {
+    // The bell of the muzzle.
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.beginPath();
+    ctx.moveTo(fist + g.barrel - 0.3, -g.bore / 2);
+    ctx.lineTo(fist + g.barrel + 0.08, -g.bore * 1.4);
+    ctx.lineTo(fist + g.barrel + 0.08, g.bore * 1.4);
+    ctx.lineTo(fist + g.barrel - 0.3, g.bore / 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** How far back a full draw brings the string. */
+const BOW_DRAW = 0.75;
+
+/** A bow whose grip is at (x, y), bent away from the archer (who is toward -x). `drawn` is 0 slack to 1 full. */
+function drawBow(ctx: CanvasRenderingContext2D, x: number, y: number, drawn: number): void {
+  const half = 0.95; // from the grip to each tip, across
+  const belly = 0.32 + 0.12 * drawn; // how far the tips sit behind the grip: further as it bends
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(70, 52, 34, 0.85)';
+  ctx.lineWidth = 0.04;
+  ctx.beginPath();
+  ctx.moveTo(-belly, -half);
+  ctx.lineTo(-belly - (BOW_DRAW - belly) * drawn, 0);
+  ctx.lineTo(-belly, half);
+  ctx.stroke();
+  ctx.strokeStyle = `rgb(${ITEMS.bow.color})`;
+  ctx.lineWidth = 0.13;
+  ctx.beginPath();
+  ctx.moveTo(-belly, -half);
+  ctx.quadraticCurveTo(belly * 0.9, 0, -belly, half);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** From the fist to the middle of a mace's head. */
+const MACE_LENGTH = 0.8;
+
+/** A mace held in a fist at (x, y), pointing along `angle`. `length` foreshortens it while it is raised. */
+function drawMace(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, fist: number, length = 1): void {
+  const head = fist + MACE_LENGTH * length;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#6b4a2c';
+  ctx.lineWidth = 0.13;
+  ctx.beginPath();
+  ctx.moveTo(fist, 0);
+  ctx.lineTo(head, 0);
+  ctx.stroke();
+  // Flanges round the head, then the head itself.
+  ctx.strokeStyle = '#2a2d34';
+  ctx.lineWidth = 0.09;
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const a = (i * TAU) / 4 + TAU / 8;
+    ctx.moveTo(head, 0);
+    ctx.lineTo(head + Math.cos(a) * 0.3, Math.sin(a) * 0.3);
+  }
+  ctx.stroke();
+  ctx.fillStyle = `rgb(${ITEMS.mace.color})`;
+  ctx.lineWidth = 0.05;
+  ctx.beginPath();
+  ctx.arc(head, 0, 0.2, 0, TAU);
+  ctx.fill();
   ctx.stroke();
   ctx.restore();
 }
@@ -782,6 +990,42 @@ function drawFiringArcs(ctx: CanvasRenderingContext2D, ship: Ship): void {
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** Pistol balls and the like: a dark speck with a short streak behind it. */
+function drawShots(ctx: CanvasRenderingContext2D, game: Game): void {
+  ctx.lineCap = 'round';
+  for (const s of game.shots) {
+    if (ITEMS[s.item].weapon?.style === 'bow') {
+      // An arrow: a pale shaft with a dark head, as long as it has had room to become.
+      const v = Math.hypot(s.vx, s.vy) || 1;
+      const len = Math.min(1.0, s.age * v + 0.3);
+      ctx.strokeStyle = '#4a321c';
+      ctx.lineWidth = 0.07;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x - (s.vx / v) * len, s.y - (s.vy / v) * len);
+      ctx.stroke();
+      ctx.fillStyle = '#3c4048';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 0.09, 0, TAU);
+      ctx.fill();
+      continue;
+    }
+    const pellet = (ITEMS[s.item].weapon?.projectile?.count ?? 1) > 1;
+    // The streak never reaches back past where the shot was loosed.
+    const tail = Math.min(0.03, s.age);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 0.1;
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.lineTo(s.x - s.vx * tail, s.y - s.vy * tail);
+    ctx.stroke();
+    ctx.fillStyle = '#14181c';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, pellet ? 0.08 : 0.13, 0, TAU);
+    ctx.fill();
+  }
 }
 
 function drawBalls(ctx: CanvasRenderingContext2D, game: Game): void {

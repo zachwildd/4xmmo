@@ -6,7 +6,7 @@ import type { Ball, Drop, Game, GameEvent, Player } from '../sim/game.ts';
 import type { Storage } from '../sim/items.ts';
 import { wrapAngle } from '../sim/math.ts';
 import { BOAR, CRAB } from '../sim/monsters.ts';
-import type { Monster, MonsterKind } from '../sim/monsters.ts';
+import type { Monster, MonsterKind, Shot } from '../sim/monsters.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Structure } from '../sim/structures.ts';
 
@@ -16,7 +16,7 @@ import type { Structure } from '../sim/structures.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -76,6 +76,7 @@ export interface Snapshot {
   players: WirePlayer[];
   ships: WireShip[];
   balls: Ball[];
+  shots: Shot[];
   drops: Drop[];
   monsters: WireMonster[];
   /** Sent only when something built or planned has changed; otherwise keep what you have. */
@@ -107,6 +108,7 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     players: game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, character: p.character })),
     ships: game.ships.map(({ hold: _hold, ...s }) => ({ ...s, cls: s.cls.name })),
     balls: game.balls,
+    shots: game.shots,
     drops: game.drops,
     monsters: game.monsters.map((m) => ({ ...m, kind: m.kind.name })),
     structures: withStructures ? game.structures : undefined,
@@ -138,6 +140,7 @@ export function decode(snap: Snapshot, structures: Structure[]): Game {
     character: local.character,
     ships,
     balls: snap.balls,
+    shots: snap.shots,
     events: [],
     ai: new Map(),
     rng: Math.random,
@@ -165,6 +168,7 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
   const monstersA = new Map(a.monsters.map((m) => [m.id, m]));
   const dropsA = new Map(a.drops.map((d) => [d.id, d]));
   const playersA = new Map(a.players.map((p) => [p.id, p]));
+  const shotsA = new Map(a.shots.map((s) => [s.id, s]));
   return {
     ...b,
     ships: b.ships.map((s) => {
@@ -187,7 +191,15 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
       if (!p || Math.hypot(p.x - c.x, p.y - c.y) > 30) return pl;
       return { ...pl, character: { ...c, x: mix(p.x, c.x, t), y: mix(p.y, c.y, t), lx: mix(p.lx, c.lx, t), ly: mix(p.ly, c.ly, t), facing: turn(p.facing, c.facing, t) } };
     }),
-    // Shot has no identity, so it is carried along its own path to the same moment.
+    // A shot seen in both is drawn between the two. One loosed since the earlier picture
+    // is carried back along its path, but no further back than where it was loosed.
+    shots: b.shots.map((s) => {
+      const p = shotsA.get(s.id);
+      if (p) return { ...s, x: mix(p.x, s.x, t), y: mix(p.y, s.y, t), age: mix(p.age, s.age, t) };
+      const back = Math.max(sinceB, -s.age);
+      return { ...s, x: s.x + s.vx * back, y: s.y + s.vy * back, age: s.age + back };
+    }),
+    // Cannon shot has no identity, so it is carried along its own path to the same moment.
     balls: b.balls.map((ball) => ({ ...ball, x: ball.x + ball.vx * sinceB, y: ball.y + ball.vy * sinceB })),
   };
 }

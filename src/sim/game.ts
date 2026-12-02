@@ -4,7 +4,7 @@ import { addItem, BULK_ITEMS, storageStacks } from './items.ts';
 import type { ItemId, Storage } from './items.ts';
 import { approach, makeRng, TAU } from './math.ts';
 import { homeSpawns, spawnMonster, stepLand } from './monsters.ts';
-import type { Monster, MonsterSpawn } from './monsters.ts';
+import type { Monster, MonsterSpawn, Shot } from './monsters.ts';
 import { createCharacter, goOverboard, interact as characterInteract, stepCharacter } from './character.ts';
 import type { Action, Character } from './character.ts';
 import { BRIG, ENEMY_CLASSES } from './classes.ts';
@@ -50,10 +50,12 @@ type Happening =
   | { type: 'thud'; x: number; y: number }
   | { type: 'sunk'; x: number; y: number }
   | { type: 'swing'; x: number; y: number; dir: number; armed: boolean }
+  | { type: 'shoot'; x: number; y: number; dir: number; item: ItemId }
+  | { type: 'shot-spent'; x: number; y: number }
   | { type: 'monster-hit'; x: number; y: number }
   | { type: 'monster-die'; x: number; y: number }
   | { type: 'player-hit'; x: number; y: number }
-  | { type: 'player-die'; x: number; y: number }
+  | { type: 'player-die'; x: number; y: number; player: number }
   | { type: 'docked'; harbor: string }
   | { type: 'cast-off'; harbor: string }
   | { type: 'dock-refused'; harbor: string; reason: DockRefusal }
@@ -112,6 +114,8 @@ export interface Game {
   /** All ships, player included. */
   ships: Ship[];
   balls: Ball[];
+  /** What ranged weapons have loosed and is still in flight. */
+  shots: Shot[];
   events: GameEvent[];
   ai: Map<number, AiState>;
   rng: () => number;
@@ -167,6 +171,7 @@ export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 
     player,
     ships: [player],
     balls: [],
+    shots: [],
     events: [],
     ai: new Map(),
     rng: makeRng(seed),
@@ -203,7 +208,7 @@ export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 
   return game;
 }
 
-/** Give an AI ship a plausible cargo: a few kinds of bulk goods, and now and then a cutlass. */
+/** Give an AI ship a plausible cargo: a few kinds of bulk goods, and now and then a weapon. */
 function loadCargo(game: Game, s: Ship): void {
   const [min, max] = s.cls.cargoCrates;
   let crates = Math.round(min + game.rng() * (max - min));
@@ -214,6 +219,10 @@ function loadCargo(game: Game, s: Ship): void {
     crates -= addItem(s.hold, item, Math.min(n, crates));
   }
   if (game.rng() < 0.5) addItem(s.hold, 'cutlass', 1);
+  if (game.rng() < 0.25) addItem(s.hold, 'mace', 1);
+  if (game.rng() < 0.25) addItem(s.hold, 'pistol', 1);
+  const rarer = game.rng();
+  if (rarer < 0.5) addItem(s.hold, rarer < 0.15 ? 'musket' : rarer < 0.3 ? 'blunderbuss' : 'bow', 1);
 }
 
 /** Put items into the world at a point, scattering outward. */

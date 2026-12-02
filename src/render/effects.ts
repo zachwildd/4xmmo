@@ -1,4 +1,5 @@
 import type { GameEvent } from '../sim/game.ts';
+import { ITEMS } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
 
 interface Particle {
@@ -73,6 +74,22 @@ export class Effects {
         break;
       case 'thud':
         this.burst(e.x, e.y, 4, [2, 7], { life: 0.9, r0: 0.8, r1: 2.6, color: '215, 195, 140', alpha: 0.7, drag: 3 });
+        break;
+      case 'shoot': {
+        // A gun going off: a flash and a puff of powder smoke, more of both from a bigger gun. A bow makes neither.
+        if (ITEMS[e.item].weapon?.style !== 'gun') break;
+        const big = e.item === 'pistol' ? 1 : 1.6;
+        const dx = Math.cos(e.dir);
+        const dy = Math.sin(e.dir);
+        this.add({ x: e.x + dx * 0.3, y: e.y + dy * 0.3, life: 0.07, r0: 0.3 * big, r1: 0.7 * big, color: '255, 215, 120', alpha: 0.95 });
+        for (let i = 0; i < 3 * big; i++) {
+          const v = rand(1.5, 5) * big;
+          this.add({ x: e.x, y: e.y, vx: dx * v + rand(-0.6, 0.6) * big, vy: dy * v + rand(-0.6, 0.6) * big, life: rand(0.9, 1.6), r0: 0.2, r1: rand(0.7, 1.2) * big, color: '228, 228, 222', alpha: 0.5, drag: 3 });
+        }
+        break;
+      }
+      case 'shot-spent':
+        this.burst(e.x, e.y, 3, [0.5, 2], { life: 0.4, r0: 0.12, r1: 0.35, color: '215, 195, 140', alpha: 0.6, drag: 4 });
         break;
       case 'monster-hit':
         this.add({ x: e.x, y: e.y, life: 0.1, r0: 0.5, r1: 1.1, color: '255, 255, 255', alpha: 0.8 });

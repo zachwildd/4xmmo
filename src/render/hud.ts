@@ -203,7 +203,14 @@ const toasts: Toast[] = [];
 const TOAST_MS = 2600;
 
 /** Turn sim events into on-screen messages. Call once per event. */
-export function notify(e: GameEvent): void {
+/** A line of plain text among the messages. */
+export function notifyText(text: string): void {
+  toasts.push({ key: 'text', text, color: TEXT, at: performance.now(), qty: 0 });
+  while (toasts.length > 5) toasts.shift();
+}
+
+/** `me` is your player id: some news is only news to the one it happened to. */
+export function notify(e: GameEvent, me: number): void {
   const now = performance.now();
   if (e.type === 'pickup') {
     const where = e.into === 'hold' ? 'hold' : 'pack';
@@ -226,7 +233,7 @@ export function notify(e: GameEvent): void {
     toasts.push({ key: 'harbor', text: `Docked at ${e.harbor}`, color: TEXT, at: now, qty: 0 });
   } else if (e.type === 'cast-off') {
     toasts.push({ key: 'harbor', text: `Cast off from ${e.harbor}`, color: TEXT, at: now, qty: 0 });
-  } else if (e.type === 'player-die') {
+  } else if (e.type === 'player-die' && e.player === me) {
     toasts.push({ key: 'died', text: 'You were killed. What you carried lies where you fell.', color: BAD, at: now + 1500, qty: 0 });
   }
   while (toasts.length > 5) toasts.shift();

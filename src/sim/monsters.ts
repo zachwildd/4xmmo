@@ -1,8 +1,9 @@
 import type { Character } from './character.ts';
 import { dropItems } from './game.ts';
 import type { Game } from './game.ts';
-import { bestWeapon, storageStacks } from './items.ts';
-import type { ItemId } from './items.ts';
+import { FISTS, storageStacks, wieldedItem } from './items.ts';
+import { ITEMS } from './items.ts';
+import type { ItemId, WeaponDef } from './items.ts';
 import { makeRng, TAU, wrapAngle } from './math.ts';
 import { HOME, islandRadius, nearIsland } from './world.ts';
 import type { Island } from './world.ts';
@@ -115,12 +116,7 @@ export interface MonsterSpawn {
 
 // --- Player combat tuning ----------------------------------------------------------
 export const PLAYER_MAX_HP = 100;
-const FIST_DAMAGE = 6;
-const FIST_REACH = 1.5;
-const BLADE_REACH = 2.3;
-export const SWING_TIME = 0.45; // seconds between swings
-const SWING_ARC = (70 * Math.PI) / 180; // half-angle of the swing
-const FLINCH = 0.2; // metres a monster is shoved by each hit
+// What a swing does (damage, reach, pace, arc, shove) belongs to the weapon: see items.ts.
 const AIM_ASSIST = 1.2; // turn to face a monster this far beyond reach when swinging
 const REGEN_DELAY = 6;
 const REGEN_RATE = 4; // hp per second once out of trouble
@@ -188,7 +184,7 @@ function moveToward(m: Monster, tx: number, ty: number, speed: number, dt: numbe
 }
 
 function killPlayer(game: Game, c: Character): void {
-  game.events.push({ type: 'player-die', x: c.x, y: c.y });
+  game.events.push({ type: 'player-die', x: c.x, y: c.y, player: game.players.find((p) => p.character === c)?.id ?? -1 });
   // Everything they carried is left where they fell.
   for (const { id, qty } of storageStacks(c.pack)) dropItems(game, c.x, c.y, id, qty, 1.2);
   c.pack.items = {};
@@ -308,12 +304,101 @@ function killMonster(game: Game, index: number): void {
   game.monsters.splice(index, 1);
 }
 
-/** The player's swing: hits everything in an arc in front of them. */
+/** Something loosed from a ranged weapon, in flight. It flies straight and level until it hits a creature or is spent. */
+export interface Shot {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  life: number;
+  /** The weapon it came from, which says what it does when it lands. */
+  item: ItemId;
+}
+
+/** Where a shot leaves from: this far in front of the middle of whoever looses it. */
+const MUZZLE = 1.2;
+
+/** A blow has landed on a creature, from the direction (dx, dy). Returns true if it killed it. */
+function strike(game: Game, index: number, weapon: WeaponDef, dx: number, dy: number): boolean {
+  const m = game.monsters[index];
+  m.hp -= weapon.damage;
+  m.sinceHurt = 0;
+  game.events.push({ type: 'monster-hit', x: m.x, y: m.y });
+  if (m.hp <= 0) {
+    killMonster(game, index);
+    return true;
+  }
+  // Being hit always gets its attention, and shoves it back. A light weapon only makes
+  // it flinch: enough to feel the blow land, not enough to push it out of its own reach
+  // and stop it fighting back. A heavy one does stop it, for a moment.
+  const d = Math.hypot(dx, dy) || 1;
+  const facing = m.facing;
+  moveToward(m, m.x + (dx / d) * 2, m.y + (dy / d) * 2, weapon.knockback / (1 / 20), 1 / 20);
+  m.facing = facing; // thrown back, not turned round
+  if (weapon.stagger > 0) {
+    m.timer = m.state === 'recover' ? Math.max(m.timer, weapon.stagger) : weapon.stagger;
+    m.state = 'recover';
+  } else if (m.state === 'idle' || m.state === 'return') m.state = 'chase';
+  return false;
+}
+
+/** Shots fly on, and each stops at the first creature it meets. */
+export function stepShots(game: Game, dt: number): void {
+  for (let i = game.shots.length - 1; i >= 0; i--) {
+    const s = game.shots[i];
+    const step = Math.min(dt, s.life - s.age);
+    const dx = s.vx * step;
+    const dy = s.vy * step;
+    const len2 = dx * dx + dy * dy || 1e-9;
+    // A shot covers most of a creature's width in one step, so test the whole
+    // stretch it crossed, not just where it ended up. The first one along it is hit.
+    let hit = -1;
+    let hitAt = Infinity;
+    for (let j = 0; j < game.monsters.length; j++) {
+      const m = game.monsters[j];
+      const along = Math.max(0, Math.min(1, ((m.x - s.x) * dx + (m.y - s.y) * dy) / len2));
+      if (Math.hypot(s.x + dx * along - m.x, s.y + dy * along - m.y) > m.kind.radius) continue;
+      if (along < hitAt) {
+        hitAt = along;
+        hit = j;
+      }
+    }
+    if (hit >= 0) {
+      strike(game, hit, ITEMS[s.item].weapon!, s.vx, s.vy);
+      game.shots.splice(i, 1);
+      continue;
+    }
+    s.x += dx;
+    s.y += dy;
+    s.age += dt;
+    if (s.age >= s.life) {
+      game.events.push({ type: 'shot-spent', x: s.x, y: s.y });
+      game.shots.splice(i, 1);
+    }
+  }
+}
+
+/** Loose a shot, or a fan of them, the way the character faces. */
+function shoot(game: Game, c: Character, item: ItemId, weapon: WeaponDef): void {
+  const { speed, spread, count = 1 } = weapon.projectile!;
+  const x = c.x + Math.cos(c.facing) * MUZZLE;
+  const y = c.y + Math.sin(c.facing) * MUZZLE;
+  for (let i = 0; i < count; i++) {
+    const dir = c.facing + (game.rng() * 2 - 1) * spread;
+    // Pellets fired together don't fly as one: some are quicker than others. Each still goes as far.
+    const v = speed * (count > 1 ? 0.85 + game.rng() * 0.3 : 1);
+    game.shots.push({ id: game.nextId++, x, y, vx: Math.cos(dir) * v, vy: Math.sin(dir) * v, age: 0, life: (weapon.reach - MUZZLE) / v, item });
+  }
+  game.events.push({ type: 'shoot', x, y, dir: c.facing, item });
+}
+
+/** The player's attack. A swing hits everything in an arc in front of them; a ranged weapon looses a shot. */
 function swing(game: Game, c: Character, aim?: number): void {
-  const weapon = bestWeapon(c.pack);
-  const armed = weapon > 0;
-  const damage = armed ? weapon : FIST_DAMAGE;
-  const reach = armed ? BLADE_REACH : FIST_REACH;
+  const item = wieldedItem(c.pack);
+  const weapon = item ? ITEMS[item].weapon! : FISTS;
+  const { reach } = weapon;
 
   // Turn to where the player aimed. With no aim given, face the nearest thing in range.
   let nearest: Monster | null = null;
@@ -328,29 +413,22 @@ function swing(game: Game, c: Character, aim?: number): void {
   }
   if (nearest) c.facing = Math.atan2(nearest.y - c.y, nearest.x - c.x);
 
-  c.swingCooldown = SWING_TIME;
+  c.swingCooldown = weapon.swingTime;
   c.sinceSwing = 0;
   c.swings++;
-  game.events.push({ type: 'swing', x: c.x, y: c.y, dir: c.facing, armed });
+  if (item && weapon.projectile) {
+    shoot(game, c, item, weapon);
+    return;
+  }
+  game.events.push({ type: 'swing', x: c.x, y: c.y, dir: c.facing, armed: weapon.style !== 'fist' });
 
   for (let i = game.monsters.length - 1; i >= 0; i--) {
     const m = game.monsters[i];
     const dx = m.x - c.x;
     const dy = m.y - c.y;
     if (Math.hypot(dx, dy) - m.kind.radius > reach) continue;
-    if (Math.abs(wrapAngle(Math.atan2(dy, dx) - c.facing)) > SWING_ARC) continue;
-    m.hp -= damage;
-    m.sinceHurt = 0;
-    game.events.push({ type: 'monster-hit', x: m.x, y: m.y });
-    if (m.hp <= 0) {
-      killMonster(game, i);
-      continue;
-    }
-    // Being hit always gets its attention, and makes it flinch: enough to feel the
-    // blow land, not enough to push it out of its own reach and stop it fighting back.
-    const d = Math.hypot(dx, dy) || 1;
-    moveToward(m, m.x + (dx / d) * 2, m.y + (dy / d) * 2, FLINCH / (1 / 20), 1 / 20);
-    if (m.state === 'idle' || m.state === 'return') m.state = 'chase';
+    if (Math.abs(wrapAngle(Math.atan2(dy, dx) - c.facing)) > weapon.arc) continue;
+    strike(game, i, weapon, dx, dy);
   }
 }
 
@@ -368,6 +446,8 @@ export function stepLand(game: Game, dt: number): void {
     if (c.sinceHurt > REGEN_DELAY) c.hp = Math.min(c.maxHp, c.hp + REGEN_RATE * dt);
     if (p.input.attack && c.swingCooldown === 0 && canFight(c)) swing(game, c, Number.isFinite(p.input.aim) ? p.input.aim : undefined);
   }
+
+  stepShots(game, dt);
 
   for (const m of game.monsters) stepMonster(game, m, dt);
 

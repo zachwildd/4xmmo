@@ -8,6 +8,7 @@ import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor 
 import { counterpart, nearContainer, sources, STOREHOUSE_RANGE } from '../src/sim/structures.ts';
 import { demolishBlock } from '../src/sim/structures.ts';
 import { act, inspect, pickAt } from '../src/sim/inspect.ts';
+import { between, encode } from '../src/net/wire.ts';
 import { cancelJob, checkPlacement, jobProgress, markDemolish, markUpgrade, placeGhost, STRUCTURES, SUPPLY_RANGE, supplier, upgradeBlock } from '../src/sim/structures.ts';
 import { createShip, shipSpeed, stepShip, topSpeed } from '../src/sim/ship.ts';
 import { collideShip, getHarbor, HARBORS, HOME, islandInCell, islandRadius, nearIsland, onLand } from '../src/sim/world.ts';
@@ -471,6 +472,183 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const hitsOf = (g: ReturnType<typeof home>) => g.events.filter((e) => e.type === 'monster-hit').length;
   check('fists kill a crab in four hits, a cutlass in one', fists.dead && blade.dead && hitsOf(fists.g) === 4 && hitsOf(blade.g) === 1, `fists ${hitsOf(fists.g)} hits, cutlass ${hitsOf(blade.g)} hit`);
 
+  // A mace against a cutlass. Slower, but a boar it hits never gets its own blow in.
+  {
+    const fight = (weapon: 'cutlass' | 'mace') => {
+      const d = duel(BOAR);
+      addItem(d.g.character.pack, weapon, 1);
+      let t = 0;
+      while (d.g.monsters.includes(d.m) && t < 10) { stepGame(d.g, { turn: 0, attack: true }, STEP); t += STEP; }
+      return { t, hits: hitsOf(d.g), hp: d.g.character.hp };
+    };
+    const blade = fight('cutlass');
+    const mace = fight('mace');
+    check('a mace kills a boar in two blows and takes none; a cutlass needs three and takes one', mace.hits === 2 && mace.hp === 100 && blade.hits === 3 && blade.hp < 100, `mace: ${mace.hits} blows in ${mace.t.toFixed(2)} s, player on ${mace.hp}; cutlass: ${blade.hits} blows in ${blade.t.toFixed(2)} s, player on ${blade.hp}`);
+
+    const pace = (weapon: 'cutlass' | 'mace') => {
+      const g = home();
+      g.monsters.length = 0;
+      addItem(g.character.pack, weapon, 1);
+      run(g, 2, { turn: 0, attack: true });
+      return g.events.filter((e) => e.type === 'swing').length;
+    };
+    check('a mace swings at half the pace of a cutlass', pace('mace') === 3 && pace('cutlass') === 5, `in 2 s: ${pace('mace')} mace swings, ${pace('cutlass')} cutlass swings`);
+
+    // A blow aimed 50 degrees wide of the creature: inside a cutlass's sweep, outside a mace's.
+    const wide = (weapon: 'cutlass' | 'mace') => {
+      const d = duel(CRAB);
+      addItem(d.g.character.pack, weapon, 1);
+      run(d.g, 0.1, { turn: 0, attack: true, aim: -Math.PI / 2 + (50 * Math.PI) / 180 });
+      return hitsOf(d.g);
+    };
+    check('a mace comes down on one spot where a cutlass sweeps', wide('cutlass') === 1 && wide('mace') === 0, `aimed 50 degrees wide: cutlass ${wide('cutlass')} hit, mace ${wide('mace')} hits`);
+
+    // Hit a boar that is part-way through its wind-up: the blow never comes, and it is thrown back.
+    const d = duel(BOAR);
+    addItem(d.g.character.pack, 'mace', 1);
+    let t = 0;
+    while (d.m.state !== 'windup' && t < 5) { stepGame(d.g, { turn: 0 }, STEP); t += STEP; }
+    run(d.g, 0.2);
+    const before = Math.hypot(d.m.x - d.g.character.x, d.m.y - d.g.character.y);
+    run(d.g, STEP, { turn: 0, attack: true });
+    const after = Math.hypot(d.m.x - d.g.character.x, d.m.y - d.g.character.y);
+    const reeling = d.m.state === 'recover';
+    run(d.g, 0.6);
+    check('a mace blow breaks a wind-up and throws the creature back', reeling && after - before > 0.9 && d.g.character.hp === 100 && d.m.state === 'recover', `boar went from winding up to ${reeling ? 'reeling' : d.m.state}, thrown ${(after - before).toFixed(2)} m; player on ${d.g.character.hp} 0.6 s later`);
+
+    const pack = createStorage(d.g.character.pack.capacity);
+    check('there is room on a person for a mace or a cutlass, not both', addItem(pack, 'mace', 1) === 1 && addItem(pack, 'cutlass', 1) === 0, `mace in, then ${storageUsed(pack)}/${pack.capacity} used and no room for a cutlass`);
+  }
+
+  // Ranged weapons: a pistol looses a ball that flies to the first creature in its way.
+  {
+    const spent = (g: ReturnType<typeof home>) => g.events.filter((e) => e.type === 'shot-spent').length;
+    const shotsOf = (g: ReturnType<typeof home>) => g.events.filter((e) => e.type === 'shoot').length;
+    const armed = (kind: typeof CRAB, gap: number) => {
+      const d = duel(kind, gap);
+      addItem(d.g.character.pack, 'pistol', 1);
+      return d;
+    };
+
+    // Well out of a cutlass's reach, and of the boar's notice.
+    const far = armed(BOAR, 13);
+    run(far.g, 0.1, { turn: 0, attack: true });
+    const inFlight = far.g.shots.length;
+    run(far.g, 0.4);
+    check('a pistol ball flies to a boar 13 m off and wounds it', inFlight === 1 && far.g.shots.length === 0 && hitsOf(far.g) === 1 && far.m.hp === BOAR.maxHp - 40 && far.m.state === 'chase', `${inFlight} ball in flight, then ${hitsOf(far.g)} hit; boar on ${far.m.hp}/${BOAR.maxHp} and gone to ${far.m.state}`);
+
+    const fight = (gap: number) => {
+      const d = armed(BOAR, gap);
+      let t = 0;
+      while (d.g.monsters.includes(d.m) && t < 20) { stepGame(d.g, { turn: 0, attack: true }, STEP); t += STEP; }
+      return { t, shots: shotsOf(d.g), hp: d.g.character.hp };
+    };
+    const long = fight(14);
+    const close = fight(3);
+    check('two pistol balls kill a boar three seconds apart; up close it gets a blow in between them', long.shots === 2 && close.shots === 2 && long.t > 3 && close.hp < long.hp && long.hp <= 100, `from 14 m: ${long.shots} shots, ${long.t.toFixed(2)} s, player on ${long.hp}; from 3 m: ${close.shots} shots, ${close.t.toFixed(2)} s, player on ${close.hp}`);
+
+    const pace = home();
+    pace.monsters.length = 0;
+    addItem(pace.character.pack, 'pistol', 1);
+    run(pace, 6.5, { turn: 0, attack: true });
+    check('a pistol takes three seconds to reload, and a ball that meets nothing is spent at 16 m', shotsOf(pace) === 3 && spent(pace) === 3, `${shotsOf(pace)} shots in 6.5 s, ${spent(pace)} spent`);
+
+    const beyond = armed(CRAB, 17);
+    run(beyond.g, 1, { turn: 0, attack: true, aim: -Math.PI / 2 });
+    check('a creature beyond range is not hit', hitsOf(beyond.g) === 0 && spent(beyond.g) === 1, `crab 17 m off: ${hitsOf(beyond.g)} hits, ${spent(beyond.g)} ball spent short of it`);
+
+    // Two crabs in a line: the ball stops in the first.
+    const line = armed(CRAB, 5);
+    line.g.monsterSpawns.push({ kind: CRAB, x: line.m.x, y: line.m.y - 3, respawn: 0 });
+    const behind = spawnMonster(line.g, line.g.monsterSpawns.length - 1);
+    run(line.g, 0.5, { turn: 0, attack: true, aim: -Math.PI / 2 });
+    check('a ball stops in the first creature it meets', !line.g.monsters.includes(line.m) && behind.hp === CRAB.maxHp && spent(line.g) === 0, `near crab ${line.g.monsters.includes(line.m) ? 'alive' : 'dead'}, the one behind on ${behind.hp}/${CRAB.maxHp}`);
+
+    // A pistol is no club: something beside you, not in the line of fire, is untouched.
+    const beside = armed(CRAB, 1.2);
+    run(beside.g, 0.3, { turn: 0, attack: true, aim: 0 });
+    check('a pistol only hurts what the ball hits', hitsOf(beside.g) === 0 && shotsOf(beside.g) === 1, `crab at arm's length, pistol fired past it: ${hitsOf(beside.g)} hits`);
+
+    // With no aim given, the shooter turns to the nearest creature in range.
+    const auto = armed(CRAB, 9);
+    auto.g.character.facing = 1;
+    run(auto.g, 0.5, { turn: 0, attack: true });
+    check('an unaimed shot turns to the nearest creature in range', !auto.g.monsters.includes(auto.m), `crab 9 m off, shooter facing away: ${auto.g.monsters.includes(auto.m) ? 'missed' : 'killed'}`);
+
+    // Online, a ball is drawn between the two latest pictures of it, and one just loosed never appears behind the muzzle.
+    const net = armed(CRAB, 15);
+    const cy = net.g.character.y;
+    run(net.g, 0.02, { turn: 0, attack: true, aim: -Math.PI / 2 });
+    const a = structuredClone(encode(net.g, net.g.local, 1, 0, [], false));
+    run(net.g, 0.05);
+    const b = structuredClone(encode(net.g, net.g.local, 2, 0, [], false));
+    const mid = between(a, b, 0.5, -0.025).shots[0];
+    const fresh = between({ ...a, shots: [] }, a, 0, -0.05).shots[0];
+    check('a ball in flight is drawn half-way between two snapshots, and never behind the muzzle', Math.abs(mid.y - (a.shots[0].y + b.shots[0].y) / 2) < 1e-9 && Math.abs(mid.age - (a.shots[0].age + b.shots[0].age) / 2) < 1e-9 && fresh.age >= 0 && cy - fresh.y >= 1.2 - 1e-9, `half-way: ${(cy - mid.y).toFixed(2)} m out (snapshots at ${(cy - a.shots[0].y).toFixed(2)} and ${(cy - b.shots[0].y).toFixed(2)}); newly loosed and wound back 50 ms: ${(cy - fresh.y).toFixed(2)} m out`);
+  }
+
+  // The other ranged weapons, each against a boar and each at what it is for.
+  {
+    const shotsOf = (g: ReturnType<typeof home>) => g.events.filter((e) => e.type === 'shoot').length;
+    const fight = (weapon: 'musket' | 'blunderbuss' | 'bow' | 'pistol', gap: number) => {
+      const d = duel(BOAR, gap);
+      addItem(d.g.character.pack, weapon, 1);
+      let t = 0;
+      while (d.g.monsters.includes(d.m) && t < 30) { stepGame(d.g, { turn: 0, attack: true, aim: -Math.PI / 2 }, STEP); t += STEP; }
+      return { t, shots: shotsOf(d.g), hits: hitsOf(d.g), hp: d.g.character.hp, dead: !d.g.monsters.includes(d.m) };
+    };
+
+    const musket = fight('musket', 28);
+    const pistolFar = fight('pistol', 28);
+    check('a musket fells a boar with one ball from 28 m, where a pistol cannot reach', musket.dead && musket.shots === 1 && musket.hp === 100 && !pistolFar.dead && pistolFar.hits === 0, `musket: ${musket.shots} shot, ${musket.t.toFixed(2)} s; pistol: ${pistolFar.shots} shots in ${pistolFar.t.toFixed(0)} s, ${pistolFar.hits} hits`);
+
+    const reload = home();
+    reload.monsters.length = 0;
+    addItem(reload.character.pack, 'musket', 1);
+    run(reload, 9, { turn: 0, attack: true });
+    check('a musket takes five seconds to reload', shotsOf(reload) === 2, `${shotsOf(reload)} shots in 9 s`);
+
+    // A blunderbuss: every pellet lands at arm's length, few at the end of its range.
+    const volley = (gap: number) => {
+      const d = duel(BOAR, gap);
+      addItem(d.g.character.pack, 'blunderbuss', 1);
+      run(d.g, 0.02, { turn: 0, attack: true, aim: -Math.PI / 2 });
+      const loosed = d.g.shots.length + hitsOf(d.g);
+      run(d.g, 0.5);
+      return { loosed, hits: hitsOf(d.g), dead: !d.g.monsters.includes(d.m) };
+    };
+    const near = volley(1.2);
+    const mid = volley(5.5);
+    check('a blunderbuss looses six pellets: all land and kill a boar at arm\'s length, fewer land at 5.5 m', near.loosed === 6 && near.dead && near.hits === 6 && mid.hits < 6 && !mid.dead, `at 1.2 m: ${near.hits} of ${near.loosed} hit, boar ${near.dead ? 'dead' : 'alive'}; at 5.5 m: ${mid.hits} of ${mid.loosed} hit`);
+
+    // Its fan catches several creatures at once.
+    {
+      const d = duel(CRAB, 4.5);
+      addItem(d.g.character.pack, 'blunderbuss', 1);
+      const others = [-1.4, 1.4].map((dx) => {
+        d.g.monsterSpawns.push({ kind: CRAB, x: d.m.x + dx, y: d.m.y, respawn: 0 });
+        return spawnMonster(d.g, d.g.monsterSpawns.length - 1);
+      });
+      run(d.g, 0.5, { turn: 0, attack: true, aim: -Math.PI / 2 });
+      const hurt = [d.m, ...others].filter((m) => m.hp < CRAB.maxHp || !d.g.monsters.includes(m)).length;
+      check('one blunderbuss blast hurts more than one creature', hurt >= 2, `${hurt} of 3 crabs standing abreast were hit`);
+    }
+
+    const bow = fight('bow', 18);
+    const bowPace = home();
+    bowPace.monsters.length = 0;
+    addItem(bowPace.character.pack, 'bow', 1);
+    run(bowPace, 4.1, { turn: 0, attack: true });
+    check('a bow looses an arrow every 0.8 s and takes five to kill a boar', shotsOf(bowPace) === 6 && bow.dead && bow.hits === 5, `${shotsOf(bowPace)} arrows in 4.1 s; boar from 18 m: ${bow.hits} hits, ${bow.t.toFixed(2)} s, player on ${bow.hp}`);
+
+    // Each of these is a whole armful.
+    const fits = (a: 'musket' | 'blunderbuss' | 'bow' | 'pistol', b: 'cutlass' | 'pistol') => {
+      const pack = createStorage(home().character.pack.capacity);
+      return addItem(pack, a, 1) === 1 && addItem(pack, b, 1) === 1;
+    };
+    check('no ranged weapon can be carried with a second weapon', !fits('musket', 'cutlass') && !fits('blunderbuss', 'cutlass') && !fits('bow', 'cutlass') && !fits('pistol', 'cutlass') && !fits('bow', 'pistol'), 'musket 9, blunderbuss 8, bow 6, pistol 6, cutlass 6, in a pack of 10');
+  }
+
   // The crab dropped something, and walking onto it picks it up.
   {
     const g = blade.g;
@@ -486,9 +664,11 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     check('a dead monster drops loot the player can pick up on foot', meat >= 1 && g.drops.length === 0 && (c.pack.items.crabmeat ?? 0) === meat && c.pack.items.cutlass === 1, `dropped ${dropped} item(s); pack now holds ${storageUsed(c.pack)}/${c.pack.capacity}`);
 
     // Carry it down the pier and aboard: the loot goes into the hold, the sword stays on you.
+    // Step onto the line of the pier first: the loot may have lain to one side of it, and a
+    // straight line from there to the far end goes through the water on the wrong side.
     t = 0;
     while (availableAction(c, g.player) !== 'board' && t < 40) {
-      stepGame(g, { turn: 0, moveX: HOME.pier.x1 - c.x, moveY: HOME.pier.y1 - c.y }, STEP);
+      stepGame(g, { turn: 0, moveX: (HOME.pier.x1 - c.x) * 20, moveY: HOME.pier.y1 - c.y }, STEP);
       t += STEP;
     }
     interact(g);
