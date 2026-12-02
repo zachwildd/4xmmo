@@ -10,7 +10,7 @@ import { islandRadius, nearIsland, onLand } from './world.ts';
 //                  so the character is carried along as the ship moves and turns
 //   in the world - walking on islands and swimming everywhere else
 
-export const WALK_SPEED = 5; // m/s
+export const WALK_SPEED = 6.5; // m/s
 export const SWIM_SPEED = 2.2;
 export const DECK_SPEED = 3; // decks are small; a slower pace is easier to control
 const WALK_ACCEL = 30; // m/s^2 - feet grip

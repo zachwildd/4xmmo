@@ -1,6 +1,6 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
 import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
-import { availableAction, goOverboard } from '../src/sim/character.ts';
+import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
 import { createGame, GUN_RANGE, interact, orderFire, stepGame } from '../src/sim/game.ts';
 import { createShip, shipSpeed, stepShip } from '../src/sim/ship.ts';
 import { windAt } from '../src/sim/wind.ts';
@@ -323,7 +323,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       if (!c.swimming) { walked = true; topWalk = Math.max(topWalk, Math.hypot(c.vx, c.vy)); }
       else if (walked) swamAfter = true;
     }
-    check('swim to an island, walk across it, swim off the far side', wasSwimmingFirst && walked && swamAfter && Math.abs(topWalk - 5) < 0.05, `walk speed ${topWalk.toFixed(2)} m/s`);
+    check('swim to an island, walk across it, swim off the far side', wasSwimmingFirst && walked && swamAfter && Math.abs(topWalk - WALK_SPEED) < 0.05, `walk speed ${topWalk.toFixed(2)} m/s`);
   }
 }
 
