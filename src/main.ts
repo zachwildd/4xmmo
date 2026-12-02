@@ -42,8 +42,8 @@ const help = document.getElementById('help')!;
 const HELP = {
   ship:
     '<b>W / S</b> raise / lower sails · <b>A / D</b> rudder · <b>Q / E</b> fire port / starboard · ' +
-    '<b>Space</b> fire both · <b>F</b> leave the helm · <b>Scroll</b> zoom · <b>R</b> reset',
-  deck: '<b>W A S D</b> walk the deck · <b>F</b> take the helm (at the wheel) or jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
+    '<b>Space</b> fire both · <b>F</b> leave the helm · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
+  deck: '<b>W A S D</b> walk the deck · <b>F</b> take the helm (at the wheel) · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
   foot: '<b>W A S D</b> walk / swim · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
 };
 function refreshHelp(): void {
@@ -52,6 +52,9 @@ function refreshHelp(): void {
 refreshHelp();
 
 // --- Input ------------------------------------------------------------------
+// Tap F for the context action; hold it to jump overboard from anywhere aboard.
+const HOLD_MS = 450;
+let fDownAt: number | null = null;
 const held = new Set<string>();
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -83,8 +86,13 @@ window.addEventListener('keydown', (e) => {
       }
       break;
     case 'KeyF':
-      interact(game);
-      refreshHelp();
+      // Aboard, F waits to see if it is a tap or a hold. In the water there is
+      // nothing to hold for, so it acts at once.
+      if (game.character.aboard) fDownAt = performance.now();
+      else {
+        interact(game);
+        refreshHelp();
+      }
       break;
     case 'KeyR':
       game = createGame();
@@ -94,8 +102,32 @@ window.addEventListener('keydown', (e) => {
       break;
   }
 });
-window.addEventListener('keyup', (e) => held.delete(e.code));
-window.addEventListener('blur', () => held.clear());
+window.addEventListener('keyup', (e) => {
+  held.delete(e.code);
+  // Released before the hold completed: it was a tap, so do the usual context action.
+  if (e.code === 'KeyF' && fDownAt !== null) {
+    fDownAt = null;
+    interact(game);
+    refreshHelp();
+  }
+});
+window.addEventListener('blur', () => {
+  held.clear();
+  fDownAt = null;
+});
+
+/** 0..1 progress of the hold-F-to-jump gesture. Jumps when it completes. */
+function updateHold(now: number): number {
+  if (fDownAt === null) return 0;
+  const p = (now - fDownAt) / HOLD_MS;
+  if (p < 1) return p;
+  fDownAt = null;
+  if (game.character.aboard) {
+    goOverboard(game.character, game.player);
+    refreshHelp();
+  }
+  return 0;
+}
 window.addEventListener(
   'wheel',
   (e) => {
@@ -180,6 +212,7 @@ function frame(now: number): void {
   const frameDt = Math.min(0.1, (now - last) / 1000);
   last = now;
   acc += frameDt;
+  const hold = updateHold(now);
 
   while (acc >= STEP) {
     step(readInput());
@@ -199,7 +232,7 @@ function frame(now: number): void {
 
   const wind = windAt(game.time);
   drawScene(ctx, width, height, dpr, cam, game, wind, wakes, effects);
-  drawHud(ctx, width, height, dpr, game, wind, cam);
+  drawHud(ctx, width, height, dpr, game, wind, cam, hold);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

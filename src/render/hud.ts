@@ -40,6 +40,8 @@ export function drawHud(
   game: Game,
   wind: Wind,
   cam: Camera,
+  /** 0..1 progress of the hold-to-jump-overboard gesture. */
+  hold = 0,
 ): void {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = game.player;
@@ -61,7 +63,9 @@ export function drawHud(
   }
   // Say what F will do, except at the helm where the help bar already covers it.
   const action = availableAction(c, ship);
-  if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
+  // While F is being held, show the jump filling up instead.
+  if (hold > 0.15 && c.aboard) drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL.overboard, hold);
+  else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
 
   ctx.fillStyle = PANEL;
   ctx.beginPath();
@@ -175,7 +179,14 @@ function drawFootPanel(
 }
 
 /** A key-cap hint for something the player can do right now. */
-function drawPrompt(ctx: CanvasRenderingContext2D, cx: number, cy: number, key: string, text: string): void {
+function drawPrompt(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  key: string,
+  text: string,
+  progress = 0,
+): void {
   ctx.font = `600 14px ${FONT}`;
   const tw = ctx.measureText(text).width;
   const W = tw + 62;
@@ -183,6 +194,13 @@ function drawPrompt(ctx: CanvasRenderingContext2D, cx: number, cy: number, key: 
   ctx.beginPath();
   ctx.roundRect(cx - W / 2, cy - 18, W, 36, 10);
   ctx.fill();
+  if (progress > 0) {
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = 'rgba(127, 224, 255, 0.35)';
+    ctx.fillRect(cx - W / 2, cy - 18, W * Math.min(1, progress), 36);
+    ctx.restore();
+  }
   ctx.fillStyle = TEXT;
   ctx.beginPath();
   ctx.roundRect(cx - W / 2 + 10, cy - 11, 24, 22, 5);
