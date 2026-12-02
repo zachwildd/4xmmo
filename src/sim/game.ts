@@ -1,5 +1,7 @@
 import { aiTurn } from './ai.ts';
 import type { AiState } from './ai.ts';
+import { addItem, BULK_ITEMS, storageStacks } from './items.ts';
+import type { ItemId, Storage } from './items.ts';
 import { approach, makeRng, TAU } from './math.ts';
 import { createCharacter, interact as characterInteract, stepCharacter } from './character.ts';
 import type { Action, Character } from './character.ts';
@@ -38,7 +40,31 @@ export type GameEvent =
   | { type: 'splash'; x: number; y: number }
   | { type: 'hit'; x: number; y: number }
   | { type: 'thud'; x: number; y: number }
-  | { type: 'sunk'; x: number; y: number };
+  | { type: 'sunk'; x: number; y: number }
+  | { type: 'pickup'; item: ItemId; qty: number; into: 'hold' | 'pack' }
+  | { type: 'no-room'; item: ItemId; into: 'hold' | 'pack' };
+
+/** Items floating in the sea (or lying on the ground), waiting to be picked up. */
+export interface Drop {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  item: ItemId;
+  qty: number;
+  age: number;
+  /** Game time we last told the player this wouldn't fit, so we don't nag every step. */
+  refusedAt: number;
+}
+
+/** How long a drop floats before it sinks for good. */
+export const DROP_LIFE = 300;
+/** Most units in one floating bundle; bigger stacks spill as several. */
+const DROP_STACK = 6;
+/** A fresh drop can't be collected until it has had a moment to scatter. */
+const DROP_SETTLE = 0.8;
+const CHARACTER_REACH = 1.6;
 
 export interface Game {
   time: number;
@@ -54,6 +80,7 @@ export interface Game {
   maxEnemies: number;
   kills: number;
   nextId: number;
+  drops: Drop[];
   /** The player's body: at the helm of `player`, or walking / swimming in the world. */
   character: Character;
 }
@@ -91,6 +118,7 @@ export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 
     maxEnemies: ENEMY_CLASSES.length,
     kills: 0,
     nextId: 1,
+    drops: [],
     character: createCharacter(player),
   };
   if (atHome) {
@@ -106,6 +134,47 @@ export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 
   // Start with one of each so every class is on show.
   for (const cls of ENEMY_CLASSES) spawnEnemy(game, cls);
   return game;
+}
+
+/** Give an AI ship a plausible cargo: a few kinds of bulk goods, and now and then a cutlass. */
+function loadCargo(game: Game, s: Ship): void {
+  const [min, max] = s.cls.cargoCrates;
+  let crates = Math.round(min + game.rng() * (max - min));
+  const kinds = 2 + Math.floor(game.rng() * 2);
+  for (let k = kinds; k > 0 && crates > 0; k--) {
+    const item = BULK_ITEMS[Math.floor(game.rng() * BULK_ITEMS.length)];
+    const n = k === 1 ? crates : Math.max(1, Math.round((crates / k) * (0.6 + game.rng() * 0.8)));
+    crates -= addItem(s.hold, item, Math.min(n, crates));
+  }
+  if (game.rng() < 0.5) addItem(s.hold, 'cutlass', 1);
+}
+
+/** Put items into the world at a point, scattering outward. */
+export function dropItems(game: Game, x: number, y: number, item: ItemId, qty: number, scatter = 6): void {
+  while (qty > 0) {
+    const n = Math.min(qty, DROP_STACK);
+    qty -= n;
+    const a = game.rng() * TAU;
+    const r = game.rng() * scatter;
+    const v = scatter > 0 ? 1 + game.rng() * 3 : 0;
+    game.drops.push({
+      id: game.nextId++,
+      x: x + Math.cos(a) * r,
+      y: y + Math.sin(a) * r,
+      vx: Math.cos(a) * v,
+      vy: Math.sin(a) * v,
+      item,
+      qty: n,
+      age: 0,
+      refusedAt: -99,
+    });
+  }
+}
+
+/** Everything in a container goes into the world. Called when its owner dies. */
+function spill(game: Game, from: Storage, x: number, y: number, scatter: number): void {
+  for (const { id, qty } of storageStacks(from)) dropItems(game, x, y, id, qty, scatter);
+  from.items = {};
 }
 
 function pickClass(game: Game): ShipClass {
@@ -134,6 +203,7 @@ function spawnEnemy(game: Game, cls: ShipClass = pickClass(game)): void {
   const s = createShip(x, y, game.nextId++, cls);
   s.heading = game.rng() * TAU - Math.PI;
   s.sail = s.sailNotch / SAIL_NOTCHES;
+  loadCargo(game, s);
   game.ships.push(s);
   game.ai.set(s.id, { course: s.heading, timer: 0 });
 }
@@ -190,13 +260,13 @@ function fireGun(game: Game, ship: Ship, side: Side, gunX: number): void {
   game.events.push({ type: 'fire', x, y, dir });
 }
 
-function pointInHull(s: Ship, x: number, y: number): boolean {
+function pointInHull(s: Ship, x: number, y: number, grow = 0.5): boolean {
   const fx = Math.cos(s.heading);
   const fy = Math.sin(s.heading);
   const dx = x - s.x;
   const dy = y - s.y;
-  const lx = (dx * fx + dy * fy) / (s.cls.length / 2);
-  const ly = (-dx * fy + dy * fx) / (s.cls.beam / 2 + 0.5);
+  const lx = (dx * fx + dy * fy) / (s.cls.length / 2 + grow);
+  const ly = (-dx * fy + dy * fx) / (s.cls.beam / 2 + grow);
   return lx * lx + ly * ly < 1;
 }
 
@@ -216,6 +286,7 @@ function stepBalls(game: Game, dt: number): void {
         s.hp = 0;
         s.sinking = 1e-6;
         game.events.push({ type: 'sunk', x: s.x, y: s.y });
+        spill(game, s.hold, s.x, s.y, s.cls.length * 0.35);
         if (b.owner === game.player.id) game.kills++;
       }
       done = true;
@@ -230,6 +301,49 @@ function stepBalls(game: Game, dt: number): void {
       done = true;
     }
     if (done) game.balls.splice(i, 1);
+  }
+}
+
+/**
+ * Floating items drift to a stop, and are collected by whoever passes over them:
+ * a ship with the player aboard takes them into its hold; a player on their own
+ * takes them into their pack. Whatever doesn't fit stays in the water.
+ */
+function stepDrops(game: Game, dt: number): void {
+  const c = game.character;
+  const ship = game.player;
+  const drag = Math.max(0, 1 - 0.8 * dt);
+  for (let i = game.drops.length - 1; i >= 0; i--) {
+    const d = game.drops[i];
+    d.age += dt;
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.vx *= drag;
+    d.vy *= drag;
+    if (d.age > DROP_LIFE) {
+      game.drops.splice(i, 1);
+      continue;
+    }
+    if (d.age < DROP_SETTLE) continue;
+
+    let into: 'hold' | 'pack' | null = null;
+    if (c.aboard) {
+      if (ship.sinking === 0 && pointInHull(ship, d.x, d.y, 1.5)) into = 'hold';
+    } else if (Math.hypot(c.x - d.x, c.y - d.y) < CHARACTER_REACH) {
+      into = 'pack';
+    }
+    if (!into) continue;
+
+    const took = addItem(into === 'hold' ? ship.hold : c.pack, d.item, d.qty);
+    if (took > 0) {
+      d.qty -= took;
+      game.events.push({ type: 'pickup', item: d.item, qty: took, into });
+    }
+    if (d.qty <= 0) game.drops.splice(i, 1);
+    else if (game.time - d.refusedAt > 4) {
+      d.refusedAt = game.time;
+      game.events.push({ type: 'no-room', item: d.item, into });
+    }
   }
 }
 
@@ -297,6 +411,7 @@ export function stepGame(game: Game, input: PlayerInput, dt: number): void {
   separateShips(game);
   stepCharacter(game.character, { moveX: input.moveX ?? 0, moveY: input.moveY ?? 0 }, game.player, game.ships, dt);
   stepBalls(game, dt);
+  stepDrops(game, dt);
 
   for (let i = game.ships.length - 1; i >= 0; i--) {
     const s = game.ships[i];

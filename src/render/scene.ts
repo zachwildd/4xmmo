@@ -1,7 +1,8 @@
 import { CHARACTER_RADIUS, helmPosition } from '../sim/character.ts';
 import type { Character } from '../sim/character.ts';
-import { GUN_RANGE, GUN_SPREAD, SINK_TIME } from '../sim/game.ts';
-import type { Game } from '../sim/game.ts';
+import { DROP_LIFE, GUN_RANGE, GUN_SPREAD, SINK_TIME } from '../sim/game.ts';
+import type { Drop, Game } from '../sim/game.ts';
+import { ITEMS } from '../sim/items.ts';
 import { hash2, TAU, wrapAngle } from '../sim/math.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Wind } from '../sim/wind.ts';
@@ -78,6 +79,9 @@ export function drawScene(
     drawDecor(ctx, isl, x0, y0, x1, y1);
   }
   for (const pier of PIERS) drawPier(ctx, pier);
+  for (const d of game.drops) {
+    if (d.x > x0 - 5 && d.x < x1 + 5 && d.y > y0 - 5 && d.y < y1 + 5) drawDrop(ctx, d, t, cam.zoom);
+  }
   if (game.character.atHelm) drawFiringArcs(ctx, game.player);
   for (const ship of game.ships) {
     drawShip(ctx, ship, wind, t, ship === game.player ? PLAYER : ENEMY);
@@ -85,6 +89,63 @@ export function drawScene(
   drawCharacter(ctx, game.character, t);
   drawBalls(ctx, game);
   effects.draw(ctx);
+}
+
+/** Floating loot: a crate banded in the cargo's colour, or the object itself on a bit of wreckage. */
+function drawDrop(ctx: CanvasRenderingContext2D, d: Drop, t: number, zoom: number): void {
+  const def = ITEMS[d.item];
+  const fade = Math.min(1, (DROP_LIFE - d.age) / 10, d.age / 0.4);
+  const bob = Math.sin(t * 2 + d.id) * 0.12;
+  // Crates grow a little with what's in them, and never get too small to spot from the helm.
+  const size = Math.max(def.bulk ? 1.5 + 0.12 * d.qty : 1.3, 7 / zoom);
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.translate(d.x, d.y);
+
+  // A pulsing ring so loot reads against the waves.
+  const pulse = (t * 0.6 + d.id * 0.37) % 1;
+  ctx.strokeStyle = `rgba(255, 244, 200, ${0.6 * (1 - pulse)})`;
+  ctx.lineWidth = Math.max(0.1, 1 / zoom);
+  ctx.beginPath();
+  ctx.arc(0, 0, size * (0.8 + 1.1 * pulse), 0, TAU);
+  ctx.stroke();
+
+  ctx.rotate(d.id * 1.7 + bob * 0.5);
+  const s = size * (1 + bob * 0.3);
+  if (def.bulk) {
+    ctx.fillStyle = 'rgba(0, 20, 35, 0.25)';
+    ctx.fillRect(-s / 2 + 0.2, -s / 2 + 0.25, s, s);
+    ctx.fillStyle = '#8a6238';
+    ctx.fillRect(-s / 2, -s / 2, s, s);
+    ctx.fillStyle = `rgb(${def.color})`;
+    ctx.fillRect(-s / 2, -s * 0.17, s, s * 0.34);
+    ctx.strokeStyle = '#4a3220';
+    ctx.lineWidth = s * 0.08;
+    ctx.strokeRect(-s / 2, -s / 2, s, s);
+  } else {
+    // A plank with the thing lying on it: blade, guard, grip.
+    ctx.fillStyle = '#8a6238';
+    ctx.fillRect(-s * 0.7, -s * 0.28, s * 1.4, s * 0.56);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = `rgb(${def.color})`;
+    ctx.lineWidth = s * 0.13;
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.2, 0);
+    ctx.lineTo(s * 0.6, 0);
+    ctx.stroke();
+    ctx.strokeStyle = '#d8a93a';
+    ctx.lineWidth = s * 0.12;
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.22, -s * 0.2);
+    ctx.lineTo(-s * 0.22, s * 0.2);
+    ctx.stroke();
+    ctx.strokeStyle = '#3a2616';
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.5, 0);
+    ctx.lineTo(-s * 0.26, 0);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 /** A plank walkway on posts. */

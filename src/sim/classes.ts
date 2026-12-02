@@ -21,6 +21,10 @@ export interface ShipClass {
   behaviour: Behaviour;
   /** Relative chance of this class being picked when an enemy spawns. */
   spawnWeight: number;
+  /** Cargo space in the hold (a crate of bulk goods takes 5). */
+  holdCapacity: number;
+  /** How many crates an AI ship of this class typically carries: [min, max]. */
+  cargoCrates: [number, number];
 }
 
 /** Small, quick and nimble, but fragile. Runs when you get close. */
@@ -36,6 +40,8 @@ export const SLOOP: ShipClass = {
   masts: [{ x: 1.5, yard: 6 }],
   behaviour: 'flee',
   spawnWeight: 4,
+  holdCapacity: 100,
+  cargoCrates: [4, 9],
 };
 
 /** The all-rounder. Also what the player sails. */
@@ -54,6 +60,8 @@ export const BRIG: ShipClass = {
   ],
   behaviour: 'wander',
   spawnWeight: 4,
+  holdCapacity: 250,
+  cargoCrates: [12, 24],
 };
 
 /** Huge, slow and very hard to sink. Holds its course. */
@@ -73,6 +81,8 @@ export const GALLEON: ShipClass = {
   ],
   behaviour: 'steady',
   spawnWeight: 2,
+  holdCapacity: 800,
+  cargoCrates: [40, 70],
 };
 
 export const ENEMY_CLASSES: ShipClass[] = [SLOOP, BRIG, GALLEON];

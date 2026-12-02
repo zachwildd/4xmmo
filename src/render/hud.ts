@@ -1,7 +1,9 @@
 import { availableAction } from '../sim/character.ts';
 import type { Action } from '../sim/character.ts';
 import type { Character } from '../sim/character.ts';
-import type { Game } from '../sim/game.ts';
+import type { Game, GameEvent } from '../sim/game.ts';
+import { ITEMS, storageStacks, storageUsed } from '../sim/items.ts';
+import type { Storage } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
 import { SAIL_NOTCHES, shipSpeed } from '../sim/ship.ts';
 import type { Ship } from '../sim/ship.ts';
@@ -67,6 +69,9 @@ export function drawHud(
   if (hold > 0.15 && c.aboard) drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL.overboard, hold);
   else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
 
+  drawCargo(ctx, w - 16 - 190, 204, ship.hold, c.pack);
+  drawToasts(ctx, w / 2, h - 116);
+
   ctx.fillStyle = PANEL;
   ctx.beginPath();
   ctx.roundRect(16, 16, 96, 30, 8);
@@ -76,6 +81,119 @@ export function drawHud(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(`Sunk: ${game.kills}`, 30, 32);
+}
+
+// --- Cargo ---------------------------------------------------------------------
+
+/** The ship's hold and what the player carries, one under the other. */
+function drawCargo(ctx: CanvasRenderingContext2D, x: number, y: number, hold: Storage, pack: Storage): void {
+  const W = 190;
+  const ROW = 18;
+  const sections: [string, Storage][] = [["SHIP'S HOLD", hold], ['ON YOU', pack]];
+  const height = (s: Storage) => 40 + Math.max(1, storageStacks(s).length) * ROW;
+  const H = sections.reduce((sum, [, s]) => sum + height(s), 0) + 4;
+  ctx.fillStyle = PANEL;
+  ctx.beginPath();
+  ctx.roundRect(x, y, W, H, 10);
+  ctx.fill();
+
+  let top = y;
+  for (const [title, s] of sections) {
+    const px = x + 14;
+    const used = storageUsed(s);
+    const full = used >= s.capacity;
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = DIM;
+    ctx.font = `600 10px ${FONT}`;
+    ctx.fillText(title, px, top + 20);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = full ? WARN : DIM;
+    ctx.fillText(`${used} / ${s.capacity}`, x + W - 14, top + 20);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.fillRect(px, top + 26, W - 28, 4);
+    ctx.fillStyle = full ? WARN : TEXT;
+    ctx.fillRect(px, top + 26, (W - 28) * Math.min(1, used / s.capacity), 4);
+
+    const stacks = storageStacks(s);
+    ctx.font = `13px ${FONT}`;
+    let ry = top + 48;
+    if (stacks.length === 0) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = DIM;
+      ctx.fillText('Empty', px, ry);
+    }
+    for (const { id, qty } of stacks) {
+      const def = ITEMS[id];
+      ctx.fillStyle = `rgb(${def.color})`;
+      ctx.fillRect(px, ry - 9, 9, 9);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = TEXT;
+      ctx.fillText(def.name, px + 16, ry);
+      ctx.textAlign = 'right';
+      ctx.fillText(`${qty}`, x + W - 14, ry);
+      ry += ROW;
+    }
+    top += height(s);
+  }
+}
+
+// --- Toasts ----------------------------------------------------------------------
+// Short messages that float up from the bottom of the screen, e.g. "+3 Timber".
+
+interface Toast {
+  key: string;
+  text: string;
+  color: string;
+  at: number;
+  qty: number;
+}
+const toasts: Toast[] = [];
+const TOAST_MS = 2600;
+
+/** Turn sim events into on-screen messages. Call once per event. */
+export function notify(e: GameEvent): void {
+  const now = performance.now();
+  if (e.type === 'pickup') {
+    const where = e.into === 'hold' ? 'hold' : 'pack';
+    const key = `${e.item}:${e.into}`;
+    // Sailing through a cluster of crates should read as one growing number.
+    const last = toasts.find((t) => t.key === key && now - t.at < 1200);
+    const qty = (last?.qty ?? 0) + e.qty;
+    const text = `+${qty} ${ITEMS[e.item].name}  →  ${where}`;
+    if (last) Object.assign(last, { qty, text, at: now });
+    else toasts.push({ key, text, color: TEXT, at: now, qty });
+  } else if (e.type === 'no-room') {
+    const text = e.into === 'hold' ? `Hold full: no room for ${ITEMS[e.item].name}` : `Too big to carry: ${ITEMS[e.item].name}`;
+    const full = e.into === 'pack' && !ITEMS[e.item].bulk;
+    toasts.push({ key: 'no-room', text: full ? `Hands full: can't take ${ITEMS[e.item].name}` : text, color: WARN, at: now, qty: 0 });
+  }
+  while (toasts.length > 5) toasts.shift();
+}
+
+function drawToasts(ctx: CanvasRenderingContext2D, cx: number, bottom: number): void {
+  const now = performance.now();
+  while (toasts.length && now - toasts[0].at > TOAST_MS) toasts.shift();
+  ctx.font = `600 13px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  let y = bottom;
+  for (let i = toasts.length - 1; i >= 0; i--) {
+    const t = toasts[i];
+    const age = (now - t.at) / TOAST_MS;
+    if (age > 1) continue;
+    const alpha = Math.min(1, (1 - age) * 3);
+    const tw = ctx.measureText(t.text).width;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(8, 24, 36, 0.75)';
+    ctx.beginPath();
+    ctx.roundRect(cx - tw / 2 - 12, y - 13, tw + 24, 26, 8);
+    ctx.fill();
+    ctx.fillStyle = t.color;
+    ctx.fillText(t.text, cx, y + 1);
+    y -= 30;
+  }
+  ctx.globalAlpha = 1;
 }
 
 function onScreen(sx: number, sy: number, w: number, h: number): boolean {

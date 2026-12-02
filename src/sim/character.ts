@@ -1,3 +1,5 @@
+import { createStorage, PACK_CAPACITY } from './items.ts';
+import type { Storage } from './items.ts';
 import { approach } from './math.ts';
 import type { Ship } from './ship.ts';
 import { islandRadius, nearIsland, onLand } from './world.ts';
@@ -39,6 +41,8 @@ export interface Character {
   ly: number;
   lvx: number;
   lvy: number;
+  /** What they carry on them. Tiny next to a ship's hold. */
+  pack: Storage;
 }
 
 export interface MoveInput {
@@ -55,6 +59,7 @@ export function createCharacter(ship: Ship): Character {
   const c: Character = {
     x: 0, y: 0, vx: 0, vy: 0, facing: 0, swimming: false,
     aboard: true, atHelm: true, lx: 0, ly: 0, lvx: 0, lvy: 0,
+    pack: createStorage(PACK_CAPACITY),
   };
   standAtHelm(c, ship);
   return c;

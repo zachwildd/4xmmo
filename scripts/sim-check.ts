@@ -1,7 +1,8 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
 import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
 import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
-import { createGame, GUN_RANGE, interact, orderFire, stepGame } from '../src/sim/game.ts';
+import { createGame, dropItems, GUN_RANGE, interact, orderFire, stepGame } from '../src/sim/game.ts';
+import { addItem, createStorage, storageUsed } from '../src/sim/items.ts';
 import { createShip, shipSpeed, stepShip } from '../src/sim/ship.ts';
 import { windAt } from '../src/sim/wind.ts';
 import { collideShip, HOME, islandInCell, nearIsland, onLand } from '../src/sim/world.ts';
@@ -325,6 +326,75 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     }
     check('swim to an island, walk across it, swim off the far side', wasSwimmingFirst && walked && swamAfter && Math.abs(topWalk - WALK_SPEED) < 0.05, `walk speed ${topWalk.toFixed(2)} m/s`);
   }
+}
+
+// --- Items, cargo and loot -------------------------------------------------------------
+{
+  const st = createStorage(12);
+  const a1 = addItem(st, 'timber', 5);
+  const a2 = addItem(st, 'cutlass', 5);
+  check('storage only takes what fits', a1 === 2 && a2 === 2 && storageUsed(st) === 12, `took ${a1} of 5 timber (5 each), then ${a2} of 5 cutlasses (1 each), ${storageUsed(st)}/12 used`);
+
+  // Sink a loaded ship: its whole cargo ends up floating.
+  const { g, hulk } = gunnery(60, 1);
+  hulk.hold.items = {};
+  addItem(hulk.hold, 'timber', 10);
+  addItem(hulk.hold, 'rum', 3);
+  addItem(hulk.hold, 'cutlass', 1);
+  let t = 0;
+  while (hulk.hp > 0 && t < 120) { orderFire(g.player, 1); stepGame(g, { turn: 0 }, STEP); t += STEP; }
+  const floating = (id: string) => g.drops.filter((d) => d.item === id).reduce((n, d) => n + d.qty, 0);
+  check('a sunk ship spills its cargo', floating('timber') === 10 && floating('rum') === 3 && floating('cutlass') === 1 && storageUsed(hulk.hold) === 0, `${g.drops.length} floating bundles: timber ${floating('timber')}, rum ${floating('rum')}, cutlass ${floating('cutlass')}`);
+  const nearWreck = g.drops.every((d) => Math.hypot(d.x - hulk.x, d.y - hulk.y) < 40);
+  for (let i = 0; i < 20 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  const stillThere = floating('timber') === 10 && g.drops.every((d) => Math.hypot(d.vx, d.vy) < 0.1);
+  check('loot stays near the wreck and waits', nearWreck && stillThere, 'all within 40 m, at rest after 20 s');
+}
+{
+  const fresh = () => {
+    const g = createGame(1, SPAWN);
+    g.maxEnemies = 0; g.ships.length = 1; g.ai.clear(); g.player.sailNotch = 0;
+    return g;
+  };
+  const run = (g: ReturnType<typeof fresh>, sec: number) => { for (let i = 0; i < sec / STEP; i++) stepGame(g, { turn: 0 }, STEP); };
+
+  // Sail over loot: it goes into the hold.
+  let g = fresh();
+  dropItems(g, g.player.x, g.player.y, 'timber', 3, 0);
+  dropItems(g, g.player.x + 200, g.player.y, 'iron', 3, 0);
+  run(g, 2);
+  check('a crewed ship collects what it sails over', g.player.hold.items.timber === 3 && g.drops.length === 1 && g.drops[0].item === 'iron', `hold timber ${g.player.hold.items.timber}, ${g.drops.length} bundle left out of reach`);
+
+  // Nearly full hold: take what fits, leave the rest, say so once.
+  g = fresh();
+  addItem(g.player.hold, 'iron', 49);
+  dropItems(g, g.player.x, g.player.y, 'timber', 3, 0);
+  run(g, 3);
+  const refusals = g.events.filter((e) => e.type === 'no-room').length;
+  check('a full hold leaves the rest floating', g.player.hold.items.timber === 1 && g.drops.length === 1 && g.drops[0].qty === 2 && refusals === 1, `took ${g.player.hold.items.timber} of 3, ${g.drops[0]?.qty} left, told the player ${refusals} time(s)`);
+
+  // Nobody aboard: the ship collects nothing.
+  g = fresh();
+  goOverboard(g.character, g.player);
+  dropItems(g, g.player.x, g.player.y, 'timber', 3, 0);
+  run(g, 3);
+  check('an empty ship collects nothing', storageUsed(g.player.hold) === 0 && g.drops.length === 1, `hold ${storageUsed(g.player.hold)} used`);
+
+  // Swimming: a cutlass fits in the pack, a crate does not, and a second cutlass does not either.
+  const c = g.character;
+  dropItems(g, c.x, c.y, 'cutlass', 2, 0);
+  dropItems(g, c.x, c.y, 'timber', 1, 0);
+  run(g, 3);
+  const left = (id: string) => g.drops.filter((d) => d.item === id && Math.hypot(d.x - c.x, d.y - c.y) < 2).reduce((n, d) => n + d.qty, 0);
+  check('a swimmer can carry one cutlass and no cargo', c.swimming && c.pack.items.cutlass === 1 && !c.pack.items.timber && left('cutlass') === 1 && left('timber') === 1 && storageUsed(g.player.hold) === 0, `pack: ${c.pack.items.cutlass} cutlass; left floating: ${left('cutlass')} cutlass, ${left('timber')} timber`);
+}
+
+// Every enemy sails with cargo that fits its hold; bigger ships carry more.
+{
+  const g = createGame(1, SPAWN);
+  const loads = g.ships.slice(1).map((s) => ({ name: s.cls.name, used: storageUsed(s.hold), cap: s.hold.capacity }));
+  const by = (n: string) => loads.find((l) => l.name === n)!;
+  check('enemies carry cargo in proportion to their size', loads.every((l) => l.used > 0 && l.used <= l.cap) && by('Sloop').used < by('Brig').used && by('Brig').used < by('Galleon').used, loads.map((l) => `${l.name} ${l.used}/${l.cap}`).join(', '));
 }
 
 // --- Starting at home ----------------------------------------------------------------

@@ -1,11 +1,13 @@
 import { Effects } from './render/effects.ts';
-import { drawHud } from './render/hud.ts';
+import { drawHud, notify } from './render/hud.ts';
 import { drawScene } from './render/scene.ts';
 import type { Camera } from './render/scene.ts';
 import { Wake } from './render/wake.ts';
 import type { PlayerInput } from './sim/game.ts';
 import { goOverboard } from './sim/character.ts';
-import { createGame, interact, orderFire, stepGame } from './sim/game.ts';
+import { createGame, dropItems, interact, orderFire, stepGame } from './sim/game.ts';
+import { ITEMS } from './sim/items.ts';
+import type { ItemId } from './sim/items.ts';
 import { clamp } from './sim/math.ts';
 import { SAIL_NOTCHES } from './sim/ship.ts';
 import { windAt } from './sim/wind.ts';
@@ -34,7 +36,14 @@ function newGame() {
   const [x, y] = (params.get('at') || '').split(',').map(Number);
   return createGame(1, { x: x || 0, y: y || 0 });
 }
+// &loot=1 (debug) scatters some of everything in the sea around the player's ship.
+function debugLoot(): void {
+  if (!params.has('loot')) return;
+  const s = game.player;
+  for (const id of Object.keys(ITEMS) as ItemId[]) dropItems(game, s.x, s.y + 30, id, ITEMS[id].bulk ? 8 : 2, 25);
+}
 let game = newGame();
+debugLoot();
 const wakes = new Map<number, Wake>();
 const effects = new Effects();
 // Sailing, walking the deck and walking ashore want different scales, so each remembers its own zoom.
@@ -103,6 +112,7 @@ window.addEventListener('keydown', (e) => {
       break;
     case 'KeyR':
       game = newGame();
+      debugLoot();
       wakes.clear();
       effects.clear();
       refreshHelp();
@@ -167,7 +177,10 @@ function step(input: PlayerInput): void {
   stepGame(game, input, STEP);
 
   // Everything below is presentation reacting to the sim.
-  for (const e of game.events) effects.spawn(e);
+  for (const e of game.events) {
+    effects.spawn(e);
+    notify(e);
+  }
   game.events.length = 0;
   effects.update(STEP, windAt(game.time));
   for (const s of game.ships) {
