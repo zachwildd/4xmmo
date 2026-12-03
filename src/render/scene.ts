@@ -177,13 +177,18 @@ function drawDrop(ctx: CanvasRenderingContext2D, d: Drop, t: number, zoom: numbe
   ctx.globalAlpha = fade;
   ctx.translate(d.x, d.y);
 
-  // A pulsing ring so loot reads against the waves.
-  const pulse = (t * 0.6 + d.id * 0.37) % 1;
-  ctx.strokeStyle = `rgba(255, 244, 200, ${0.6 * (1 - pulse)})`;
-  ctx.lineWidth = Math.max(0.1, 1 / zoom);
-  ctx.beginPath();
-  ctx.arc(0, 0, size * (0.8 + 1.1 * pulse), 0, TAU);
-  ctx.stroke();
+  // At sea, two faint ripples spread a little way from its edge, so it sits in the water.
+  if (!onLand(d.x, d.y)) {
+    const edge = size * (def.bulk || def.weapon ? 0.7 : 0.3);
+    ctx.lineWidth = Math.max(0.06, 0.8 / zoom);
+    for (let i = 0; i < 2; i++) {
+      const ripple = (t * 0.35 + d.id * 0.37 + i * 0.5) % 1;
+      ctx.strokeStyle = `rgba(235, 248, 255, ${0.35 * (1 - ripple)})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, edge + size * 0.3 * ripple, 0, TAU);
+      ctx.stroke();
+    }
+  }
 
   ctx.rotate(d.id * 1.7 + bob * 0.5);
   const s = size * (1 + bob * 0.3);
