@@ -5,14 +5,13 @@ import type { Camera } from './render/scene.ts';
 import { Wake } from './render/wake.ts';
 import type { PlayerInput } from './sim/game.ts';
 import { goOverboard } from './sim/character.ts';
-import { createGame, dropItems, interact, orderFire, stepGame, holdInteract } from './sim/game.ts';
-import { BRIG, GALLEON, SLOOP } from './sim/classes.ts';
+import { action as keyAction, addShip, createGame, dropItems, interact, orderFire, stepGame, holdInteract } from './sim/game.ts';
+import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from './sim/classes.ts';
 import type { BuildView, DetailView, Tool } from './build.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
 import type { Ref } from './sim/inspect.ts';
 import { hudClick, TOOL_ORDER } from './render/hud.ts';
 import { addItem, storageStacks, transfer } from './sim/items.ts';
-import { availableAction } from './sim/character.ts';
 import { checkPlacement, demolishBlock, hasJob, markDemolish, markUpgrade, placeGhost, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
 import { nearContainer } from './sim/structures.ts';
 import type { Structure, StructureKind } from './sim/structures.ts';
@@ -337,7 +336,7 @@ window.addEventListener('keydown', (e) => {
       // nothing to hold for, so it acts at once.
       if (game.character.aboard) fDownAt = performance.now();
       else if (openContainer) openContainer = null;
-      else if (nearContainer(game) && !availableAction(game.character, game.player)) {
+      else if (nearContainer(game) && !keyAction(game)) {
         openContainer = nearContainer(game);
         sound.play('open');
       }
@@ -507,6 +506,12 @@ function step(input: PlayerInput): void {
   for (const id of wakes.keys()) {
     if (!game.ships.some((s) => s.id === id)) wakes.delete(id);
   }
+}
+
+// Until there is a way to come by one in play: ?fleet=sloop,galleon starts you with those ships as well as your own.
+for (const name of (params.get('fleet') || '').split(',')) {
+  const cls = ENEMY_CLASSES.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+  if (cls && !net) addShip(game, game.local, cls);
 }
 
 // Debug: ?warp=20 fast-forwards the sim 20 s before the first frame.

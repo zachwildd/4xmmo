@@ -4,13 +4,14 @@ import { encode, MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, TICK_HZ, toText } f
 import type { ClientMessage, ServerMessage } from '../src/net/wire.ts';
 import { ENEMY_CLASSES } from '../src/sim/classes.ts';
 import { applyCommand } from '../src/sim/commands.ts';
-import { addPlayer, createWorld, removePlayer, stepGame } from '../src/sim/game.ts';
+import { addPlayer, addShip, createWorld, fleet, removePlayer, stepGame } from '../src/sim/game.ts';
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { berthPose, moor } from '../src/sim/harbor.ts';
 import { syncWorld } from '../src/sim/structures.ts';
 import { getHarbor } from '../src/sim/world.ts';
 import { MemoryStore, PostgresStore } from './store.ts';
-import type { SavedPlayer, Store } from './store.ts';
+import type { SavedPlayer, SavedShip, Store } from './store.ts';
+import type { Ship } from '../src/sim/ship.ts';
 
 // The game server. One process holds the one world and steps it at a fixed
 // rate using the same rules the prototype plays by (src/sim). Clients send
@@ -38,23 +39,24 @@ export interface Server {
 
 const SAVE_EVERY = 10; // seconds
 
-function snapshotPlayer(p: Player): SavedPlayer {
-  const { ship: s, character: c } = p;
+function snapshotPlayer(game: Game, p: Player): SavedPlayer {
+  const c = p.character;
+  const ships = fleet(game, p);
   return {
-    cls: s.cls.name,
     kills: p.kills,
-    ship: { x: s.x, y: s.y, heading: s.heading, hp: s.hp, hold: { ...s.hold.items }, mooring: s.mooring ? { harbor: s.mooring.harbor, berth: s.mooring.berth } : null },
+    ships: ships.map((s) => ({ cls: s.cls.name, x: s.x, y: s.y, heading: s.heading, hp: s.hp, hold: { ...s.hold.items }, mooring: s.mooring ? { harbor: s.mooring.harbor, berth: s.mooring.berth } : null })),
+    current: Math.max(0, ships.indexOf(p.ship)),
     character: { x: c.x, y: c.y, facing: c.facing, aboard: c.aboard, atHelm: c.atHelm, lx: c.lx, ly: c.ly, hp: c.hp, pack: { ...c.pack.items } },
   };
 }
 
-/** Put a returning player back where they were. Their ship arrives stopped, sails furled. */
-function restore(game: Game, p: Player, saved: SavedPlayer): void {
-  const { ship: s, character: c } = p;
-  p.kills = saved.kills;
-  s.hp = Math.max(1, Math.min(s.maxHp, saved.ship.hp));
-  s.hold.items = { ...saved.ship.hold };
-  const at = saved.ship.mooring;
+const classNamed = (name: string | undefined) => ENEMY_CLASSES.find((c) => c.name === name);
+
+/** Put a ship back where she was left. She arrives stopped, sails furled. */
+function restoreShip(game: Game, s: Ship, saved: SavedShip): void {
+  s.hp = Math.max(1, Math.min(s.maxHp, saved.hp));
+  s.hold.items = { ...saved.hold };
+  const at = saved.mooring;
   const harbor = at ? getHarbor(at.harbor) : undefined;
   if (at && harbor && harbor.berths[at.berth] && !game.ships.some((o) => o !== s && o.mooring?.harbor === at.harbor && o.mooring.berth === at.berth)) {
     // Back into the berth she was left in.
@@ -64,10 +66,19 @@ function restore(game: Game, p: Player, saved: SavedPlayer): void {
     moor(s, harbor, at.berth, true);
   } else if (!at) {
     s.mooring = null;
-    s.x = saved.ship.x;
-    s.y = saved.ship.y;
-    s.heading = saved.ship.heading;
+    s.x = saved.x;
+    s.y = saved.y;
+    s.heading = saved.heading;
   } // else: her berth is gone or taken, so she stays where joining put her, at home.
+}
+
+/** Put a returning player back where they were, with every ship they own. */
+function restore(game: Game, p: Player, saved: SavedPlayer): void {
+  const c = p.character;
+  p.kills = saved.kills;
+  const ships = saved.ships.map((s, i) => (i === 0 ? p.ship : addShip(game, p, classNamed(s.cls))));
+  ships.forEach((s, i) => restoreShip(game, s, saved.ships[i]));
+  p.ship = ships[saved.current] ?? ships[0];
   Object.assign(c, { ...saved.character, pack: c.pack, vx: 0, vy: 0 });
   c.pack.items = { ...saved.character.pack };
   c.hp = Math.max(1, Math.min(c.maxHp, saved.character.hp));
@@ -92,7 +103,7 @@ export async function startServer(port: number, store: Store): Promise<Server> {
     if (sessions.get(session.ws) !== session) return;
     sessions.delete(session.ws);
     byAccount.delete(session.account);
-    const state = snapshotPlayer(session.player);
+    const state = snapshotPlayer(game, session.player);
     removePlayer(game, session.player);
     store.savePlayer(session.account, state).catch((e) => console.error('could not save a leaving player:', e));
   }
@@ -105,15 +116,21 @@ export async function startServer(port: number, store: Store): Promise<Server> {
     if (ws.readyState !== ws.OPEN || sessions.has(ws)) return;
     // The same account signing in again takes over from the old connection.
     const old = byAccount.get(account.id);
+    // Taken before the old connection leaves, while their ships are still in the world.
+    const saved = old ? snapshotPlayer(game, old.player) : account.state;
     if (old) {
       send(old.ws, { t: 'error', reason: 'signed in elsewhere' });
       leave(old);
       old.ws.close();
     }
     if (game.players.length >= MAX_PLAYERS) return void send(ws, { t: 'error', reason: 'server full' });
-    const saved = old ? snapshotPlayer(old.player) : account.state;
-    const player = addPlayer(game, account.name, ENEMY_CLASSES.find((c) => c.name === saved?.cls));
+    const player = addPlayer(game, account.name, classNamed(saved?.ships[0]?.cls));
     if (saved) restore(game, player, saved);
+    // Until there is a way to come by one in play: FLEET=sloop,galleon gives every new account those ships too.
+    else for (const n of (process.env.FLEET ?? '').split(',')) {
+      const cls = ENEMY_CLASSES.find((c) => c.name.toLowerCase() === n.trim().toLowerCase());
+      if (cls) addShip(game, player, cls);
+    }
     const session: Session = { ws, account: account.id, player, ack: 0, events: [], structures: '' };
     sessions.set(ws, session);
     byAccount.set(account.id, session);
@@ -161,7 +178,7 @@ export async function startServer(port: number, store: Store): Promise<Server> {
   let saving: Promise<void> = Promise.resolve();
   function save(): Promise<void> {
     // Copy now, write after: the world moves on while the database works.
-    const players = [...sessions.values()].map((s) => [s.account, snapshotPlayer(s.player)] as const);
+    const players = [...sessions.values()].map((s) => [s.account, snapshotPlayer(game, s.player)] as const);
     const saved = { nextId: game.nextId, structures: structuredClone(game.structures) };
     saving = saving
       .then(async () => {

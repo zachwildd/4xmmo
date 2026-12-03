@@ -265,9 +265,8 @@ export function cancelJob(game: Game, s: Structure): void {
 
 /** The ship that can serve a site right now: the player's, stopped within range. */
 export function supplier(game: Game, s: { x: number; y: number }): Ship | null {
-  for (const p of game.players) {
-    const ship = p.ship;
-    if (ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - s.x, ship.y - s.y) <= SUPPLY_RANGE) return ship;
+  for (const ship of game.ships) {
+    if (ship.owner !== null && ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - s.x, ship.y - s.y) <= SUPPLY_RANGE) return ship;
   }
   return null;
 }
@@ -328,8 +327,11 @@ export function nearContainer(game: Game, who: Player = game.local): Structure |
  */
 export function counterpart(game: Game, s: Structure, who: Player = game.local): { storage: Storage; name: string } {
   const range = STRUCTURES[s.kind].supplyRange;
-  const ship = who.ship;
-  if (range && ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - s.x, ship.y - s.y) <= range) return { storage: ship.hold, name: "Ship's hold" };
+  // The ship they sail if she is in reach, otherwise any other of theirs that is.
+  const theirs = [who.ship, ...game.ships.filter((o) => o.owner === who.id && o !== who.ship)];
+  for (const ship of theirs) {
+    if (range && ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - s.x, ship.y - s.y) <= range) return { storage: ship.hold, name: `${ship.cls.name}'s hold` };
+  }
   return { storage: who.character.pack, name: 'On you' };
 }
 

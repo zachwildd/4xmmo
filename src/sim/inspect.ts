@@ -1,5 +1,5 @@
-import { availableAction } from './character.ts';
-import { holdAction, holdInteract, interact } from './game.ts';
+import { canBoard } from './character.ts';
+import { board, holdAction, holdInteract, ownerOf } from './game.ts';
 import type { Drop, Game, Player } from './game.ts';
 import { dockCheck, freeBerths } from './harbor.ts';
 import { ITEMS, storageStacks, storageUsed } from './items.ts';
@@ -149,10 +149,12 @@ const ship: Inspectable<Ship> = {
   },
   bounds: (_g, s) => ({ x: s.x, y: s.y, r: s.cls.length / 2 + 3 }),
   describe: (game, s, who) => {
-    const mine = s === who.ship;
-    const owner = game.players.find((p) => p.ship === s);
+    const mine = s.owner === who.id;
+    const owner = ownerOf(game, s);
     const moored = s.mooring ? getHarbor(s.mooring.harbor) : null;
-    const lines: Line[] = [
+    const lines: Line[] = [];
+    if (mine) lines.push({ t: 'text', left: 'Crew', right: s === who.ship && who.character.aboard ? 'You are aboard' : 'Nobody aboard', tone: s === who.ship && who.character.aboard ? undefined : 'dim' });
+    lines.push(
       { t: 'text', left: 'Status', right: s.sinking > 0 ? 'Sinking' : moored ? `Moored at ${moored.name}` : shipSpeed(s) < 0.3 ? 'Stopped' : 'Under way', tone: s.sinking > 0 ? 'bad' : undefined },
       { t: 'text', left: 'Speed', right: `${(shipSpeed(s) * 1.944).toFixed(1)} kn` },
       { t: 'head', text: 'HULL' },
@@ -161,15 +163,15 @@ const ship: Inspectable<Ship> = {
       { t: 'text', left: 'Length', right: `${s.cls.length} m` },
       { t: 'text', left: 'Guns a side', right: String(s.cls.gunX.length) },
       { t: 'text', left: 'Hold', right: mine ? `${storageUsed(s.hold)} / ${s.hold.capacity}` : String(s.hold.capacity) },
-    ];
+    );
     // What you know depends on whose ship it is.
     if (mine) for (const st of storageStacks(s.hold).slice(0, 6)) lines.push({ t: 'text', left: ITEMS[st.id].name, right: String(st.qty) });
     else lines.push({ t: 'text', left: 'Cargo unknown until she is sunk', tone: 'dim' });
     return { title: mine ? `Your ship · ${s.cls.name}` : owner ? `${owner.name} · ${s.cls.name}` : s.cls.name, lines };
   },
-  actions: (_g, s, who) => (s === who.ship && availableAction(who.character, s) === 'board' ? [{ id: 'board', label: 'Climb aboard', enabled: true }] : []),
+  actions: (_g, s, who) => (s.owner === who.id && canBoard(who.character, s) ? [{ id: 'board', label: 'Climb aboard', enabled: true }] : []),
   act: (game, s, id, who) => {
-    if (id === 'board' && s === who.ship && availableAction(who.character, s) === 'board') interact(game, who);
+    if (id === 'board') board(game, who, s);
     return {};
   },
 };
@@ -225,7 +227,7 @@ const structure: Inspectable<Structure> = {
       lines.push({ t: 'head', text: s.built ? `BERTHS · ${freeBerths(game.ships, harbor)} OF ${harbor.berths.length} FREE` : 'BERTHS (WHEN BUILT)' });
       harbor.berths.forEach((b, i) => {
         const lying = s.built ? game.ships.find((o) => o.sinking === 0 && o.mooring?.harbor === harbor.id && o.mooring.berth === i) : undefined;
-        const whose = lying ? (lying === who.ship ? 'Your ship' : game.players.find((p) => p.ship === lying)?.name ?? lying.cls.name) : 'Free';
+        const whose = lying ? (lying.owner === who.id ? 'Your ship' : ownerOf(game, lying)?.name ?? lying.cls.name) : 'Free';
         lines.push({ t: 'text', left: `Berth ${i + 1} · ships up to ${b.maxLength} m`, right: s.built ? whose : '', tone: lying ? undefined : 'good' });
       });
     }

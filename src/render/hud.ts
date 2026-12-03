@@ -1,4 +1,3 @@
-import { availableAction } from '../sim/character.ts';
 import type { Action } from '../sim/character.ts';
 import type { Character } from '../sim/character.ts';
 import type { Game, GameEvent } from '../sim/game.ts';
@@ -9,7 +8,7 @@ import type { BuildView, DetailView, Tool } from '../build.ts';
 import { BUILDABLE, costEntries, hasJob, sources, STRUCTURES, SUPPLY_RANGE } from '../sim/structures.ts';
 import { counterpart, nearContainer } from '../sim/structures.ts';
 import type { Cost, Structure } from '../sim/structures.ts';
-import { holdAction } from '../sim/game.ts';
+import { action as keyAction, holdAction } from '../sim/game.ts';
 import type { Tone } from '../sim/inspect.ts';
 import { dockCheck, freeBerths } from '../sim/harbor.ts';
 import type { DockRefusal } from '../sim/harbor.ts';
@@ -72,7 +71,14 @@ export function drawHud(
   const ship = game.player;
   const c = game.character;
   for (const s of game.ships) {
-    if (s !== ship && s.sinking === 0) drawEnemyMarker(ctx, w, h, cam, c, s);
+    if (s === ship || s.sinking > 0) continue;
+    if (s.owner === null) drawEnemyMarker(ctx, w, h, cam, c, s);
+    else if (s.owner === game.local.id) {
+      // The rest of your fleet: point to each that is out of sight.
+      const sx = (s.x - cam.x) * cam.zoom + w / 2;
+      const sy = (s.y - cam.y) * cam.zoom + h / 2;
+      if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${s.cls.name.toLowerCase()} ${Math.hypot(s.x - c.x, s.y - c.y).toFixed(0)} m`);
+    }
   }
   drawCompass(ctx, w - 92, 92, 58, ship);
 
@@ -83,7 +89,7 @@ export function drawHud(
     const range = Math.hypot(ship.x - c.x, ship.y - c.y);
     const sx = (ship.x - cam.x) * cam.zoom + w / 2;
     const sy = (ship.y - cam.y) * cam.zoom + h / 2;
-    if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ship ${range.toFixed(0)} m`);
+    if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${ship.cls.name.toLowerCase()} ${range.toFixed(0)} m`);
     drawFootPanel(ctx, 16, h - 16 - FOOT_PANEL_H, c, range);
     // Red at the screen edges for a moment after taking a hit.
     if (c.sinceHurt < 0.35) {
@@ -95,7 +101,7 @@ export function drawHud(
     }
   }
   // Say what F will do, except at the helm where the help bar already covers it.
-  const action = availableAction(c, ship);
+  const action = keyAction(game);
   // While F is being held, show the jump filling up instead.
   // Holding F does something different by a harbour: say what, or why it can't.
   const holdDoes = holdAction(game);

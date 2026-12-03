@@ -42,6 +42,8 @@ export interface Battery {
 
 export interface Ship {
   id: number;
+  /** The player she belongs to, by id. Null for a ship nobody owns, which sails herself. */
+  owner: number | null;
   cls: ShipClass;
   x: number;
   y: number;
@@ -76,6 +78,7 @@ export interface ShipInput {
 export function createShip(x: number, y: number, id = 0, cls: ShipClass = BRIG): Ship {
   return {
     id,
+    owner: null,
     cls,
     x,
     y,

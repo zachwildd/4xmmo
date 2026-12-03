@@ -1,14 +1,14 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
 import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
 import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
-import { createGame, dropItems, GUN_RANGE, holdAction, holdInteract, interact, orderFire, stepGame } from '../src/sim/game.ts';
+import { action, addShip, createGame, dropItems, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, SINK_TIME, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageStacks, storageUsed, transfer } from '../src/sim/items.ts';
 import { BOAR, CRAB, spawnMonster } from '../src/sim/monsters.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
 import { counterpart, nearContainer, sources, STOREHOUSE_RANGE } from '../src/sim/structures.ts';
 import { demolishBlock } from '../src/sim/structures.ts';
 import { act, inspect, pickAt } from '../src/sim/inspect.ts';
-import { between, encode } from '../src/net/wire.ts';
+import { between, decode, encode } from '../src/net/wire.ts';
 import { cancelJob, checkPlacement, jobProgress, markDemolish, markUpgrade, placeGhost, STRUCTURES, SUPPLY_RANGE, supplier, upgradeBlock } from '../src/sim/structures.ts';
 import { createShip, shipSpeed, stepShip, topSpeed } from '../src/sim/ship.ts';
 import { collideShip, getHarbor, HARBORS, HOME, islandInCell, islandRadius, nearIsland, onLand } from '../src/sim/world.ts';
@@ -1098,6 +1098,62 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     minGap = Math.min(minGap, Math.abs(ship.x - HOME.pier.x1));
   }
   check('ships cannot sail through the pier', ship.x > HOME.pier.x1 && minGap > HOME.pier.width / 2, `stopped ${minGap.toFixed(1)} m from its centreline`);
+}
+
+// --- More than one ship ----------------------------------------------------------------
+{
+  // Out at sea, at the helm of a brig; a sloop of hers lies stopped a little way off.
+  const g = createGame(1, { x: HOME.pier.x1 + 600, y: HOME.pier.y1 + 900 });
+  const me = g.local;
+  const c = g.character;
+  const brig = g.player;
+  addItem(brig.hold, 'timber', 5);
+  const sloop = addShip(g, me, SLOOP);
+  const atHome = sloop.mooring?.harbor === HOME.harbor.id;
+  check('another ship arrives at home: hers, empty, and not the one she sails', fleet(g, me).length === 2 && sloop.owner === me.id && storageUsed(sloop.hold) === 0 && atHome && me.ship === brig, `${fleet(g, me).map((s) => s.cls.name).join(' and ')}; the sloop is ${atHome ? 'in a home berth' : 'not berthed'}`);
+
+  castOff(sloop);
+  sloop.x = brig.x + 80; sloop.y = brig.y; sloop.heading = 0;
+  addItem(sloop.hold, 'rum', 2);
+  const beside = (s: typeof brig) => { c.x = s.x - Math.sin(s.heading) * (s.cls.beam / 2 + 1); c.y = s.y + Math.cos(s.heading) * (s.cls.beam / 2 + 1); };
+  const run = (seconds: number, turn = 0) => { for (let i = 0; i < seconds / STEP; i++) stepGame(g, { turn }, STEP); };
+
+  // Left alone, the sloop goes nowhere, and the world does not mistake her for an enemy.
+  brig.sailNotch = 3;
+  const sloopAt = { x: sloop.x, y: sloop.y };
+  run(20);
+  const strangers = g.ships.filter((s) => s.owner === null).length;
+  check('a ship with nobody aboard lies where she was left', Math.hypot(sloop.x - sloopAt.x, sloop.y - sloopAt.y) < 1 && shipSpeed(brig) > 3 && strangers === g.maxEnemies, `the sloop moved ${Math.hypot(sloop.x - sloopAt.x, sloop.y - sloopAt.y).toFixed(2)} m while the brig made ${shipSpeed(brig).toFixed(1)} m/s; ${strangers} enemy ships`);
+
+  // Over the side, across to the sloop, and up: now the sloop answers the helm and the brig is the one left.
+  interact(g);
+  goOverboard(c, brig);
+  beside(g.ships.find((s) => s.owner === null)!);
+  const stranger = action(g);
+  beside(sloop);
+  const offered = action(g);
+  interact(g);
+  const took = me.ship === sloop && g.player === sloop && c.aboard && c.atHelm;
+  sloop.sailNotch = 3;
+  run(15, 1);
+  const brigAt = { x: brig.x, y: brig.y };
+  const h0 = sloop.heading;
+  run(10, 1);
+  check('she can board any ship of hers, and the one she boards is the one she sails', stranger === null && offered === 'board' && took && shipSpeed(sloop) > 3 && sloop.heading !== h0 && shipSpeed(brig) < 0.2 && Math.hypot(brig.x - brigAt.x, brig.y - brigAt.y) < 1, `beside a stranger: ${stranger}; beside her sloop: ${offered}; sloop at ${shipSpeed(sloop).toFixed(1)} m/s, brig at ${shipSpeed(brig).toFixed(2)} m/s`);
+
+  // She is told what is in every hold of hers, and each ship says whose it is.
+  const seen = decode(JSON.parse(JSON.stringify(encode(g, me, 1, 0, [], true))), g.structures);
+  const far = inspect(g, { kind: 'ship', id: brig.id })!;
+  check('both ships are hers on the wire and in the detail view, cargo and all', seen.local.ship.id === sloop.id && seen.ships.filter((s) => s.owner === me.id).length === 2 && seen.ships.find((s) => s.id === brig.id)!.hold.items.timber === 5 && seen.player.hold.items.rum === 2 && far.info.title.startsWith('Your ship') && far.info.lines.some((l) => l.t === 'text' && l.left === 'Timber') && far.info.lines.some((l) => l.t === 'text' && l.right === 'Nobody aboard'), `${far.info.title}; brig's timber as seen over the wire: ${seen.ships.find((s) => s.id === brig.id)!.hold.items.timber}`);
+
+  // Losing the ship she is not aboard leaves her where she is. Losing the one under her puts her on the beach.
+  brig.sinking = 1e-6;
+  run(SINK_TIME + 1);
+  const brigHome = brig.sinking === 0 && brig.hp === brig.maxHp && Math.hypot(brig.x - HOME.pier.x1, brig.y - HOME.pier.y1) < 400;
+  const stillSailing = c.aboard && me.ship === sloop && sloop.sinking === 0;
+  sloop.sinking = 1e-6;
+  run(SINK_TIME + 1);
+  check('a sunk ship comes back at home whether or not she was aboard', brigHome && stillSailing && !c.aboard && onLand(c.x, c.y) && sloop.sinking === 0 && fleet(g, me).length === 2, `brig back at home: ${brigHome}; she sailed on in the sloop: ${stillSailing}; then ashore: ${!c.aboard}`);
 }
 
 process.exit(failures ? 1 : 0);

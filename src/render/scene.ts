@@ -140,7 +140,7 @@ export function drawScene(
   }
   if (game.character.atHelm) drawFiringArcs(ctx, game.player);
   for (const ship of game.ships) {
-    drawShip(ctx, ship, t, ship === game.player ? PLAYER : game.players.some((p) => p.ship === ship) ? OTHER : ENEMY);
+    drawShip(ctx, ship, t, ship.owner === game.local.id ? PLAYER : ship.owner !== null ? OTHER : ENEMY);
   }
   for (const m of game.monsters) {
     if (m.x > x0 - 3 && m.x < x1 + 3 && m.y > y0 - 3 && m.y < y1 + 3) drawMonster(ctx, m, t);

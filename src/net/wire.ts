@@ -16,7 +16,7 @@ import type { Structure } from '../sim/structures.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -81,8 +81,8 @@ export interface Snapshot {
   monsters: WireMonster[];
   /** Sent only when something built or planned has changed; otherwise keep what you have. */
   structures?: Structure[];
-  /** What is in your own hold. Nobody is told what is in anyone else's. */
-  hold: Storage;
+  /** What is in the hold of each ship of yours, by ship id. Nobody is told what is in anyone else's. */
+  holds: Record<number, Storage>;
   /** What has happened since the last snapshot. */
   events: GameEvent[];
 }
@@ -112,7 +112,7 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     drops: game.drops,
     monsters: game.monsters.map((m) => ({ ...m, kind: m.kind.name })),
     structures: withStructures ? game.structures : undefined,
-    hold: who.ship.hold,
+    holds: Object.fromEntries(game.ships.filter((s) => s.owner === who.id).map((s) => [s.id, s.hold])),
     events,
   };
 }
@@ -131,7 +131,7 @@ export function decode(snap: Snapshot, structures: Structure[]): Game {
   const byId = new Map(ships.map((s) => [s.id, s]));
   const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, character: p.character, ship: byId.get(p.ship)!, input: { turn: 0 } }));
   const local = players.find((p) => p.id === snap.you)!;
-  local.ship.hold = snap.hold;
+  for (const s of ships) if (snap.holds[s.id]) s.hold = snap.holds[s.id];
   return {
     time: snap.time,
     players,

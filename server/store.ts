@@ -10,11 +10,32 @@ import type { Structure } from '../src/sim/structures.ts';
 type Items = Partial<Record<ItemId, number>>;
 
 /** A player as they were when last seen. */
-export interface SavedPlayer {
+export interface SavedShip {
   cls: string;
+  x: number;
+  y: number;
+  heading: number;
+  hp: number;
+  hold: Items;
+  mooring: { harbor: number; berth: number } | null;
+}
+
+export interface SavedPlayer {
   kills: number;
-  ship: { x: number; y: number; heading: number; hp: number; hold: Items; mooring: { harbor: number; berth: number } | null };
+  /** Every ship they own. Never empty. */
+  ships: SavedShip[];
+  /** Which of `ships` they are aboard, or were last aboard. */
+  current: number;
   character: { x: number; y: number; facing: number; aboard: boolean; atHelm: boolean; lx: number; ly: number; hp: number; pack: Items };
+}
+
+/** Saves from when a player had exactly one ship are read as a fleet of one. */
+function upgrade(state: unknown): SavedPlayer | null {
+  if (!state) return null;
+  const s = state as SavedPlayer & { cls?: string; ship?: Omit<SavedShip, 'cls'> };
+  if (s.ships?.length) return s;
+  if (!s.ship) return null;
+  return { kills: s.kills, ships: [{ cls: s.cls ?? 'Brig', ...s.ship }], current: 0, character: s.character };
 }
 
 /** The parts of the world that players have changed. */
@@ -96,7 +117,7 @@ export class PostgresStore implements Store {
        RETURNING id, name, state`,
       [fingerprint(token), name],
     );
-    return { id: r.rows[0].id, name: r.rows[0].name, state: r.rows[0].state };
+    return { id: r.rows[0].id, name: r.rows[0].name, state: upgrade(r.rows[0].state) };
   }
 
   async savePlayer(id: number, state: SavedPlayer): Promise<void> {

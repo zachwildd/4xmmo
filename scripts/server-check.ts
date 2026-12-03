@@ -5,6 +5,9 @@ import { decode, MAX_PLAYERS, PROTOCOL_VERSION } from '../src/net/wire.ts';
 import type { ServerMessage, Snapshot, Welcome } from '../src/net/wire.ts';
 import type { Command } from '../src/sim/commands.ts';
 import type { Game } from '../src/sim/game.ts';
+import { addShip } from '../src/sim/game.ts';
+import { SLOOP } from '../src/sim/classes.ts';
+import { addItem } from '../src/sim/items.ts';
 import type { Structure } from '../src/sim/structures.ts';
 import { HOME } from '../src/sim/world.ts';
 import { startServer } from '../server/main.ts';
@@ -169,6 +172,9 @@ const b = await connect('Bart');
 {
   const g = a.game();
   const where = { x: g.player.x, y: g.player.y, timber: g.player.hold.items.timber };
+  // She comes by a second ship, with a little cargo in it.
+  const anne = server.game.players.find((p) => p.name === 'Anne')!;
+  addItem(addShip(server.game, anne, SLOOP).hold, 'rum', 3);
   a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 });
   a.input({});
   await sleep(200);
@@ -184,6 +190,9 @@ const b = await connect('Bart');
   const g2 = a2.game();
   const drift = Math.hypot(g2.player.x - where.x, g2.player.y - where.y);
   check('after a server restart she is where she left off, cargo and all', drift < 15 && g2.player.hold.items.timber === where.timber && g2.character.aboard && g2.player.mooring === null, `${drift.toFixed(1)} m from where she was seen last; ${g2.player.hold.items.timber} timber aboard`);
+  const hers = g2.ships.filter((s) => s.owner === g2.local.id);
+  const sloop = hers.find((s) => s.cls === SLOOP);
+  check('and so is her second ship, with what was in it', hers.length === 2 && g2.player.cls !== SLOOP && sloop?.hold.items.rum === 3 && sloop.mooring?.harbor === HOME.harbor.id, `${hers.map((s) => s.cls.name).join(' and ')}; ${sloop?.hold.items.rum} rum in the sloop`);
   check('and what was built is still standing', g2.structures.some((s) => s.kind === 'chest' && s.built) && g2.structures.filter((s) => s.fixed).length === 1, `${g2.structures.length} structures`);
 
   // Signing in twice: the newer connection takes over.
