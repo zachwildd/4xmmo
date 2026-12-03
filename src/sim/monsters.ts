@@ -41,6 +41,12 @@ export interface MonsterKind {
   aggro: number;
   /** It gives up once the player is this far from its home spot. */
   leash: number;
+  /**
+   * It is on the wing. It goes over water as freely as over land, passes over
+   * whatever is on the ground, and wheels away after each attack instead of
+   * standing its ground. It leaves a swimmer alone.
+   */
+  flies?: boolean;
   drops: DropRoll[];
 }
 
@@ -79,6 +85,29 @@ export const BOAR: MonsterKind = {
     { item: 'tusk', chance: 0.5, min: 1, max: 2 },
   ],
 };
+
+/**
+ * Lives over the shallows and swoops on anyone walking the beach. A peck does
+ * little, and it is gone again before a fist can answer: quicker than a person
+ * runs, and easy to kill for anyone who can reach it.
+ */
+export const GULL: MonsterKind = {
+  name: 'Seagull',
+  maxHp: 12,
+  radius: 0.5,
+  speed: 8,
+  damage: 4,
+  reach: 0.9,
+  windup: 0.4,
+  cooldown: 2,
+  aggro: 10,
+  leash: 30,
+  flies: true,
+  drops: [{ item: 'feather', chance: 1, min: 1, max: 3 }],
+};
+
+/** Every kind there is, for anything that needs to know one by name. */
+export const MONSTER_KINDS: MonsterKind[] = [CRAB, BOAR, GULL];
 
 // --- State ---------------------------------------------------------------------
 
@@ -123,7 +152,7 @@ const REGEN_RATE = 4; // hp per second once out of trouble
 const RESPAWN_TIME = 45;
 const RESPAWN_CLEARANCE = 30; // ...and only while the player isn't standing there
 
-/** Where creatures live on the home island: crabs round the beach, boars in the interior. */
+/** Where creatures live on the home island: crabs round the beach, boars in the interior, gulls over the shallows. */
 export function homeSpawns(): MonsterSpawn[] {
   const isl = HOME.island;
   const rng = makeRng(7);
@@ -140,6 +169,10 @@ export function homeSpawns(): MonsterSpawn[] {
   }
   for (let i = 0; i < 4; i++) {
     place(BOAR, (TAU * (i + rng() * 0.7)) / 4, 0.25 + rng() * 0.3);
+  }
+  // Gulls keep to the far side of the island from the pier, just off the beach.
+  for (let i = 0; i < 3; i++) {
+    place(GULL, pierAngle + Math.PI + (i - 1) * 1.3 + (rng() - 0.5) * 0.5, 1.08 + rng() * 0.1);
   }
   return out;
 }
@@ -167,7 +200,7 @@ export function spawnMonster(game: Game, spawnIndex: number): Monster {
   return m;
 }
 
-/** Monsters never leave dry ground: a step is only taken if it lands on an island. */
+/** Monsters on foot never leave dry ground: a step is only taken if it lands on an island. */
 function moveToward(m: Monster, tx: number, ty: number, speed: number, dt: number): void {
   const dx = tx - m.x;
   const dy = ty - m.y;
@@ -177,7 +210,7 @@ function moveToward(m: Monster, tx: number, ty: number, speed: number, dt: numbe
   const step = Math.min(d, speed * dt);
   const nx = m.x + (dx / d) * step;
   const ny = m.y + (dy / d) * step;
-  if (nearIsland(nx, ny, -m.kind.radius)) {
+  if (m.kind.flies || nearIsland(nx, ny, -m.kind.radius)) {
     m.x = nx;
     m.y = ny;
   }
@@ -227,7 +260,7 @@ function quarry(game: Game, m: Monster): Character | null {
 }
 
 /** Stands in when there is nobody ashore to notice. */
-const NOBODY = { x: 1e9, y: 1e9, aboard: true };
+const NOBODY = { x: 1e9, y: 1e9, aboard: true, swimming: false };
 
 function stepMonster(game: Game, m: Monster, dt: number): void {
   const prey = quarry(game, m);
@@ -237,7 +270,7 @@ function stepMonster(game: Game, m: Monster, dt: number): void {
   const dist = Math.hypot(c.x - m.x, c.y - m.y);
   const gap = dist - k.radius; // distance from its body to the player's centre
   // Fair game: off the ship, and not so far from the monster's home that it would give up anyway.
-  const fair = !c.aboard && Math.hypot(c.x - m.homeX, c.y - m.homeY) < k.leash;
+  const fair = !c.aboard && !(k.flies && c.swimming) && Math.hypot(c.x - m.homeX, c.y - m.homeY) < k.leash;
 
   switch (m.state) {
     case 'idle':
@@ -277,6 +310,8 @@ function stepMonster(game: Game, m: Monster, dt: number): void {
 
     case 'recover':
       m.timer -= dt;
+      // One on the wing doesn't wait within reach: it wheels away, and comes round again.
+      if (k.flies && dist < 1e6) moveToward(m, m.x * 2 - c.x, m.y * 2 - c.y, k.speed * 0.5, dt);
       if (m.timer <= 0) m.state = 'chase';
       break;
 
@@ -460,7 +495,8 @@ export function stepLand(game: Game, dt: number): void {
       const dy = b.y - a.y;
       const d = Math.hypot(dx, dy) || 1e-6;
       const min = a.kind.radius + b.kind.radius;
-      if (d >= min) continue;
+      // One in the air passes over one on the ground.
+      if (d >= min || !a.kind.flies !== !b.kind.flies) continue;
       const push = (min - d) / 2;
       a.x -= (dx / d) * push;
       a.y -= (dy / d) * push;
@@ -469,7 +505,7 @@ export function stepLand(game: Game, dt: number): void {
     }
     for (const p of game.players) {
       const c = p.character;
-      if (c.aboard) continue;
+      if (c.aboard || a.kind.flies) continue;
       const dx = a.x - c.x;
       const dy = a.y - c.y;
       const d = Math.hypot(dx, dy) || 1e-6;

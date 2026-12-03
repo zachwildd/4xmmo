@@ -5,7 +5,7 @@ import type { Command } from '../sim/commands.ts';
 import type { Ball, Drop, Game, GameEvent, Player } from '../sim/game.ts';
 import type { Storage } from '../sim/items.ts';
 import { wrapAngle } from '../sim/math.ts';
-import { BOAR, CRAB } from '../sim/monsters.ts';
+import { CRAB, MONSTER_KINDS } from '../sim/monsters.ts';
 import type { Monster, MonsterKind, Shot } from '../sim/monsters.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Structure } from '../sim/structures.ts';
@@ -16,7 +16,7 @@ import type { Structure } from '../sim/structures.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -95,7 +95,7 @@ export interface ErrorMessage {
 export type ServerMessage = Welcome | Snapshot | ErrorMessage;
 
 const CLASSES: Record<string, ShipClass> = Object.fromEntries(ENEMY_CLASSES.map((c) => [c.name, c]));
-const MONSTERS: Record<string, MonsterKind> = { [CRAB.name]: CRAB, [BOAR.name]: BOAR };
+const MONSTERS: Record<string, MonsterKind> = Object.fromEntries(MONSTER_KINDS.map((k) => [k.name, k]));
 
 /** The world as one player may see it. */
 export function encode(game: Game, who: Player, tick: number, ack: number, events: GameEvent[], withStructures: boolean): Snapshot {

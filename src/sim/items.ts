@@ -6,7 +6,7 @@
 export type ItemId =
   | 'timber' | 'iron' | 'sailcloth' | 'gunpowder' | 'rum'
   | 'cutlass' | 'mace' | 'pistol' | 'musket' | 'blunderbuss' | 'bow'
-  | 'crabmeat' | 'shell' | 'hide' | 'tusk';
+  | 'crabmeat' | 'shell' | 'hide' | 'tusk' | 'feather';
 
 export interface ItemDef {
   id: ItemId;
@@ -104,6 +104,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   shell: { id: 'shell', name: 'Crab shell', volume: SMALL, color: '196, 84, 60', bulk: false },
   hide: { id: 'hide', name: 'Boar hide', volume: SMALL, color: '134, 98, 70', bulk: false },
   tusk: { id: 'tusk', name: 'Tusk', volume: SMALL, color: '240, 232, 208', bulk: false },
+  feather: { id: 'feather', name: 'Feather', volume: SMALL, color: '244, 246, 250', bulk: false },
 };
 
 export const BULK_ITEMS: ItemId[] = (Object.keys(ITEMS) as ItemId[]).filter((id) => ITEMS[id].bulk);

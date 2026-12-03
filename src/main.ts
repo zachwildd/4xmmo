@@ -18,7 +18,7 @@ import type { Structure, StructureKind } from './sim/structures.ts';
 import { ITEMS } from './sim/items.ts';
 import type { ItemId } from './sim/items.ts';
 import { clamp } from './sim/math.ts';
-import { BOAR, CRAB, spawnMonster } from './sim/monsters.ts';
+import { BOAR, CRAB, GULL, spawnMonster } from './sim/monsters.ts';
 import { applyCommand } from './sim/commands.ts';
 import type { Command } from './sim/commands.ts';
 import { Connection } from './net/client.ts';
@@ -57,12 +57,12 @@ function debugLoot(): void {
   const s = game.player;
   for (const id of Object.keys(ITEMS) as ItemId[]) dropItems(game, s.x, s.y + 30, id, ITEMS[id].bulk ? 8 : 2, 25);
 }
-// &monsters=1 (debug) puts a crab and a boar just up the beach from the player.
+// &monsters=1 (debug) puts a crab, a boar and a seagull just up the beach from the player.
 function debugMonsters(): void {
   if (!params.has('monsters')) return;
   const c = game.character;
-  [CRAB, BOAR].forEach((kind, i) => {
-    game.monsterSpawns.push({ kind, x: c.x + (i ? 4 : -3), y: c.y - 5 - i * 2, respawn: 0 });
+  [CRAB, BOAR, GULL].forEach((kind, i) => {
+    game.monsterSpawns.push({ kind, x: c.x + [-3, 4, 0][i], y: c.y - 5 - i * 2, respawn: 0 });
     spawnMonster(game, game.monsterSpawns.length - 1);
   });
 }

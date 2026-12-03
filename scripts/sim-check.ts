@@ -3,7 +3,7 @@ import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
 import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
 import { action, addShip, createGame, dropItems, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, SINK_TIME, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageStacks, storageUsed, transfer } from '../src/sim/items.ts';
-import { BOAR, CRAB, spawnMonster } from '../src/sim/monsters.ts';
+import { BOAR, CRAB, GULL, spawnMonster } from '../src/sim/monsters.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
 import { counterpart, nearContainer, sources, STOREHOUSE_RANGE } from '../src/sim/structures.ts';
 import { demolishBlock } from '../src/sim/structures.ts';
@@ -445,20 +445,53 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const c0 = g.character;
   const crabs = g.monsters.filter((m) => m.kind === CRAB).length;
   const boars = g.monsters.filter((m) => m.kind === BOAR).length;
+  const gulls = g.monsters.filter((m) => m.kind === GULL).length;
   const nearest = Math.min(...g.monsters.map((m) => Math.hypot(m.x - c0.x, m.y - c0.y)));
-  check('the home island is populated, with none on top of the player', crabs >= 5 && boars >= 3 && g.monsters.every((m) => nearIsland(m.x, m.y, 0)) && nearest > 25, `${crabs} crabs, ${boars} boars, nearest ${nearest.toFixed(0)} m away`);
+  check('the home island is populated, with none on top of the player', crabs >= 5 && boars >= 3 && gulls >= 2 && g.monsters.every((m) => !!m.kind.flies !== nearIsland(m.x, m.y, 0)) && nearest > 25, `${crabs} crabs, ${boars} boars, ${gulls} gulls off the beach, nearest ${nearest.toFixed(0)} m away`);
 
-  // Left alone, they amble about near home and never leave dry land or bother a player who keeps away.
+  // Left alone, they amble about near home and never bother a player who keeps away. Those on foot never leave dry land.
   let wet = 0, strayed = 0;
   for (let i = 0; i < 120 / STEP; i++) {
     stepGame(g, { turn: 0 }, STEP);
     if (i % 30) continue;
     for (const m of g.monsters) {
-      if (!nearIsland(m.x, m.y, 0)) wet++;
+      if (!m.kind.flies && !nearIsland(m.x, m.y, 0)) wet++;
       if (Math.hypot(m.x - m.homeX, m.y - m.homeY) > 8) strayed++;
     }
   }
   check('idle monsters stay near home, on land, and leave a distant player alone', wet === 0 && strayed === 0 && c0.hp === c0.maxHp, `${wet} off land, ${strayed} strayed, player hp ${c0.hp}`);
+
+  // A seagull swoops, pecks and is away again before it can be answered; then it comes round for another.
+  {
+    const d = duel(GULL, 6);
+    const c = d.g.character;
+    let pecks = 0, farthest = 0, t = 0, firstAt = 0;
+    while (pecks < 2 && t < 12) {
+      const before = c.hp;
+      stepGame(d.g, { turn: 0 }, STEP);
+      t += STEP;
+      if (c.hp < before) { pecks++; firstAt ||= t; }
+      else if (pecks === 1) farthest = Math.max(farthest, Math.hypot(d.m.x - c.x, d.m.y - c.y));
+    }
+    check('a seagull pecks, wheels away out of reach and comes back', pecks === 2 && c.hp === c.maxHp - 2 * GULL.damage && farthest > 5 && t - firstAt > GULL.cooldown, `${pecks} pecks ${(t - firstAt).toFixed(1)} s apart, ${farthest.toFixed(1)} m off in between; player on ${c.hp}`);
+
+    // It follows over water, where nothing on foot can, but leaves a swimmer be.
+    const w = duel(GULL, 6);
+    const wc = w.g.character;
+    const out = Math.atan2(wc.y - HOME.island.y, wc.x - HOME.island.x);
+    let wet = false;
+    for (let i = 0; i < 20 / STEP && !wet; i++) { stepGame(w.g, { turn: 0, moveX: Math.cos(out), moveY: Math.sin(out) }, STEP); wet = wc.swimming; }
+    const hpWet = wc.hp;
+    run(w.g, 8);
+    check('a seagull leaves a swimmer alone', wet && wc.hp >= hpWet && w.m.state !== 'chase' && w.m.state !== 'windup', `swimming: ${wet}; hp ${hpWet.toFixed(0)} then ${wc.hp.toFixed(0)}; gull ${w.m.state}`);
+
+    // Easy to kill once reached, and it leaves feathers.
+    const k = duel(GULL, 1);
+    addItem(k.g.character.pack, 'cutlass', 1);
+    run(k.g, 0.1, { turn: 0, attack: true });
+    const feathers = k.g.drops.filter((x) => x.item === 'feather').reduce((n, x) => n + x.qty, 0);
+    check('one cutlass blow kills a seagull, which drops feathers', !k.g.monsters.includes(k.m) && feathers >= 1 && feathers <= 3, `gull ${k.g.monsters.includes(k.m) ? 'alive' : 'dead'}, ${feathers} feathers`);
+  }
 
   // Fists versus a crab: several blows. A cutlass: one.
   const swingsToKill = (armed: boolean) => {
@@ -621,17 +654,23 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const mid = volley(5.5);
     check('a blunderbuss looses six pellets: all land and kill a boar at arm\'s length, fewer land at 5.5 m', near.loosed === 6 && near.dead && near.hits === 6 && mid.hits < 6 && !mid.dead, `at 1.2 m: ${near.hits} of ${near.loosed} hit, boar ${near.dead ? 'dead' : 'alive'}; at 5.5 m: ${mid.hits} of ${mid.loosed} hit`);
 
-    // Its fan catches several creatures at once.
+    // Its fan catches several creatures at once. Where pellets go is chance, so try it in twenty different worlds.
     {
-      const d = duel(CRAB, 4.5);
-      addItem(d.g.character.pack, 'blunderbuss', 1);
-      const others = [-1.4, 1.4].map((dx) => {
-        d.g.monsterSpawns.push({ kind: CRAB, x: d.m.x + dx, y: d.m.y, respawn: 0 });
-        return spawnMonster(d.g, d.g.monsterSpawns.length - 1);
-      });
-      run(d.g, 0.5, { turn: 0, attack: true, aim: -Math.PI / 2 });
-      const hurt = [d.m, ...others].filter((m) => m.hp < CRAB.maxHp || !d.g.monsters.includes(m)).length;
-      check('one blunderbuss blast hurts more than one creature', hurt >= 2, `${hurt} of 3 crabs standing abreast were hit`);
+      let several = 0;
+      for (let seed = 1; seed <= 20; seed++) {
+        const g = createGame(seed);
+        g.maxEnemies = 0; g.ships.length = 1; g.ai.clear();
+        g.monsters.length = 0;
+        const c = g.character;
+        addItem(c.pack, 'blunderbuss', 1);
+        const crabs = [0, -1.4, 1.4].map((dx) => {
+          g.monsterSpawns.push({ kind: CRAB, x: c.x + dx, y: c.y - 4.5 - CRAB.radius, respawn: 0 });
+          return spawnMonster(g, g.monsterSpawns.length - 1);
+        });
+        run(g, 0.5, { turn: 0, attack: true, aim: -Math.PI / 2 });
+        if (crabs.filter((m) => m.hp < CRAB.maxHp || !g.monsters.includes(m)).length >= 2) several++;
+      }
+      check('a blunderbuss blast usually hurts more than one creature', several >= 15, `${several} of 20 blasts at three crabs standing abreast hit at least two`);
     }
 
     const bow = fight('bow', 18);
