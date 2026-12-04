@@ -1,7 +1,9 @@
 import type { Ball } from '../../sim/game.ts';
+import type { Grenade } from '../../sim/grenades.ts';
 import { ITEMS } from '../../sim/items.ts';
 import { TAU } from '../../sim/math.ts';
 import type { Shot } from '../../sim/monsters.ts';
+import { visible } from '../frame.ts';
 import type { Frame } from '../frame.ts';
 
 /** Pistol balls and the like: a dark speck with a short streak behind it. */
@@ -57,6 +59,36 @@ export function drawBalls(f: Frame, balls: Ball[]): void {
     ctx.fillStyle = '#14181c';
     ctx.beginPath();
     ctx.arc(b.x, b.y, 0.7 + 0.5 * height, 0, TAU);
+    ctx.fill();
+  }
+}
+
+const GRENADE = '#2c3036';
+const FUSE = '#ffb347';
+/** How high a grenade is lobbed at the top of its flight, in metres, for how far to draw it from its shadow. */
+const LOB = 2.5;
+
+/** Grenades in the air: a small dark ball with a lit fuse, lobbed over its own shadow on the ground. */
+export function drawGrenades(f: Frame, grenades: Grenade[]): void {
+  const { ctx } = f;
+  for (const g of grenades) {
+    if (!visible(f, g.x, g.y, LOB + 1)) continue;
+    // It rises and falls: bigger, and further from its shadow, at the top.
+    const height = Math.sin((Math.PI * g.age) / g.life);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(g.x, g.y, 0.3, 0.2, 0, 0, TAU);
+    ctx.fill();
+    const y = g.y - height * LOB;
+    const r = 0.28 + 0.14 * height;
+    ctx.fillStyle = GRENADE;
+    ctx.beginPath();
+    ctx.arc(g.x, y, r, 0, TAU);
+    ctx.fill();
+    // The fuse sputters.
+    ctx.fillStyle = FUSE;
+    ctx.beginPath();
+    ctx.arc(g.x + r * 0.7, y - r * 0.7, 0.08 + 0.05 * Math.sin(f.t * 40 + g.id), 0, TAU);
     ctx.fill();
   }
 }

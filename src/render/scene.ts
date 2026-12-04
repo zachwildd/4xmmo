@@ -6,7 +6,7 @@ import { drawBerths, drawHarborPlan, drawPier, drawStructure } from './draw/cons
 import { drawDrop } from './draw/drop.ts';
 import { drawMonster } from './draw/monster.ts';
 import { drawBuildCursor, drawNames, drawSelection, drawSupplyRanges } from './draw/overlay.ts';
-import { drawBalls, drawShots } from './draw/projectiles.ts';
+import { drawBalls, drawGrenades, drawShots } from './draw/projectiles.ts';
 import { drawFiringArcs, drawShip } from './draw/ship.ts';
 import { drawLand, drawShallows, drawWaves, islandsInView, WATER } from './draw/terrain.ts';
 import { visible } from './frame.ts';
@@ -57,6 +57,7 @@ export function drawScene(s: State): void {
   drawCharacter(f, game.character);
   drawNames(f, game);
   drawBalls(f, game.balls);
+  drawGrenades(f, game.grenades);
   drawShots(f, game.shots);
   effects.draw(ctx);
 }

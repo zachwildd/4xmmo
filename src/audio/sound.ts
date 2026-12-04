@@ -14,6 +14,7 @@ import { nearIsland } from '../sim/world.ts';
 export type SoundId =
   | 'cannon' | 'splash' | 'hit' | 'thud' | 'sunk'
   | 'swing' | 'punch' | 'gunshot' | 'bow' | 'tick' | 'monsterDie' | 'hurt' | 'death'
+  | 'toss' | 'explosion'
   | 'pickup' | 'noRoom' | 'docked' | 'castOff' | 'refused'
   | 'hammer' | 'built' | 'demolished' | 'sail'
   | 'click' | 'place' | 'error' | 'open';
@@ -103,6 +104,10 @@ const DEFS: Record<SoundId, Def> = {
   swing: { reach: 25, bus: 'effects', length: 0.2, make: (v) => noise(v, 'bandpass', 600, 2400, 1.5, 0.14, 0.8, 0, 0.04) },
   // A pop and a puff: a toy pistol, not a rifle.
   gunshot: { reach: 120, bus: 'effects', length: 0.25, make: (v) => { noise(v, 'bandpass', 1800, 500, 1, 0.16, 0.6, 0, 0.002); tone(v, 'sine', 240, 80, 0.1, 0.5, 0, 0.002); } },
+  // An arm going over: a shorter, lower whoosh than a swing.
+  toss: { reach: 25, bus: 'effects', length: 0.2, make: (v) => noise(v, 'bandpass', 400, 1100, 1.2, 0.18, 0.6, 0, 0.06) },
+  // A grenade: a sharp crack over a short boom. Smaller than a cannon, and heard less far.
+  explosion: { reach: 250, bus: 'effects', length: 0.5, make: (v) => { noise(v, 'highpass', 1800, 1800, 0.7, 0.04, 0.5, 0, 0.002); tone(v, 'sine', 110, 40, 0.35, 0.6, 0, 0.003); noise(v, 'lowpass', 1200, 150, 0.7, 0.4, 0.6); } },
   bow: { reach: 40, bus: 'effects', length: 0.25, make: (v) => { tone(v, 'triangle', 330, 290, 0.2, 0.3, 0, 0.002); noise(v, 'bandpass', 1500, 3000, 2, 0.08, 0.12, 0, 0.02); } },
   tick: { reach: 40, bus: 'effects', length: 0.06, make: (v) => noise(v, 'bandpass', 1400, 700, 2, 0.04, 1.2, 0, 0.002) },
   punch: { reach: 30, bus: 'effects', length: 0.12, make: (v) => { tone(v, 'sine', 180, 70, 0.09, 0.5, 0, 0.002); noise(v, 'highpass', 1500, 1500, 0.7, 0.03, 0.2); } },
@@ -128,8 +133,7 @@ const DEFS: Record<SoundId, Def> = {
 /** Which sound an event makes, and whether it happens at a place in the world. */
 const EVENT_SOUND: Record<GameEvent['type'], SoundId> = {
   shoot: 'gunshot', 'shot-spent': 'tick',
-  // Grenades borrow these until they have sounds of their own.
-  throw: 'swing', explode: 'hit',
+  throw: 'toss', explode: 'explosion',
   fire: 'cannon', splash: 'splash', hit: 'hit', thud: 'thud', sunk: 'sunk',
   swing: 'swing', 'monster-hit': 'punch', 'monster-die': 'monsterDie', 'player-hit': 'hurt', 'player-die': 'death',
   docked: 'docked', 'cast-off': 'castOff', 'dock-refused': 'refused',

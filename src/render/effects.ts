@@ -72,6 +72,13 @@ export class Effects {
         this.burst(e.x, e.y, 7, [8, 22], { life: 0.7, r0: 0.5, r1: 0.2, color: '120, 80, 45', drag: 2 });
         this.add({ x: e.x, y: e.y, life: 1.6, r0: 1, r1: 4.5, color: '70, 60, 55', alpha: 0.45, drag: 2 });
         break;
+      case 'explode':
+        // A grenade going off: a flash, a ring out to about the edge of the blast, splinters and smoke.
+        this.add({ x: e.x, y: e.y, life: 0.14, r0: 1, r1: 3.2, color: '255, 225, 150', alpha: 0.95 });
+        this.add({ x: e.x, y: e.y, life: 0.35, r0: 0.8, r1: 4, color: '255, 240, 210', alpha: 0.7, ring: true });
+        this.burst(e.x, e.y, 9, [5, 14], { life: 0.6, r0: 0.3, r1: 0.12, color: '70, 55, 40', drag: 3 });
+        this.burst(e.x, e.y, 4, [0.5, 2], { life: 1.6, r0: 0.8, r1: 2.6, color: '70, 60, 55', alpha: 0.45, drag: 2 });
+        break;
       case 'thud':
         this.burst(e.x, e.y, 4, [2, 7], { life: 0.9, r0: 0.8, r1: 2.6, color: '215, 195, 140', alpha: 0.7, drag: 3 });
         break;
