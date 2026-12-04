@@ -5,8 +5,8 @@ import { FISTS, storageStacks, wieldedItem } from './items.ts';
 import { ITEMS } from './items.ts';
 import type { ItemId, WeaponDef } from './items.ts';
 import { makeRng, TAU, wrapAngle } from './math.ts';
-import { HOME, islandRadius, nearIsland } from './world.ts';
-import type { Island } from './world.ts';
+import { HOME, islandRadius, nearIsland } from './islands.ts';
+import type { Island } from './islands.ts';
 
 // Land creatures and the fighting that goes with them.
 //

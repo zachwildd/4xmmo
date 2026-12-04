@@ -2,12 +2,11 @@ import { DROP_LIFE } from '../../sim/game.ts';
 import type { Drop } from '../../sim/game.ts';
 import { ITEMS } from '../../sim/items.ts';
 import { TAU } from '../../sim/math.ts';
-import { onLand } from '../../sim/world.ts';
 import type { Frame } from '../frame.ts';
 import { drawBow, drawGun, GUNS } from './weapons.ts';
 
 /** Floating loot: a crate banded in the cargo's colour, or the object itself on a bit of wreckage. */
-export function drawDrop(f: Frame, d: Drop): void {
+export function drawDrop(f: Frame, d: Drop, afloat: boolean): void {
   const { ctx, t, zoom } = f;
   const def = ITEMS[d.item];
   const fade = Math.min(1, (DROP_LIFE - d.age) / 10, d.age / 0.4);
@@ -19,7 +18,7 @@ export function drawDrop(f: Frame, d: Drop): void {
   ctx.translate(d.x, d.y);
 
   // At sea, two faint ripples spread a little way from its edge, so it sits in the water.
-  if (!onLand(d.x, d.y)) {
+  if (afloat) {
     const edge = size * (def.bulk || def.weapon ? 0.7 : 0.3);
     ctx.lineWidth = Math.max(0.06, 0.8 / zoom);
     for (let i = 0; i < 2; i++) {
@@ -58,7 +57,7 @@ export function drawDrop(f: Frame, d: Drop): void {
     ctx.stroke();
   } else {
     // A weapon: blade, guard, grip. At sea it floats on a bit of wreckage.
-    if (!onLand(d.x, d.y)) {
+    if (afloat) {
       ctx.fillStyle = '#8a6238';
       ctx.fillRect(-s * 0.7, -s * 0.28, s * 1.4, s * 0.56);
     }

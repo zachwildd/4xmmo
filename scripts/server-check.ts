@@ -11,7 +11,7 @@ import type { Viewpoint } from './solo.ts';
 import { SLOOP } from '../src/sim/classes.ts';
 import { addItem } from '../src/sim/items.ts';
 import type { Structure } from '../src/sim/structures.ts';
-import { HOME } from '../src/sim/world.ts';
+import { HOME } from '../src/sim/islands.ts';
 import { startServer } from '../server/main.ts';
 import { MemoryStore, PostgresStore } from '../server/store.ts';
 

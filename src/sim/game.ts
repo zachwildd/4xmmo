@@ -14,11 +14,12 @@ import { applyCommands } from './commands.ts';
 import type { ShipClass } from './classes.ts';
 import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
 import type { Ship } from './ship.ts';
-import { homeStructure, stepStructures, syncWorld } from './structures.ts';
+import { harborsOf, homeStructure, stepStructures } from './structures.ts';
 import type { Structure } from './structures.ts';
 import { berthPose, berthTaken, castOff, dockCheck, moor, stepMooring } from './harbor.ts';
 import type { DockRefusal } from './harbor.ts';
-import { collideShip, getHarbor, HOME, nearIsland } from './world.ts';
+import { collideShip, getHarbor, HOME, nearIsland } from './islands.ts';
+import type { Harbor } from './islands.ts';
 
 // --- Gunnery tuning -----------------------------------------------------------
 const MUZZLE_SPEED = 120;
@@ -130,6 +131,8 @@ export interface World {
   monsters: Monster[];
   /** Everything built or planned: structures and their ghosts, oldest first. */
   structures: Structure[];
+  /** The harbours standing: the home harbour first, then each built one. Worked out again whenever one is built or taken down. */
+  harbors: Harbor[];
 }
 
 /** The world, and what only the server needs to step it. */
@@ -179,10 +182,10 @@ export function createWorld(seed = 1): Game {
     drops: [],
     monsters: [],
     structures: [homeStructure()],
+    harbors: harborsOf([]),
     workTimer: 0,
     monsterSpawns: homeSpawns(),
   };
-  syncWorld(game);
   for (let i = 0; i < game.monsterSpawns.length; i++) spawnMonster(game, i);
   // Start with one of each so every class is on show.
   for (const cls of ENEMY_CLASSES) spawnEnemy(game, cls);
@@ -276,7 +279,7 @@ export function holdAction(world: World, who: Player): HoldAction | null {
   if (!c.aboard) return null;
   if (!c.atHelm) return 'overboard';
   if (who.ship.mooring) return 'cast-off';
-  const check = dockCheck(world.ships, who.ship);
+  const check = dockCheck(world.harbors, world.ships, who.ship);
   if (!check) return 'overboard';
   return check.refusal ? 'refused' : 'dock';
 }
@@ -285,13 +288,13 @@ export function holdAction(world: World, who: Player): HoldAction | null {
 export function holdInteract(game: Game, who: Player): HoldAction | null {
   const action = holdAction(game, who);
   const ship = who.ship;
-  if (action === 'overboard') goOverboard(who.character, ship);
+  if (action === 'overboard') goOverboard(who.character, ship, game.harbors);
   else if (action === 'cast-off') {
-    const harbor = getHarbor(ship.mooring!.harbor);
+    const harbor = getHarbor(game.harbors, ship.mooring!.harbor);
     castOff(ship);
     game.events.push({ type: 'cast-off', harbor: harbor?.name ?? 'harbour', to: who.id });
   } else if (action === 'dock' || action === 'refused') {
-    const check = dockCheck(game.ships, ship)!;
+    const check = dockCheck(game.harbors, game.ships, ship)!;
     if (check.refusal) game.events.push({ type: 'dock-refused', harbor: check.harbor.name, reason: check.refusal, to: who.id });
     else {
       moor(ship, check.harbor, check.berth);
@@ -346,17 +349,17 @@ export function action(world: World, who: Player): Action | null {
 }
 
 /** Climb aboard one of their ships. She becomes the ship they sail. */
-export function board(who: Player, ship: Ship): boolean {
+export function board(who: Player, ship: Ship, harbors: Harbor[]): boolean {
   if (ship.owner !== who.id || !canBoard(who.character, ship)) return false;
   who.ship = ship;
-  characterInteract(who.character, ship);
+  characterInteract(who.character, ship, harbors);
   return true;
 }
 
 export function interact(game: Game, who: Player): Action | null {
-  if (who.character.aboard) return characterInteract(who.character, who.ship);
+  if (who.character.aboard) return characterInteract(who.character, who.ship, game.harbors);
   const ship = boardable(game, who);
-  return ship && board(who, ship) ? 'board' : null;
+  return ship && board(who, ship, game.harbors) ? 'board' : null;
 }
 
 /** Somewhere at home for a ship to lie: a free berth she fits, or failing that at anchor off the pier. */
@@ -669,16 +672,16 @@ function stepShips(game: Game, dt: number): void {
     } else {
       const ai = game.ai.get(s.id);
       const near = nearestPlayerShip(game, s);
-      if (ai && near) turn = aiTurn(s, ai, near, game.rng, dt);
+      if (ai && near) turn = aiTurn(s, ai, near, game.harbors, game.rng, dt);
     }
     if (s.mooring && s.sinking === 0) {
       // Tied up in harbour: held in the berth, going nowhere.
-      stepMooring(s, dt);
+      stepMooring(s, game.harbors, dt);
       stepBatteries(game, s, dt);
       continue;
     }
     stepShip(s, { turn }, dt);
-    collideShip(s, dt);
+    collideShip(s, game.harbors, dt);
     stepBatteries(game, s, dt);
   }
 }
@@ -694,7 +697,7 @@ function stepCharacters(game: Game, dt: number): void {
       moveX /= len;
       moveY /= len;
     }
-    stepCharacter(p.character, { moveX, moveY }, p.ship, game.ships, dt);
+    stepCharacter(p.character, { moveX, moveY }, p.ship, game.ships, game.harbors, dt);
   }
 }
 

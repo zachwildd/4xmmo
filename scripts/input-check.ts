@@ -9,7 +9,7 @@ import type { Order, Step } from '../src/orders.ts';
 import type { Command } from '../src/sim/commands.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
 import { placeGhost } from '../src/sim/structures.ts';
-import { nearIsland } from '../src/sim/world.ts';
+import { nearIsland } from '../src/sim/islands.ts';
 import { defaults } from '../src/state.ts';
 import type { State } from '../src/state.ts';
 import { TOAST_MS } from '../src/toasts.ts';

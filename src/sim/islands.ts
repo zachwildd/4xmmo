@@ -171,30 +171,18 @@ function makeHome() {
 }
 export const HOME = makeHome();
 
-// Piers and harbours in the world right now. The home harbour is always first;
-// the rest are player-built and are kept in step with the game's structures.
-// (One shared list: fine for a single running game, to be owned by the game when there is a server.)
-export const PIERS: Pier[] = [HOME.pier];
-export const HARBORS: Harbor[] = [HOME.harbor];
+// The harbours standing in a world are kept on the world (`world.harbors`), the home harbour
+// first, and handed to whatever here needs to know where the piers are.
 
-/** Replace the player-built harbours. */
-export function setBuiltHarbors(list: Harbor[]): void {
-  HARBORS.length = 1;
-  PIERS.length = 1;
-  for (const h of list) {
-    HARBORS.push(h);
-    PIERS.push(h.pier);
-  }
-}
-
-export function getHarbor(id: number): Harbor | undefined {
-  return HARBORS.find((h) => h.id === id);
+/** The harbour with this id, if it is among those standing. */
+export function getHarbor(harbors: Harbor[], id: number): Harbor | undefined {
+  return harbors.find((h) => h.id === id);
 }
 
 /** Can a person stand here? Islands and piers count. */
-export function onLand(x: number, y: number): boolean {
+export function onLand(harbors: Harbor[], x: number, y: number): boolean {
   if (nearIsland(x, y, 0)) return true;
-  for (const p of PIERS) if (pierClosest(p, x, y).d <= p.width / 2) return true;
+  for (const { pier } of harbors) if (pierClosest(pier, x, y).d <= pier.width / 2) return true;
   return false;
 }
 
@@ -202,15 +190,15 @@ export function onLand(x: number, y: number): boolean {
  * Like nearIsland, but piers count too. Returns the island to steer away from
  * (for a pier, the island it is built on).
  */
-export function nearLand(x: number, y: number, margin: number): Island | null {
+export function nearLand(harbors: Harbor[], x: number, y: number, margin: number): Island | null {
   const isl = nearIsland(x, y, margin);
   if (isl) return isl;
-  for (const p of PIERS) if (pierClosest(p, x, y).d <= p.width / 2 + margin) return p.island;
+  for (const { pier } of harbors) if (pierClosest(pier, x, y).d <= pier.width / 2 + margin) return pier.island;
   return null;
 }
 
 /** Push the ship out of any island or pier it has run into. Sets ship.aground. */
-export function collideShip(s: Ship, dt: number): void {
+export function collideShip(s: Ship, harbors: Harbor[], dt: number): void {
   s.aground = false;
   const cx = Math.floor(s.x / CELL);
   const cy = Math.floor(s.y / CELL);
@@ -249,7 +237,7 @@ export function collideShip(s: Ship, dt: number): void {
   }
 
   // Piers: same three-point test against the walkway.
-  for (const p of PIERS) {
+  for (const { pier: p } of harbors) {
     for (let k = -1; k <= 1; k++) {
       const off = k * s.cls.length * 0.4;
       const px = s.x + fx * off;

@@ -1,6 +1,6 @@
 # Entities, components and systems: implementation plan
 
-Written 2026-12-04. Changes 1 to 5 are done. Nothing else has been started.
+Written 2026-12-04. Changes 1 to 6 are done: everything under "Before the entities". Nothing else has been started.
 
 ## Goal
 
@@ -332,7 +332,7 @@ These make the later changes smaller, and each is worth having on its own.
 3. **Checks build the world as the server does.** Done. The checks get their world from `soloGame` in `scripts/solo.ts`, which uses `createWorld` and `addPlayer`. `createGame` and `stepGame`'s `input` argument are gone.
 4. **Split `World` from `Game`.** Done. `Game` has no viewpoint. The client's state holds the world and `me`, its own player, found in each picture by the id the server gave it. `decode` returns a `World` and invents nothing. The checks follow one player through `seenBy` in `scripts/solo.ts`.
 5. **Commands wait for the tick.** Done. The server queues them with `queueCommand`; `applyCommands` is the first line of `stepGame`. A guard around the tick saves the world before the server stops on an error. Players joining and leaving still change the world between ticks.
-6. **Harbours on the world.** `HARBORS`, `PIERS` and `syncWorld` go; `onLand`, `dockCheck` and `collideShip` are handed what they need. `world.ts` is moved to `islands.ts`.
+6. **Harbours on the world.** Done. `world.harbors` is worked out by `harborsOf` whenever a harbour is built or taken down. `HARBORS`, `PIERS` and `syncWorld` are gone; `onLand`, `dockCheck`, `collideShip` and the rest are handed the harbours. `world.ts` is now `islands.ts`.
 
 ### Entities, one family at a time
 

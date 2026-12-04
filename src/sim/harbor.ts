@@ -1,8 +1,8 @@
 import type { ShipClass } from './classes.ts';
 import { wrapAngle } from './math.ts';
 import type { Ship } from './ship.ts';
-import { getHarbor, HARBORS, pierClosest } from './world.ts';
-import type { Berth, Harbor } from './world.ts';
+import { getHarbor, pierClosest } from './islands.ts';
+import type { Berth, Harbor } from './islands.ts';
 
 // Harbours: structures with a fixed number of berths. A ship that comes close
 // can dock if a berth is free and long enough for it. A docked ship is moored:
@@ -51,11 +51,11 @@ export function freeBerths(ships: Ship[], harbor: Harbor): number {
  * The nearest harbour within range of an unmoored ship, and the berth it would
  * get there: the nearest free one that is long enough. Null if no harbour is in range.
  */
-export function dockCheck(ships: Ship[], ship: Ship): DockCheck | null {
+export function dockCheck(harbors: Harbor[], ships: Ship[], ship: Ship): DockCheck | null {
   if (ship.mooring || ship.sinking > 0) return null;
   let harbor: Harbor | null = null;
   let best = DOCK_RANGE;
-  for (const h of HARBORS) {
+  for (const h of harbors) {
     const d = pierClosest(h.pier, ship.x, ship.y).d;
     if (d < best) {
       best = d;
@@ -86,7 +86,7 @@ export function dockCheck(ships: Ship[], ship: Ship): DockCheck | null {
 export function moor(ship: Ship, harbor: Harbor, berth: number, instant = false): void {
   ship.mooring = { harbor: harbor.id, berth, t: instant ? 1 : 0, fromX: ship.x, fromY: ship.y, fromHeading: ship.heading };
   ship.sailNotch = 0;
-  stepMooring(ship, 0);
+  stepMooring(ship, [harbor], 0);
 }
 
 export function castOff(ship: Ship): void {
@@ -94,10 +94,10 @@ export function castOff(ship: Ship): void {
 }
 
 /** Hold a moored ship in its berth, hauling it in first if it has just docked. */
-export function stepMooring(ship: Ship, dt: number): void {
+export function stepMooring(ship: Ship, harbors: Harbor[], dt: number): void {
   const m = ship.mooring;
   if (!m) return;
-  const harbor = getHarbor(m.harbor);
+  const harbor = getHarbor(harbors, m.harbor);
   if (!harbor || !harbor.berths[m.berth]) {
     // The harbour is gone: the ship is adrift.
     ship.mooring = null;

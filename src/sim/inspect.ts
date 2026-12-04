@@ -11,7 +11,7 @@ import {
   nearContainer, sources, STRUCTURES, structureAt, supplier,
 } from './structures.ts';
 import type { Cost, Structure } from './structures.ts';
-import { getHarbor, HARBOR_TIERS, pierClosest } from './world.ts';
+import { getHarbor, HARBOR_TIERS, pierClosest } from './islands.ts';
 
 // Inspecting things. Anything in the world can be selected, looked at and acted
 // on, and it all goes through one shape: each kind of entity has an adapter
@@ -151,7 +151,7 @@ const ship: Inspectable<Ship> = {
   describe: (world, s, who) => {
     const mine = s.owner === who.id;
     const owner = ownerOf(world, s);
-    const moored = s.mooring ? getHarbor(s.mooring.harbor) : null;
+    const moored = s.mooring ? getHarbor(world.harbors, s.mooring.harbor) : null;
     const lines: Line[] = [];
     if (mine) lines.push({ t: 'text', left: 'Crew', right: s === who.ship && who.character.aboard ? 'You are aboard' : 'Nobody aboard', tone: s === who.ship && who.character.aboard ? undefined : 'dim' });
     lines.push(
@@ -170,8 +170,8 @@ const ship: Inspectable<Ship> = {
     return { title: mine ? `Your ship · ${s.cls.name}` : owner ? `${owner.name} · ${s.cls.name}` : s.cls.name, lines };
   },
   actions: (_g, s, who) => (s.owner === who.id && canBoard(who.character, s) ? [{ id: 'board', label: 'Climb aboard', enabled: true }] : []),
-  act: (_g, s, id, who) => {
-    if (id === 'board') board(who, s);
+  act: (game, s, id, who) => {
+    if (id === 'board') board(who, s, game.harbors);
     return {};
   },
 };
@@ -189,7 +189,7 @@ const structure: Inspectable<Structure> = {
   },
   describe: (world, s, who) => {
     const def = STRUCTURES[s.kind];
-    const harbor = s.built ? getHarbor(s.id) : harborOf(s);
+    const harbor = s.built ? getHarbor(world.harbors, s.id) : harborOf(s);
     const lines: Line[] = [];
     let status: [string, Tone] = ['Built', 'good'];
     if (!s.built) status = ['Planned', 'plan'];
@@ -236,7 +236,7 @@ const structure: Inspectable<Structure> = {
   actions: (world, s, who) => {
     const def = STRUCTURES[s.kind];
     const out: ActionDef[] = [];
-    const offer = dockCheck(world.ships, who.ship);
+    const offer = dockCheck(world.harbors, world.ships, who.ship);
     if (s.built && holdAction(world, who) === 'dock' && offer?.harbor.id === s.id) out.push({ id: 'dock', label: 'Dock here', enabled: true });
     if (s.built && s.storage) {
       const here = nearContainer(world, who) === s;
@@ -305,7 +305,7 @@ export function inspect(world: World, ref: Ref, who: Player): { info: Info; acti
   const me = who.character.aboard ? who.ship : who.character;
   let dist = Math.hypot(b.x - me.x, b.y - me.y);
   if (ref.kind === 'structure') {
-    const h = getHarbor(ref.id);
+    const h = getHarbor(world.harbors, ref.id);
     if (h) dist = pierClosest(h.pier, me.x, me.y).d;
   }
   const self = ref.kind === 'ship' && r.e === who.ship && who.character.aboard;

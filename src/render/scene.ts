@@ -1,5 +1,5 @@
-import { HARBORS, PIERS } from '../sim/world.ts';
 import type { State } from '../state.ts';
+import { onLand } from '../sim/islands.ts';
 import { buildView, selectionRing, throwView } from '../view.ts';
 import { drawCharacter } from './draw/character.ts';
 import { drawBerths, drawHarborPlan, drawPier, drawStructure } from './draw/construction.ts';
@@ -44,14 +44,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   for (const wake of wakes.values()) wake.draw(ctx);
   for (const isl of islands) drawLand(f, isl);
   for (const s of world.structures) drawHarborPlan(f, s);
-  for (const harbor of HARBORS) drawBerths(f, harbor, world.ships);
-  for (const pier of PIERS) drawPier(f, pier);
+  for (const harbor of world.harbors) drawBerths(f, harbor, world.ships);
+  for (const harbor of world.harbors) drawPier(f, harbor.pier);
   for (const s of world.structures) drawStructure(f, s);
   if (build) drawBuildCursor(f, build);
   if (selected) drawSelection(f, selected);
   if (thrown) drawThrow(f, thrown);
   if (build) drawSupplyRanges(f, world, me.ship, build);
-  for (const d of world.drops) if (visible(f, d.x, d.y, 5)) drawDrop(f, d);
+  for (const d of world.drops) if (visible(f, d.x, d.y, 5)) drawDrop(f, d, !onLand(world.harbors, d.x, d.y));
   if (me.character.atHelm) drawFiringArcs(f, me.ship);
   for (const ship of world.ships) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== null ? 'other' : 'enemy');
   for (const m of world.monsters) if (visible(f, m.x, m.y, 3)) drawMonster(f, m);

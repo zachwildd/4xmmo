@@ -3,7 +3,7 @@ import { TAU } from '../../sim/math.ts';
 import type { Ship } from '../../sim/ship.ts';
 import { harborOf, hasJob, jobProgress, STRUCTURES } from '../../sim/structures.ts';
 import type { Structure, StructureKind } from '../../sim/structures.ts';
-import type { Harbor, Pier } from '../../sim/world.ts';
+import type { Harbor, Pier } from '../../sim/islands.ts';
 import type { Frame } from '../frame.ts';
 
 // What is built or planned: piers and their berths, chests and storehouses, and the ghosts of things to come.

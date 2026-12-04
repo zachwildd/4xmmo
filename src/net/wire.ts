@@ -10,7 +10,9 @@ import { wrapAngle } from '../sim/math.ts';
 import { CRAB, MONSTER_KINDS } from '../sim/monsters.ts';
 import type { Monster, MonsterKind, Shot } from '../sim/monsters.ts';
 import type { Ship } from '../sim/ship.ts';
+import { harborsOf } from '../sim/structures.ts';
 import type { Structure } from '../sim/structures.ts';
+import type { Harbor } from '../sim/islands.ts';
 
 // What travels between the server and a client, and how a client turns it back
 // into a game it can draw. JSON text over a WebSocket.
@@ -126,8 +128,11 @@ export function toText(msg: ServerMessage): string {
   return JSON.stringify(msg, (_k, v) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v));
 }
 
-/** Rebuild the world for a client to draw and ask questions of. Who the client is in it is `snap.you`. */
-export function decode(snap: Snapshot, structures: Structure[]): World {
+/**
+ * Rebuild the world for a client to draw and ask questions of. Who the client is in it is `snap.you`.
+ * The harbours follow from the structures; a caller that already has them worked out can hand them in.
+ */
+export function decode(snap: Snapshot, structures: Structure[], harbors: Harbor[] = harborsOf(structures)): World {
   const ships: Ship[] = snap.ships.map((w) => {
     const cls = CLASSES[w.cls] ?? ENEMY_CLASSES[0];
     return { ...w, cls, hold: { capacity: cls.holdCapacity, items: {} } };
@@ -145,6 +150,7 @@ export function decode(snap: Snapshot, structures: Structure[]): World {
     drops: snap.drops,
     monsters: snap.monsters.map((m) => ({ ...m, kind: MONSTERS[m.kind] ?? CRAB })),
     structures,
+    harbors,
   };
 }
 

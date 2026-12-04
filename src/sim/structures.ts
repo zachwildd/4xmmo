@@ -4,8 +4,8 @@ import { addItem, createStorage, removeItem, storageStacks } from './items.ts';
 import type { ItemId, Storage } from './items.ts';
 import { shipSpeed } from './ship.ts';
 import type { Ship } from './ship.ts';
-import { HOME, HARBORS, islandRadius, layoutHarbor, nearIsland, pierClosest, setBuiltHarbors } from './world.ts';
-import type { Harbor, HarborTier } from './world.ts';
+import { HOME, islandRadius, layoutHarbor, nearIsland, pierClosest } from './islands.ts';
+import type { Harbor, HarborTier } from './islands.ts';
 
 // Construction, modelled on Factorio's blueprints.
 //
@@ -129,14 +129,14 @@ export function harborOf(s: Structure, kind: StructureKind = s.kind): Harbor | n
   return layoutHarbor(s.id, s.fixed ? HOME.harbor.name : `Harbour ${s.id}`, island, s.rot, tier);
 }
 
-/** Bring the world's piers and harbours in step with the built structures. */
-export function syncWorld(world: World): void {
-  const list: Harbor[] = [];
-  for (const s of world.structures) {
+/** The harbours standing among these structures: the home harbour first, then every one that has been built. */
+export function harborsOf(structures: Structure[]): Harbor[] {
+  const list: Harbor[] = [HOME.harbor];
+  for (const s of structures) {
     const h = s.built && !s.fixed ? harborOf(s) : null;
     if (h) list.push(h);
   }
-  setBuiltHarbors(list);
+  return list;
 }
 
 // --- Placement ---------------------------------------------------------------------
@@ -186,7 +186,7 @@ function fits(world: World, kind: StructureKind, x: number, y: number): Placemen
   const shore = islandRadius(island, rot);
   if (Math.abs(Math.hypot(x - island.x, y - island.y) - shore) > SHORE_SNAP) return { ok: false, reason: 'Place it on a shoreline', x, y, rot };
   const p = { x: island.x + Math.cos(rot) * shore, y: island.y + Math.sin(rot) * shore, rot };
-  const feet = [...HARBORS.map((h) => ({ x: h.pier.x0, y: h.pier.y0 })), ...world.structures.filter((s) => !s.built && STRUCTURES[s.kind].site === 'shore')];
+  const feet = [...world.harbors.map((h) => ({ x: h.pier.x0, y: h.pier.y0 })), ...world.structures.filter((s) => !s.built && STRUCTURES[s.kind].site === 'shore')];
   for (const f of feet) {
     if (Math.hypot(f.x - p.x, f.y - p.y) < HARBOR_SPACING) return { ok: false, reason: 'Too close to another harbour', ...p };
   }
@@ -364,7 +364,7 @@ function finish(game: Game, s: Structure): void {
   }
   s.delivered = {};
   s.missing = null;
-  syncWorld(game);
+  game.harbors = harborsOf(game.structures);
   game.events.push({ type: 'built', name: STRUCTURES[s.kind].name, x: s.x, y: s.y });
 }
 
@@ -372,7 +372,7 @@ function takeDown(game: Game, s: Structure): void {
   giveBack(game, s, STRUCTURES[s.kind].cost);
   if (s.storage) for (const { id, qty } of storageStacks(s.storage)) dropItems(game, s.x, s.y, id, qty, 2);
   game.structures.splice(game.structures.indexOf(s), 1);
-  syncWorld(game);
+  game.harbors = harborsOf(game.structures);
   game.events.push({ type: 'demolished', name: STRUCTURES[s.kind].name, x: s.x, y: s.y });
 }
 

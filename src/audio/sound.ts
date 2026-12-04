@@ -1,7 +1,7 @@
 import type { GameEvent, Player } from '../sim/game.ts';
 import { ITEMS } from '../sim/items.ts';
 import { shipSpeed } from '../sim/ship.ts';
-import { nearIsland } from '../sim/world.ts';
+import { nearIsland } from '../sim/islands.ts';
 
 // Sound effects. Everything is made in code with Web Audio: short tones and
 // filtered noise, light and a little toy-like to suit the art. Nothing here

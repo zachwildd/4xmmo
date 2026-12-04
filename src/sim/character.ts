@@ -2,7 +2,8 @@ import { addItem, createStorage, ITEMS, PACK_CAPACITY, removeItem, storageStacks
 import type { Storage } from './items.ts';
 import { approach } from './math.ts';
 import type { Ship } from './ship.ts';
-import { islandRadius, nearIsland, onLand } from './world.ts';
+import { islandRadius, nearIsland, onLand } from './islands.ts';
+import type { Harbor } from './islands.ts';
 
 // The player's own body. It lives in the same world, at the same scale, as the
 // ships: there is no separate "land map". It is always in one of three places:
@@ -141,7 +142,7 @@ export function availableAction(c: Character, ship: Ship): Action | null {
 }
 
 /** Do whatever `availableAction` says. Returns what was done, or null if nothing could be. */
-export function interact(c: Character, ship: Ship): Action | null {
+export function interact(c: Character, ship: Ship, harbors: Harbor[]): Action | null {
   const action = availableAction(c, ship);
   switch (action) {
     case 'leave-helm':
@@ -152,7 +153,7 @@ export function interact(c: Character, ship: Ship): Action | null {
       standAtHelm(c, ship);
       break;
     case 'overboard':
-      goOverboard(c, ship);
+      goOverboard(c, ship, harbors);
       break;
     case 'board':
       climbAboard(c, ship);
@@ -162,7 +163,7 @@ export function interact(c: Character, ship: Ship): Action | null {
 }
 
 /** Jump over the nearest rail. From the centreline, pick whichever side is nearer to land. */
-export function goOverboard(c: Character, ship: Ship): void {
+export function goOverboard(c: Character, ship: Ship, harbors: Harbor[]): void {
   const rx = -Math.sin(ship.heading);
   const ry = Math.cos(ship.heading);
   const fx = ry;
@@ -178,7 +179,7 @@ export function goOverboard(c: Character, ship: Ship): void {
   let side = c.ly >= 0 ? 1 : -1;
   if (Math.abs(c.ly) < 0.3) {
     // Something to step onto on one side only (a pier, a beach)? Go that way.
-    const dry = (s: number) => onLand(at(s).x, at(s).y);
+    const dry = (s: number) => onLand(harbors, at(s).x, at(s).y);
     const isl = nearIsland(ship.x, ship.y, 150);
     if (dry(1) !== dry(-1)) side = dry(1) ? 1 : -1;
     else if (isl) {
@@ -197,7 +198,7 @@ export function goOverboard(c: Character, ship: Ship): void {
   c.facing = Math.atan2(ry * side, rx * side);
   c.aboard = false;
   c.atHelm = false;
-  c.swimming = !onLand(c.x, c.y);
+  c.swimming = !onLand(harbors, c.x, c.y);
 }
 
 /**
@@ -279,8 +280,8 @@ function stepOnDeck(c: Character, input: MoveInput, ship: Ship, dt: number): voi
   syncToShip(c, ship);
 }
 
-function stepInWorld(c: Character, input: MoveInput, ships: Ship[], dt: number): void {
-  c.swimming = !onLand(c.x, c.y);
+function stepInWorld(c: Character, input: MoveInput, ships: Ship[], harbors: Harbor[], dt: number): void {
+  c.swimming = !onLand(harbors, c.x, c.y);
   const speed = c.swimming ? SWIM_SPEED : WALK_SPEED;
   const accel = (c.swimming ? SWIM_ACCEL : WALK_ACCEL) * dt;
 
@@ -313,8 +314,8 @@ function stepInWorld(c: Character, input: MoveInput, ships: Ship[], dt: number):
 }
 
 /** `ship` is the player's own ship; `ships` is every hull in the world. */
-export function stepCharacter(c: Character, input: MoveInput, ship: Ship, ships: Ship[], dt: number): void {
+export function stepCharacter(c: Character, input: MoveInput, ship: Ship, ships: Ship[], harbors: Harbor[], dt: number): void {
   if (c.atHelm) standAtHelm(c, ship);
   else if (c.aboard) stepOnDeck(c, input, ship, dt);
-  else stepInWorld(c, input, ships, dt);
+  else stepInWorld(c, input, ships, harbors, dt);
 }

@@ -7,8 +7,8 @@ import { queueCommand } from '../src/sim/commands.ts';
 import { addPlayer, addShip, createWorld, fleet, removePlayer, stepGame } from '../src/sim/game.ts';
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { berthPose, moor } from '../src/sim/harbor.ts';
-import { syncWorld } from '../src/sim/structures.ts';
-import { getHarbor } from '../src/sim/world.ts';
+import { harborsOf } from '../src/sim/structures.ts';
+import { getHarbor } from '../src/sim/islands.ts';
 import { MemoryStore, PostgresStore } from './store.ts';
 import type { SavedPlayer, SavedShip, Store } from './store.ts';
 import type { Ship } from '../src/sim/ship.ts';
@@ -57,7 +57,7 @@ function restoreShip(game: Game, s: Ship, saved: SavedShip): void {
   s.hp = Math.max(1, Math.min(s.maxHp, saved.hp));
   s.hold.items = { ...saved.hold };
   const at = saved.mooring;
-  const harbor = at ? getHarbor(at.harbor) : undefined;
+  const harbor = at ? getHarbor(game.harbors, at.harbor) : undefined;
   if (at && harbor && harbor.berths[at.berth] && !game.ships.some((o) => o !== s && o.mooring?.harbor === at.harbor && o.mooring.berth === at.berth)) {
     // Back into the berth she was left in.
     s.mooring = null;
@@ -95,7 +95,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
   if (world) {
     game.structures = world.structures;
     game.nextId = Math.max(game.nextId, world.nextId);
-    syncWorld(game);
+    game.harbors = harborsOf(game.structures);
   }
 
   const sessions = new Map<WebSocket, Session>();

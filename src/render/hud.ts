@@ -18,7 +18,7 @@ import { action as keyAction, holdAction } from '../sim/game.ts';
 import type { Tone } from '../sim/inspect.ts';
 import { dockCheck, freeBerths } from '../sim/harbor.ts';
 import type { DockRefusal } from '../sim/harbor.ts';
-import { getHarbor } from '../sim/world.ts';
+import { getHarbor } from '../sim/islands.ts';
 import { SAIL_NOTCHES, shipSpeed } from '../sim/ship.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Camera } from './frame.ts';
@@ -93,9 +93,9 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   // While F is being held, show the jump filling up instead.
   // Holding F does something different by a harbour: say what, or why it can't.
   const holdDoes = holdAction(world, me);
-  const check = c.atHelm ? dockCheck(world.ships, ship) : null;
+  const check = c.atHelm ? dockCheck(world.harbors, world.ships, ship) : null;
   let holdLabel = ACTION_LABEL.overboard;
-  if (holdDoes === 'cast-off') holdLabel = `Cast off from ${getHarbor(ship.mooring!.harbor)?.name ?? 'harbour'}`;
+  if (holdDoes === 'cast-off') holdLabel = `Cast off from ${getHarbor(world.harbors, ship.mooring!.harbor)?.name ?? 'harbour'}`;
   else if (holdDoes === 'dock') holdLabel = `Dock at ${check!.harbor.name}`;
   if (check) drawHarborNote(ctx, w / 2, h - 106, check.harbor.name, freeBerths(world.ships, check.harbor), check.harbor.berths.length, check.refusal ? REFUSAL[check.refusal](ship.cls.name) : null);
   if (holdDoes === 'refused') {

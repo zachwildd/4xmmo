@@ -1,6 +1,6 @@
 import { hash2, TAU } from '../../sim/math.ts';
-import { CELL, islandInCell, islandRadius } from '../../sim/world.ts';
-import type { Island } from '../../sim/world.ts';
+import { CELL, islandInCell, islandRadius } from '../../sim/islands.ts';
+import type { Island } from '../../sim/islands.ts';
 import { visible } from '../frame.ts';
 import type { Frame } from '../frame.ts';
 

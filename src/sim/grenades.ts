@@ -2,7 +2,7 @@ import type { Character } from './character.ts';
 import { damageShip, pointInHull } from './game.ts';
 import type { Game, Player } from './game.ts';
 import { removeItem } from './items.ts';
-import { onLand } from './world.ts';
+import { onLand } from './islands.ts';
 
 // Grenades: thrown by hand to a spot, where they go off if they land on something solid
 // (a deck, a pier, the land) and hurt every ship close by. One that lands in the sea only
@@ -91,7 +91,7 @@ export function stepGrenades(game: Game, dt: number): void {
 /** A grenade has come down. On a deck, a pier or the land it goes off; in the sea it is lost. */
 function land(game: Game, g: Grenade): void {
   const afloat = game.ships.filter((s) => s.sinking === 0);
-  const solid = onLand(g.x, g.y) || afloat.some((s) => pointInHull(s, g.x, g.y, 0));
+  const solid = onLand(game.harbors, g.x, g.y) || afloat.some((s) => pointInHull(s, g.x, g.y, 0));
   if (!solid) {
     game.events.push({ type: 'splash', x: g.x, y: g.y });
     return;
