@@ -8,6 +8,7 @@ import type { Wake } from './render/wake.ts';
 import type { Game } from './sim/game.ts';
 import type { Ref } from './sim/inspect.ts';
 import type { Structure } from './sim/structures.ts';
+import type { StructureKind } from './sim/structures.ts';
 import type { Toast } from './toasts.ts';
 import { mode } from './view.ts';
 
@@ -61,6 +62,8 @@ export interface State {
 
   /** What is in hand. */
   hand: Hand;
+  /** What the hammer builds: the piece last chosen for it. */
+  piece: StructureKind;
 
   // What the player is in the middle of doing.
   /** When each held key went down. */
@@ -100,6 +103,7 @@ export function defaults(canvas: HTMLCanvasElement, help: HTMLElement, net: Conn
     holds: new Map(),
     press: null,
     hand: 'weapon',
+    piece: 'chest',
     attacking: false,
     grenadeReady: false,
     keys: new Set(),

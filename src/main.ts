@@ -55,7 +55,8 @@ function frame(now: number): void {
   follow(s);
 
   // Draw.
-  const build = buildView(s);
+  // The HUD's banner and tool bar are build mode's alone.
+  const build = s.build ? buildView(s) : null;
   const detail = detailView(s);
   drawScene(s);
   setButtons(s, drawHud(ctx, width, height, dpr, s.game, s.cam, holdFraction(s, 'KeyF'), build, holdFraction(s, 'KeyB'), s.container, detail, s.toasts, s.now));

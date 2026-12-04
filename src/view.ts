@@ -56,11 +56,11 @@ export function planAt(game: Game, tool: Tool | null, x: number, y: number): Bui
   return view;
 }
 
-/** What build mode shows this frame: the ghost under the cursor, or what a tool would do. */
+/** What to show of building this frame: in build mode what its tool would do, and with the hammer in hand its piece where it would go. */
 export function buildView(s: State): BuildView | null {
-  if (!s.build) return null;
   const { x, y } = pointerWorld(s);
-  return planAt(s.game, s.build.tool, x, y);
+  if (s.build) return planAt(s.game, s.build.tool, x, y);
+  return s.hand === 'hammer' ? planAt(s.game, s.piece, x, y) : null;
 }
 
 /** The detail view, as the HUD needs it: what is selected, what to say about it, and what can be done to it. */

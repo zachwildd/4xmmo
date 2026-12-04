@@ -6,6 +6,7 @@ import { inspect } from './sim/inspect.ts';
 import type { Ref } from './sim/inspect.ts';
 import { clamp } from './sim/math.ts';
 import { nearContainer } from './sim/structures.ts';
+import type { StructureKind } from './sim/structures.ts';
 import type { Hand, HoldKey, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
@@ -171,6 +172,11 @@ export function attack(s: State): void {
 export function takeInHand(s: State, hand: Hand): void {
   s.hand = hand;
   s.attacking = false;
+}
+
+/** Choose what the hammer builds. */
+export function pickPiece(s: State, piece: StructureKind): void {
+  s.piece = piece;
 }
 
 /** Take a grenade in hand, for the next click to throw. */

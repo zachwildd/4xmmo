@@ -3,7 +3,7 @@ import { TOOL_ORDER } from './render/hud.ts';
 import { action as keyAction } from './sim/game.ts';
 import { nearContainer } from './sim/structures.ts';
 import type { Hand, State } from './state.ts';
-import { handsFree, hasGrenade, pick, pointerWorld } from './view.ts';
+import { handsFree, hasGrenade, pick, planAt, pointerWorld } from './view.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
 
@@ -61,6 +61,24 @@ const buildLayer: Layer = {
   },
   click(s) {
     press(s);
+    return true;
+  },
+};
+
+// With the hammer in hand, a click sets out the chosen piece where the mouse is. Escape puts the hammer away.
+const hammerLayer: Layer = {
+  active: (s) => s.hand === 'hammer',
+  key(s, code) {
+    if (code !== 'Escape') return false;
+    takeInHand(s, 'weapon');
+    s.sound.play('click');
+    return true;
+  },
+  click(s) {
+    const { x, y } = pointerWorld(s);
+    // The same test the rules will make, so the sound says whether it will take.
+    s.sound.play(planAt(s.game, s.piece, x, y).ok ? 'place' : 'error');
+    s.net.command({ c: 'place', kind: s.piece, x, y });
     return true;
   },
 };
@@ -156,4 +174,4 @@ const worldLayer: Layer = {
   },
 };
 
-const LAYERS = [containerLayer, detailLayer, buildLayer, grenadeLayer, worldLayer];
+const LAYERS = [containerLayer, detailLayer, buildLayer, hammerLayer, grenadeLayer, worldLayer];
