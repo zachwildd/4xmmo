@@ -5,9 +5,9 @@ import { ENEMY_CLASSES } from '../sim/classes.ts';
 import type { ShipClass } from '../sim/classes.ts';
 import type { Command } from '../sim/commands.ts';
 import { each } from '../sim/entities.ts';
-import type { Entity } from '../sim/entities.ts';
+import type { Component, Entity } from '../sim/entities.ts';
 import type { Ball, Game, GameEvent, Player, World } from '../sim/game.ts';
-import type { ItemId, Storage } from '../sim/items.ts';
+import type { Storage } from '../sim/items.ts';
 import { wrapAngle } from '../sim/math.ts';
 import { CRAB, MONSTER_KINDS } from '../sim/monsters.ts';
 import type { Monster, MonsterKind, Shot } from '../sim/monsters.ts';
@@ -22,7 +22,7 @@ import type { Harbor } from '../sim/islands.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -61,18 +61,6 @@ export interface Welcome {
   snapshotHz: number;
 }
 
-/** Loose goods as they are sent, flat. */
-interface WireDrop {
-  id: number;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  item: ItemId;
-  qty: number;
-  age: number;
-  refusedAt: number;
-}
 type WireShip = Omit<Ship, 'cls' | 'hold'> & { cls: string };
 type WireMonster = Omit<Monster, 'kind'> & { kind: string };
 interface WirePlayer {
@@ -96,7 +84,8 @@ export interface Snapshot {
   balls: Ball[];
   shots: Shot[];
   grenades: Grenade[];
-  drops: WireDrop[];
+  /** The entities, each with the components this player may be shown (see PUBLIC and OWNER). */
+  entities: Entity[];
   monsters: WireMonster[];
   /** Sent only when something built or planned has changed; otherwise keep what you have. */
   structures?: Structure[];
@@ -116,6 +105,27 @@ export type ServerMessage = Welcome | Snapshot | ErrorMessage;
 const CLASSES: Record<string, ShipClass> = Object.fromEntries(ENEMY_CLASSES.map((c) => [c.name, c]));
 const MONSTERS: Record<string, MonsterKind> = Object.fromEntries(MONSTER_KINDS.map((k) => [k.name, k]));
 
+// What a client is told of an entity is decided here and nowhere else, a component at a time.
+// A new kind needs nothing added. A new component is put in one of these lists, or in neither.
+
+/** Components everyone may be shown. */
+const PUBLIC: Component[] = ['pos', 'motion', 'stack'];
+/** Components shown only to the player the entity belongs to. */
+const OWNER: Component[] = [];
+// A component in neither list is the server's own, and is never sent.
+
+/** An entity as one player may be shown it. */
+function shown(e: Entity, who: Player): Entity {
+  const out: Entity = { id: e.id, kind: e.kind };
+  if (e.owner !== undefined) out.owner = e.owner;
+  const copy = <K extends Component>(k: K) => {
+    if (e[k] !== undefined) out[k] = e[k];
+  };
+  PUBLIC.forEach(copy);
+  if (e.owner === who.id) OWNER.forEach(copy);
+  return out;
+}
+
 /** The world as one player may see it. */
 export function encode(game: Game, who: Player, tick: number, ack: number, events: GameEvent[], withStructures: boolean): Snapshot {
   return {
@@ -129,7 +139,7 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     balls: game.balls,
     shots: game.shots,
     grenades: game.grenades,
-    drops: [...each(game, 'pos', 'motion', 'stack')].map((e) => ({ id: e.id, ...e.pos, ...e.motion, ...e.stack })),
+    entities: [...each(game)].map((e) => shown(e, who)),
     monsters: game.monsters.map((m) => ({ ...m, kind: m.kind.name })),
     structures: withStructures ? game.structures : undefined,
     holds: Object.fromEntries(game.ships.filter((s) => s.owner === who.id).map((s) => [s.id, s.hold])),
@@ -161,7 +171,7 @@ export function decode(snap: Snapshot, structures: Structure[], harbors: Harbor[
     balls: snap.balls,
     shots: snap.shots,
     grenades: snap.grenades,
-    entities: snap.drops.map((d): Entity => ({ id: d.id, kind: 'drop', pos: { x: d.x, y: d.y }, motion: { vx: d.vx, vy: d.vy }, stack: { item: d.item, qty: d.qty, age: d.age, refusedAt: d.refusedAt } })),
+    entities: snap.entities,
     monsters: snap.monsters.map((m) => ({ ...m, kind: MONSTERS[m.kind] ?? CRAB })),
     structures,
     harbors,
@@ -178,7 +188,7 @@ const turn = (a: number, b: number, t: number) => a + wrapAngle(b - a) * t;
 export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Snapshot {
   const shipsA = new Map(a.ships.map((s) => [s.id, s]));
   const monstersA = new Map(a.monsters.map((m) => [m.id, m]));
-  const dropsA = new Map(a.drops.map((d) => [d.id, d]));
+  const entitiesA = new Map(a.entities.map((e) => [e.id, e]));
   const playersA = new Map(a.players.map((p) => [p.id, p]));
   const shotsA = new Map(a.shots.map((s) => [s.id, s]));
   const grenadesA = new Map(a.grenades.map((g) => [g.id, g]));
@@ -194,9 +204,10 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
       const p = monstersA.get(m.id);
       return p ? { ...m, x: mix(p.x, m.x, t), y: mix(p.y, m.y, t), facing: turn(p.facing, m.facing, t) } : m;
     }),
-    drops: b.drops.map((d) => {
-      const p = dropsA.get(d.id);
-      return p ? { ...d, x: mix(p.x, d.x, t), y: mix(p.y, d.y, t) } : d;
+    // Any entity with a place, seen in both, is drawn between the two.
+    entities: b.entities.map((e) => {
+      const p = entitiesA.get(e.id)?.pos;
+      return p && e.pos ? { ...e, pos: { x: mix(p.x, e.pos.x, t), y: mix(p.y, e.pos.y, t) } } : e;
     }),
     players: b.players.map((pl) => {
       const p = playersA.get(pl.id)?.character;

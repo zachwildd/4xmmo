@@ -1,6 +1,6 @@
 # Entities, components and systems: implementation plan
 
-Written 2026-12-04. Changes 1 to 7 are done. Nothing else has been started.
+Written 2026-12-04. Changes 1 to 8 are done. Nothing else has been started.
 
 ## Goal
 
@@ -339,7 +339,7 @@ These make the later changes smaller, and each is worth having on its own.
 After each of these the old array for that family is gone, and all checks pass.
 
 7. **Entities, with drops.** Done. `entities.ts`, `kinds.ts` with its start-up check, and the first components: `pos`, `motion`, `drift` and `stack`. Drops are the first entities. `server-check.ts` prints how long a tick takes. Drops still cross the wire in their old flat form until change 8.
-8. **Entities on the wire.** The snapshot carries `entities` and the three lists. Drops are sent, drawn between snapshots and painted through it. The other families keep their arrays until their change.
+8. **Entities on the wire.** Done. The snapshot carries `entities`, and `PUBLIC` and `OWNER` in `wire.ts` say which components a player is shown. Drops are sent and drawn between snapshots through it. The other families keep their arrays until their change.
 9. **Projectiles and the weapons table.** Balls, shots and grenades become entities with `flight`. `WeaponDef` moves to `kinds/weapons.ts`.
 10. **Creatures.** `MonsterKind` becomes rows in `kinds/creatures.ts`. The creature states become the `ai` component.
 11. **Buildings.** `StructureDef` becomes rows in `kinds/buildings.ts`. A ghost is an entity with `site`. This is also where construction stops being one queue for the whole world.

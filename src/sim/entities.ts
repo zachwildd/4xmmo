@@ -19,6 +19,8 @@ export interface Entity {
   kind: KindId;
   /** Marked to leave the world at the next sweep. Until then `each` and `byId` pass over it. */
   removed?: true;
+  /** The player it belongs to, by id, if it is anyone's. */
+  owner?: number;
 
   // One optional field for each component that has state. Each is described in its own file in components/.
   pos?: Pos;
@@ -27,13 +29,13 @@ export interface Entity {
 }
 
 /** The name of a component an entity may have. */
-export type Component = Exclude<keyof Entity, 'id' | 'kind' | 'removed'>;
+export type Component = Exclude<keyof Entity, 'id' | 'kind' | 'removed' | 'owner'>;
 
 /** An entity known to have these components. */
 export type With<K extends Component> = Entity & Required<Pick<Entity, K>>;
 
 /** Put a new entity of a kind into the world, with these components to begin with. */
-export function create(game: World & { nextId: number }, kind: KindId, components: Pick<Entity, Component>): Entity {
+export function create(game: World & { nextId: number }, kind: KindId, components: Pick<Entity, Component | 'owner'>): Entity {
   const entity: Entity = { id: game.nextId++, kind, ...components };
   game.entities.push(entity);
   return entity;

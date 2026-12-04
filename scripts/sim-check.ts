@@ -1337,6 +1337,21 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 // --- Kinds -------------------------------------------------------------------------
 check('every kind is well formed', checkKinds().length === 0, checkKinds().join('; ') || 'nothing wrong');
 
+// --- Entities on the wire -----------------------------------------------------------
+{
+  const g = soloGame(1, SPAWN);
+  dropItems(g, g.player.x + 50, g.player.y, 'timber', 3, 4);
+  const s1 = structuredClone(encode(g, g.local, 1, 0, [], false));
+  for (let i = 0; i < 3; i++) tick(g, { turn: 0 }, STEP);
+  const s2 = structuredClone(encode(g, g.local, 2, 0, [], false));
+  const [e1, e2] = [s1.entities[0], s2.entities[0]];
+  const mid = between(s1, s2, 0.5, -0.025).entities[0];
+  const seen = decode(s2, []).entities;
+  const moved = Math.hypot(e2.pos!.x - e1.pos!.x, e2.pos!.y - e1.pos!.y);
+  const halfway = Math.abs(mid.pos!.x - (e1.pos!.x + e2.pos!.x) / 2) < 1e-9 && Math.abs(mid.pos!.y - (e1.pos!.y + e2.pos!.y) / 2) < 1e-9;
+  check('loose goods reach the client as an entity, and are drawn half-way between two snapshots', seen.length === 1 && seen[0].kind === 'drop' && seen[0].stack?.qty === 3 && moved > 0 && halfway, `client sees ${seen.length} ${seen[0]?.kind} of ${seen[0]?.stack?.qty} ${seen[0]?.stack?.item}; it drifted ${moved.toFixed(3)} m between the two`);
+}
+
 // --- Commands wait for the next step -------------------------------------------------
 {
   const g = soloGame(1, SPAWN);
