@@ -44,6 +44,13 @@ export function canThrow(c: Character): boolean {
   return !c.swimming && !c.atHelm;
 }
 
+/** Where a grenade thrown at a spot would come down: there, or as far that way as an arm can throw. */
+export function landing(c: Character, x: number, y: number): { x: number; y: number } {
+  const far = Math.hypot(x - c.x, y - c.y);
+  const k = far > THROW_RANGE ? THROW_RANGE / far : 1;
+  return { x: c.x + (x - c.x) * k, y: c.y + (y - c.y) * k };
+}
+
 /**
  * Throw one of a player's grenades at a spot. Returns false, and does nothing, if they have
  * none, cannot throw from where they are, or have only just thrown one.
@@ -51,11 +58,8 @@ export function canThrow(c: Character): boolean {
 export function throwGrenade(game: Game, who: Player, x: number, y: number): boolean {
   const c = who.character;
   if (!canThrow(c) || c.throwCooldown > 0 || removeItem(c.pack, 'grenade', 1) === 0) return false;
-  const far = Math.hypot(x - c.x, y - c.y);
-  const k = far > THROW_RANGE ? THROW_RANGE / far : 1;
-  const x1 = c.x + (x - c.x) * k;
-  const y1 = c.y + (y - c.y) * k;
-  if (far > 0) c.facing = Math.atan2(y - c.y, x - c.x);
+  const { x: x1, y: y1 } = landing(c, x, y);
+  if (x !== c.x || y !== c.y) c.facing = Math.atan2(y - c.y, x - c.x);
   c.throwCooldown = THROW_TIME;
   game.grenades.push({ id: game.nextId++, owner: who.id, x: c.x, y: c.y, x0: c.x, y0: c.y, x1, y1, age: 0, life: FLIGHT_TIME });
   game.events.push({ type: 'throw', x: c.x, y: c.y });

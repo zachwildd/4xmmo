@@ -1,11 +1,11 @@
 import { HARBORS, PIERS } from '../sim/world.ts';
 import type { State } from '../state.ts';
-import { buildView, selectionRing } from '../view.ts';
+import { buildView, selectionRing, throwView } from '../view.ts';
 import { drawCharacter } from './draw/character.ts';
 import { drawBerths, drawHarborPlan, drawPier, drawStructure } from './draw/construction.ts';
 import { drawDrop } from './draw/drop.ts';
 import { drawMonster } from './draw/monster.ts';
-import { drawBuildCursor, drawNames, drawSelection, drawSupplyRanges } from './draw/overlay.ts';
+import { drawBuildCursor, drawNames, drawSelection, drawSupplyRanges, drawThrow } from './draw/overlay.ts';
 import { drawBalls, drawGrenades, drawShots } from './draw/projectiles.ts';
 import { drawFiringArcs, drawShip } from './draw/ship.ts';
 import { drawLand, drawShallows, drawWaves, islandsInView, WATER } from './draw/terrain.ts';
@@ -22,6 +22,7 @@ export function drawScene(s: State): void {
   const { width: w, height: h, dpr } = s.viewport;
   const build = buildView(s);
   const selected = selectionRing(s);
+  const thrown = throwView(s);
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = WATER;
@@ -47,6 +48,7 @@ export function drawScene(s: State): void {
   for (const s of game.structures) drawStructure(f, s);
   if (build) drawBuildCursor(f, build);
   if (selected) drawSelection(f, selected);
+  if (thrown) drawThrow(f, thrown);
   if (build) drawSupplyRanges(f, game, build);
   for (const d of game.drops) if (visible(f, d.x, d.y, 5)) drawDrop(f, d);
   if (game.character.atHelm) drawFiringArcs(f, game.player);

@@ -1,6 +1,6 @@
 import type { BuildView, Tool } from './build.ts';
 import type { Game, PlayerInput } from './sim/game.ts';
-import { canThrow } from './sim/grenades.ts';
+import { BLAST_RADIUS, canThrow, landing, THROW_RANGE } from './sim/grenades.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
 import type { ActionDef, Info, Ref } from './sim/inspect.ts';
 import { checkPlacement, demolishBlock, hasJob, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
@@ -88,6 +88,25 @@ export function selectionRing(s: State): { x: number; y: number; r: number } | n
 export function hasGrenade(s: State): boolean {
   const c = s.game.character;
   return canThrow(c) && (c.pack.items.grenade ?? 0) > 0;
+}
+
+/** What to show while a grenade is in hand: how far it can be thrown, and where it would land and reach. */
+export interface ThrowView {
+  /** The thrower, and how far round them a grenade can go. */
+  x: number;
+  y: number;
+  range: number;
+  /** Where a throw at the mouse would come down, and how far the blast would reach from there. */
+  at: { x: number; y: number };
+  blast: number;
+}
+
+/** The marks to draw for the grenade in hand, or none if there is not one. */
+export function throwView(s: State): ThrowView | null {
+  if (!s.grenadeReady) return null;
+  const c = s.game.character;
+  const mouse = pointerWorld(s);
+  return { x: c.x, y: c.y, range: THROW_RANGE, at: landing(c, mouse.x, mouse.y), blast: BLAST_RADIUS };
 }
 
 /** How long a key must be held for its hold to count, in milliseconds. */

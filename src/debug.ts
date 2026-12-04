@@ -1,4 +1,4 @@
-import { enterBuild, fixZoom, openContainer, pickTool, pinPointer, select } from './actions.ts';
+import { enterBuild, fixZoom, openContainer, pickTool, pinPointer, readyGrenade, select } from './actions.ts';
 import { soundCheck } from './audio/sound.ts';
 import type { Tool } from './build.ts';
 import type { State } from './state.ts';
@@ -37,13 +37,15 @@ export function debugJoin(s: State, params: URLSearchParams): void {
     const [x, y] = point(params.get('select'));
     select(s, pick(s, x, y));
   }
-  // &build=<tool> starts in build mode holding that tool, and &cursor=x,y puts the cursor at a world point.
+  // &build=<tool> starts in build mode holding that tool. With it or &grenade, &cursor=x,y puts the cursor at a world point.
   if (params.has('build')) {
     enterBuild(s);
     pickTool(s, (params.get('build') || null) as Tool | null);
-    if (params.has('cursor')) {
-      const [x, y] = point(params.get('cursor'));
-      pinPointer(s, x, y);
-    }
+  }
+  // &grenade=1 starts with a grenade in hand.
+  if (params.has('grenade')) readyGrenade(s);
+  if (params.has('cursor') && (params.has('build') || params.has('grenade'))) {
+    const [x, y] = point(params.get('cursor'));
+    pinPointer(s, x, y);
   }
 }

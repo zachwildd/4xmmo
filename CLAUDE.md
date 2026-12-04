@@ -62,7 +62,7 @@ Supporting conventions:
 ## Checking a change
 
 - Run `npm run typecheck`, `npm run test:sim` and `npm run test:server`.
-- For anything drawn, compare screenshots before and after against a throwaway server: `STORE=memory PORT=8099 npm run server`, the client on another port, and headless Chrome with `--screenshot`. Debug parameters that still work: `zoom`, `select=x,y`, `open`, `build=<tool>`, `cursor=x,y`.
+- For anything drawn, compare screenshots before and after against a throwaway server: `STORE=memory PORT=8099 npm run server`, the client on another port, and headless Chrome with `--screenshot`. Debug parameters that still work: `zoom`, `select=x,y`, `open`, `build=<tool>`, `grenade`, `cursor=x,y`.
 - Input handling has no automated check. Ask me to play it.
 
 ## Code style

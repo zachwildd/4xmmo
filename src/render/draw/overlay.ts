@@ -3,6 +3,7 @@ import type { Game } from '../../sim/game.ts';
 import { TAU } from '../../sim/math.ts';
 import { STRUCTURES, SUPPLY_RANGE, supplier } from '../../sim/structures.ts';
 import type { StructureKind } from '../../sim/structures.ts';
+import type { ThrowView } from '../../view.ts';
 import type { Frame } from '../frame.ts';
 import { drawGhost } from './construction.ts';
 
@@ -34,6 +35,25 @@ export function drawSelection(f: Frame, at: { x: number; y: number; r: number })
   ctx.arc(at.x, at.y, at.r, 0, TAU);
   ctx.stroke();
   ctx.setLineDash([]);
+}
+
+/** With a grenade in hand: a faint ring at the end of a throw, and a ring where this one would land as wide as its blast. */
+export function drawThrow(f: Frame, view: ThrowView): void {
+  const { ctx, zoom } = f;
+  ctx.lineWidth = 1.5 / zoom;
+  ctx.setLineDash([8 / zoom, 6 / zoom]);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.beginPath();
+  ctx.arc(view.x, view.y, view.range, 0, TAU);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(255, 150, 60, 0.18)';
+  ctx.strokeStyle = 'rgba(255, 170, 80, 0.9)';
+  ctx.lineWidth = 2 / zoom;
+  ctx.beginPath();
+  ctx.arc(view.at.x, view.at.y, view.blast, 0, TAU);
+  ctx.fill();
+  ctx.stroke();
 }
 
 /** Where building sites are supplied from: around the stopped ship, and around every storehouse. */
