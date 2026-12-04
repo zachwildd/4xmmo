@@ -2,9 +2,11 @@ import type { Character } from './character.ts';
 import { looseBullet } from './components/bullet.ts';
 import { dropItems } from './components/stack.ts';
 import type { Game } from './game.ts';
-import { FISTS, storageStacks, wieldedItem } from './items.ts';
+import { storageStacks, wieldedItem } from './items.ts';
 import { ITEMS } from './items.ts';
-import type { ItemId, WeaponDef } from './items.ts';
+import type { ItemId } from './items.ts';
+import { WEAPONS } from './kinds/weapons.ts';
+import type { WeaponDef } from './kinds/weapons.ts';
 import { makeRng, TAU, wrapAngle } from './math.ts';
 import { HOME, islandRadius, nearIsland } from './islands.ts';
 import type { Island } from './islands.ts';
@@ -146,7 +148,7 @@ export interface MonsterSpawn {
 
 // --- Player combat tuning ----------------------------------------------------------
 export const PLAYER_MAX_HP = 100;
-// What a swing does (damage, reach, pace, arc, shove) belongs to the weapon: see items.ts.
+// What a swing does (damage, reach, pace, arc, shove) belongs to the weapon: see kinds/weapons.ts.
 const AIM_ASSIST = 1.2; // turn to face a monster this far beyond reach when swinging
 const REGEN_DELAY = 6;
 const REGEN_RATE = 4; // hp per second once out of trouble
@@ -384,7 +386,7 @@ function shoot(game: Game, c: Character, item: ItemId, weapon: WeaponDef): void 
 /** The player's attack. A swing hits everything in an arc in front of them; a ranged weapon looses a shot. */
 function swing(game: Game, c: Character, aim?: number): void {
   const item = wieldedItem(c.pack);
-  const weapon = item ? ITEMS[item].weapon! : FISTS;
+  const weapon = item ? ITEMS[item].weapon! : WEAPONS.fists;
   const { reach } = weapon;
 
   // Turn to where the player aimed. With no aim given, face the nearest thing in range.

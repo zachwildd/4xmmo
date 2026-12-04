@@ -1,6 +1,7 @@
 import { CHARACTER_RADIUS } from '../../sim/character.ts';
 import type { Character } from '../../sim/character.ts';
-import { FISTS, ITEMS, wieldedItem } from '../../sim/items.ts';
+import { ITEMS, wieldedItem } from '../../sim/items.ts';
+import { WEAPONS } from '../../sim/kinds/weapons.ts';
 import { TAU } from '../../sim/math.ts';
 import type { Frame } from '../frame.ts';
 import { BOW_DRAW, drawBlade, drawBow, drawGun, drawMace, GUNS, MACE_LENGTH } from './weapons.ts';
@@ -82,7 +83,7 @@ export function drawCharacter(f: Frame, c: Character): void {
  */
 function drawHands(ctx: CanvasRenderingContext2D, c: Character, r: number, t: number, moving: boolean): void {
   const item = wieldedItem(c.pack);
-  const weapon = item ? ITEMS[item].weapon! : FISTS;
+  const weapon = item ? ITEMS[item].weapon! : WEAPONS.fists;
   const armed = weapon.style !== 'fist';
   const blunt = weapon.style === 'blunt';
   const gun = weapon.style === 'gun';
