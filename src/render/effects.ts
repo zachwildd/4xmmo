@@ -98,11 +98,11 @@ export class Effects {
       case 'shot-spent':
         this.burst(e.x, e.y, 3, [0.5, 2], { life: 0.4, r0: 0.12, r1: 0.35, color: '215, 195, 140', alpha: 0.6, drag: 4 });
         break;
-      case 'monster-hit':
+      case 'creature-hit':
         this.add({ x: e.x, y: e.y, life: 0.1, r0: 0.5, r1: 1.1, color: '255, 255, 255', alpha: 0.8 });
         this.burst(e.x, e.y, 5, [2, 6], { life: 0.35, r0: 0.16, r1: 0.05, color: '255, 240, 220', drag: 4 });
         break;
-      case 'monster-die':
+      case 'creature-die':
         this.burst(e.x, e.y, 8, [1, 4], { life: 0.7, r0: 0.3, r1: 0.7, color: '235, 225, 205', alpha: 0.6, drag: 3 });
         break;
       case 'player-hit':

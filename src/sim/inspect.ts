@@ -25,7 +25,7 @@ import { getHarbor, HARBOR_TIERS, pierClosest } from './islands.ts';
 // Descriptions and actions are plain data, and an action is carried out by
 // `act(game, ref, id)`, so a server can answer the same three questions.
 
-export type EntityKind = 'monster' | 'drop' | 'ship' | 'structure';
+export type EntityKind = 'creature' | 'drop' | 'ship' | 'structure';
 
 /** A selection: which thing, by kind and id. Never a live object. */
 export interface Ref {
@@ -83,9 +83,9 @@ function costText(cost: Cost): string {
   return costEntries(cost).map(([item, n]) => `${n} ${ITEMS[item].name}`).join(', ');
 }
 
-// --- Monsters --------------------------------------------------------------------------
+// --- Creatures -------------------------------------------------------------------------
 
-const MONSTER_STATE: Record<CreatureState, [string, Tone?]> = {
+const CREATURE_STATE: Record<CreatureState, [string, Tone?]> = {
   idle: ['Wandering'],
   chase: ['Coming for you', 'warn'],
   windup: ['About to strike', 'bad'],
@@ -93,12 +93,12 @@ const MONSTER_STATE: Record<CreatureState, [string, Tone?]> = {
   return: ['Going home'],
 };
 
-const monster: Inspectable<CreatureEntity> = {
+const creature: Inspectable<CreatureEntity> = {
   all: (world) => [...creatures(world)],
   hit: (_g, m, x, y, slop) => Math.hypot(m.pos.x - x, m.pos.y - y) < componentDef(m, 'body').radius + 0.4 + slop,
   bounds: (_g, m) => ({ x: m.pos.x, y: m.pos.y, r: componentDef(m, 'body').radius + 0.9 }),
   describe: (_g, m) => {
-    const [state, tone] = MONSTER_STATE[m.creature.state];
+    const [state, tone] = CREATURE_STATE[m.creature.state];
     const { hp } = m.health;
     const { max } = componentDef(m, 'health');
     const { damage, speed } = componentDef(m, 'creature');
@@ -281,7 +281,7 @@ const structure: Inspectable<Structure> = {
 
 /** Every kind of thing that can be inspected, in the order clicks are tried: what sits on top first. */
 const KINDS: [EntityKind, Inspectable<{ id: number }>][] = [
-  ['monster', monster as unknown as Inspectable<{ id: number }>],
+  ['creature', creature as unknown as Inspectable<{ id: number }>],
   ['drop', drop as unknown as Inspectable<{ id: number }>],
   ['ship', ship as unknown as Inspectable<{ id: number }>],
   ['structure', structure as unknown as Inspectable<{ id: number }>],

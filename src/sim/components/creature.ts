@@ -227,7 +227,7 @@ export function callOff(game: Game): void {
 
 /** A creature has died: it leaves what it leaves, and its spawn point starts counting. */
 function die(game: Game, e: CreatureEntity): void {
-  game.events.push({ type: 'monster-die', x: e.pos.x, y: e.pos.y });
+  game.events.push({ type: 'creature-die', x: e.pos.x, y: e.pos.y });
   if (has(e, 'loot')) leaveLoot(game, e, e.pos.x, e.pos.y);
   game.creatureSpawns[e.creature.spawn].respawn = RESPAWN_TIME;
   remove(e);
@@ -236,7 +236,7 @@ function die(game: Game, e: CreatureEntity): void {
 /** A blow has landed on a creature, from the direction (dx, dy). Returns true if it killed it. */
 export function strike(game: Game, e: CreatureEntity, weapon: WeaponDef, dx: number, dy: number): boolean {
   const dead = hurt(e.health, weapon.damage);
-  game.events.push({ type: 'monster-hit', x: e.pos.x, y: e.pos.y });
+  game.events.push({ type: 'creature-hit', x: e.pos.x, y: e.pos.y });
   if (dead) {
     die(game, e);
     return true;

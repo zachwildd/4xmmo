@@ -78,7 +78,7 @@ const b = await connect('Bart');
   const g = a.game();
   const me = g.local;
   const him = g.players.find((p) => p.name === 'Bart')!;
-  check('two players join the same world, each with a ship in the home harbour', g.players.length === 2 && me.name === 'Anne' && !!him && me.ship !== him.ship && me.ship.mooring?.harbor === HOME.harbor.id && him.ship.mooring?.harbor === HOME.harbor.id && me.ship.mooring.berth !== him.ship.mooring.berth, `Anne in berth ${me.ship.mooring?.berth}, Bart in berth ${him.ship.mooring?.berth}; ${g.ships.length} ships and ${g.entities.filter((e) => e.creature).length} monsters in sight`);
+  check('two players join the same world, each with a ship in the home harbour', g.players.length === 2 && me.name === 'Anne' && !!him && me.ship !== him.ship && me.ship.mooring?.harbor === HOME.harbor.id && him.ship.mooring?.harbor === HOME.harbor.id && me.ship.mooring.berth !== him.ship.mooring.berth, `Anne in berth ${me.ship.mooring?.berth}, Bart in berth ${him.ship.mooring?.berth}; ${g.ships.length} ships and ${g.entities.filter((e) => e.creature).length} creatures in sight`);
   check('each stands on the beach, off their ship', !me.character.aboard && !him.character.aboard && Math.hypot(me.character.x - HOME.spawn.x, me.character.y - HOME.spawn.y) < 1, `Anne at ${me.character.x.toFixed(0)}, ${me.character.y.toFixed(0)}`);
 }
 

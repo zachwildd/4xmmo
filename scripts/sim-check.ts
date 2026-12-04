@@ -59,7 +59,7 @@ class CreatureView {
 }
 const viewOf = (e: CreatureEntity) => new CreatureView(e);
 /** Every creature in a world. */
-const monstersOf = (g: World) => [...creatures(g)].map(viewOf);
+const creaturesOf = (g: World) => [...creatures(g)].map(viewOf);
 /** Is it still in the world? */
 const alive = (m: CreatureView) => !m.e.removed;
 /** Take every creature out of a world. */
@@ -491,7 +491,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   check('enemies carry cargo in proportion to their size', loads.every((l) => l.used > 0 && l.used <= l.cap) && by('Sloop').used < by('Brig').used && by('Brig').used < by('Galleon').used, loads.map((l) => `${l.name} ${l.used}/${l.cap}`).join(', '));
 }
 
-// --- Land monsters and melee -----------------------------------------------------------
+// --- Land creatures and melee -----------------------------------------------------------
 {
   const home = () => {
     const g = soloGame();
@@ -501,7 +501,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const run = (g: ReturnType<typeof home>, sec: number, input: Parameters<typeof stepGame>[1] = { turn: 0 }) => {
     for (let i = 0; i < sec / STEP; i++) tick(g, input, STEP);
   };
-  /** Clear the island, then put one monster of a kind right in front of the player, who faces it. */
+  /** Clear the island, then put one creature of a kind right in front of the player, who faces it. */
   const duel = (kind: typeof CRAB, gap = 1.2) => {
     const g = home();
     clearCreatures(g);
@@ -514,23 +514,23 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
   let g = home();
   const c0 = g.character;
-  const crabs = monstersOf(g).filter((m) => m.kind === CRAB).length;
-  const boars = monstersOf(g).filter((m) => m.kind === BOAR).length;
-  const gulls = monstersOf(g).filter((m) => m.kind === GULL).length;
-  const nearest = Math.min(...monstersOf(g).map((m) => Math.hypot(m.x - c0.x, m.y - c0.y)));
-  check('the home island is populated, with none on top of the player', crabs >= 5 && boars >= 3 && gulls >= 2 && monstersOf(g).every((m) => !!m.kind.flies !== nearIsland(m.x, m.y, 0)) && nearest > 25, `${crabs} crabs, ${boars} boars, ${gulls} gulls off the beach, nearest ${nearest.toFixed(0)} m away`);
+  const crabs = creaturesOf(g).filter((m) => m.kind === CRAB).length;
+  const boars = creaturesOf(g).filter((m) => m.kind === BOAR).length;
+  const gulls = creaturesOf(g).filter((m) => m.kind === GULL).length;
+  const nearest = Math.min(...creaturesOf(g).map((m) => Math.hypot(m.x - c0.x, m.y - c0.y)));
+  check('the home island is populated, with none on top of the player', crabs >= 5 && boars >= 3 && gulls >= 2 && creaturesOf(g).every((m) => !!m.kind.flies !== nearIsland(m.x, m.y, 0)) && nearest > 25, `${crabs} crabs, ${boars} boars, ${gulls} gulls off the beach, nearest ${nearest.toFixed(0)} m away`);
 
   // Left alone, they amble about near home and never bother a player who keeps away. Those on foot never leave dry land.
   let wet = 0, strayed = 0;
   for (let i = 0; i < 120 / STEP; i++) {
     tick(g, { turn: 0 }, STEP);
     if (i % 30) continue;
-    for (const m of monstersOf(g)) {
+    for (const m of creaturesOf(g)) {
       if (!m.kind.flies && !nearIsland(m.x, m.y, 0)) wet++;
       if (Math.hypot(m.x - m.homeX, m.y - m.homeY) > 8) strayed++;
     }
   }
-  check('idle monsters stay near home, on land, and leave a distant player alone', wet === 0 && strayed === 0 && c0.hp === c0.maxHp, `${wet} off land, ${strayed} strayed, player hp ${c0.hp}`);
+  check('idle creatures stay near home, on land, and leave a distant player alone', wet === 0 && strayed === 0 && c0.hp === c0.maxHp, `${wet} off land, ${strayed} strayed, player hp ${c0.hp}`);
 
   // A seagull swoops, pecks and is away again before it can be answered; then it comes round for another.
   {
@@ -569,11 +569,11 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const d = duel(CRAB);
     if (armed) addItem(d.g.character.pack, 'cutlass', 1);
     run(d.g, 6, { turn: 0, attack: true });
-    return { swings: d.g.events.filter((e) => e.type === 'swing').length, dead: !alive(d.m), kills: d.g.events.filter((e) => e.type === 'monster-die').length, g: d.g };
+    return { swings: d.g.events.filter((e) => e.type === 'swing').length, dead: !alive(d.m), kills: d.g.events.filter((e) => e.type === 'creature-die').length, g: d.g };
   };
   const fists = swingsToKill(false);
   const blade = swingsToKill(true);
-  const hitsOf = (g: ReturnType<typeof home>) => g.events.filter((e) => e.type === 'monster-hit').length;
+  const hitsOf = (g: ReturnType<typeof home>) => g.events.filter((e) => e.type === 'creature-hit').length;
   check('fists kill a crab in four hits, a cutlass in one', fists.dead && blade.dead && hitsOf(fists.g) === 4 && hitsOf(blade.g) === 1, `fists ${hitsOf(fists.g)} hits, cutlass ${hitsOf(blade.g)} hit`);
 
   // A mace against a cutlass. Slower, but a boar it hits never gets its own blow in.
@@ -771,7 +771,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       tick(g, { turn: 0, moveX: d.x - c.x, moveY: d.y - c.y }, STEP);
       t += STEP;
     }
-    check('a dead monster drops loot the player can pick up on foot', meat >= 1 && drops(g).length === 0 && (c.pack.items.crabmeat ?? 0) === meat && c.pack.items.cutlass === 1, `dropped ${dropped} item(s); pack now holds ${storageUsed(c.pack)}/${c.pack.capacity}`);
+    check('a dead creature drops loot the player can pick up on foot', meat >= 1 && drops(g).length === 0 && (c.pack.items.crabmeat ?? 0) === meat && c.pack.items.cutlass === 1, `dropped ${dropped} item(s); pack now holds ${storageUsed(c.pack)}/${c.pack.capacity}`);
 
     // Carry it down the pier and aboard: the loot goes into the hold, the sword stays on you.
     // Step onto the line of the pier first: the loot may have lain to one side of it, and a
@@ -825,7 +825,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const hits = d.g.events.filter((e) => e.type === 'player-hit').length;
     const dropped = drops(d.g).filter((x) => x.item === 'tusk').reduce((n, x) => n + x.qty, 0);
     const dropNear = drops(d.g).every((x) => Math.hypot(x.x - where.x, x.y - where.y) < 12);
-    check('a monster telegraphs, then hurts', firstHit > BOAR.windup - 0.05 && firstHit < 2, `first blow landed after ${firstHit.toFixed(2)} s`);
+    check('a creature telegraphs, then hurts', firstHit > BOAR.windup - 0.05 && firstHit < 2, `first blow landed after ${firstHit.toFixed(2)} s`);
     check('dying drops what you carry and returns you home at full health', hits === Math.ceil(100 / BOAR.damage) && dropped === 2 && dropNear && storageUsed(c.pack) === 0 && c.hp === c.maxHp && Math.hypot(c.x - HOME.spawn.x, c.y - HOME.spawn.y) < 0.01, `killed by ${hits} blows in ${t.toFixed(0)} s; ${dropped} tusks left where they fell`);
   }
 
@@ -839,32 +839,32 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     check('backing off during the wind-up dodges the blow', d.m.state !== 'windup' && c.hp === c.maxHp, `hp ${c.hp} after the crab struck at air`);
   }
 
-  // Monsters will not follow into the water, and a hurt player recovers once left alone.
+  // Creatures will not follow into the water, and a hurt player recovers once left alone.
   {
     const d = duel(BOAR);
     const c = d.g.character;
     run(d.g, 2.5);
     const hurtTo = c.hp;
     // Run for the sea (due south, past the pier) and float there.
-    let t = 0, wetMonster = 0;
+    let t = 0, wetCreature = 0;
     while (t < 40) {
       tick(d.g, { turn: 0, moveX: 0.3, moveY: c.swimming && nearIsland(c.x, c.y, 12) === null ? 0 : 1 }, STEP);
-      if (!nearIsland(d.m.x, d.m.y, 0)) wetMonster++;
+      if (!nearIsland(d.m.x, d.m.y, 0)) wetCreature++;
       t += STEP;
     }
-    check('monsters do not follow into the sea, and health comes back', c.swimming && wetMonster === 0 && hurtTo < c.maxHp && c.hp === c.maxHp && d.m.state === 'idle', `hurt to ${hurtTo}, back to ${c.hp} after swimming off; boar went ${d.m.state}`);
+    check('creatures do not follow into the sea, and health comes back', c.swimming && wetCreature === 0 && hurtTo < c.maxHp && c.hp === c.maxHp && d.m.state === 'idle', `hurt to ${hurtTo}, back to ${c.hp} after swimming off; boar went ${d.m.state}`);
   }
 
-  // A killed monster comes back, but not while you are standing on its spot.
+  // A killed creature comes back, but not while you are standing on its spot.
   {
     const d = duel(CRAB);
     addItem(d.g.character.pack, 'cutlass', 1);
     run(d.g, 1, { turn: 0, attack: true });
     run(d.g, 60);
-    const whileNear = monstersOf(d.g).length;
+    const whileNear = creaturesOf(d.g).length;
     d.g.character.x += 60;
     run(d.g, 8);
-    check('monsters respawn once the player has moved away', whileNear === 0 && monstersOf(d.g).length === 1, `${whileNear} while camping the spot, ${monstersOf(d.g).length} after leaving`);
+    check('creatures respawn once the player has moved away', whileNear === 0 && creaturesOf(d.g).length === 1, `${whileNear} while camping the spot, ${creaturesOf(d.g).length} after leaving`);
   }
 }
 
@@ -1146,7 +1146,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 {
   const g = soloGame();
   const c = g.character;
-  const m = monstersOf(g)[0];
+  const m = creaturesOf(g)[0];
   const enemy = g.ships.find((s) => s.owner === null)!;
   dropItems(g, c.x + 3, c.y - 3, 'tusk', 1, 0);
   const d = drops(g)[drops(g).length - 1];
@@ -1156,7 +1156,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   // One call finds whatever is at a point, whatever kind it is.
   const picks = [pickAt(g, m.x, m.y), pickAt(g, d.x, d.y), pickAt(g, enemy.x, enemy.y), pickAt(g, g.player.x, g.player.y), pickAt(g, chest.x, chest.y), pickAt(g, HOME.pier.x1, HOME.pier.y1 - 2), pickAt(g, c.x - 20, c.y - 20)];
   const kinds = picks.map((r) => r?.kind ?? 'nothing').join(', ');
-  check('a click finds monsters, loot, ships, structures and the home harbour alike', kinds === 'monster, drop, ship, ship, structure, structure, nothing' && picks[0]?.id === m.id && picks[3]?.id === g.player.id && picks[5]?.id === home.id, kinds);
+  check('a click finds creatures, loot, ships, structures and the home harbour alike', kinds === 'creature, drop, ship, ship, structure, structure, nothing' && picks[0]?.id === m.id && picks[3]?.id === g.player.id && picks[5]?.id === home.id, kinds);
 
   // Every kind describes itself in the same shape, with its distance.
   const all = picks.slice(0, 6).map((r) => inspect(g, r!, g.local)!);

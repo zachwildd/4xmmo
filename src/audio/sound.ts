@@ -13,7 +13,7 @@ import { nearIsland } from '../sim/islands.ts';
 
 export type SoundId =
   | 'cannon' | 'splash' | 'hit' | 'thud' | 'sunk'
-  | 'swing' | 'punch' | 'gunshot' | 'bow' | 'tick' | 'monsterDie' | 'hurt' | 'death'
+  | 'swing' | 'punch' | 'gunshot' | 'bow' | 'tick' | 'creatureDie' | 'hurt' | 'death'
   | 'toss' | 'explosion'
   | 'pickup' | 'noRoom' | 'docked' | 'castOff' | 'refused'
   | 'hammer' | 'built' | 'demolished' | 'sail'
@@ -111,7 +111,7 @@ const DEFS: Record<SoundId, Def> = {
   bow: { reach: 40, bus: 'effects', length: 0.25, make: (v) => { tone(v, 'triangle', 330, 290, 0.2, 0.3, 0, 0.002); noise(v, 'bandpass', 1500, 3000, 2, 0.08, 0.12, 0, 0.02); } },
   tick: { reach: 40, bus: 'effects', length: 0.06, make: (v) => noise(v, 'bandpass', 1400, 700, 2, 0.04, 1.2, 0, 0.002) },
   punch: { reach: 30, bus: 'effects', length: 0.12, make: (v) => { tone(v, 'sine', 180, 70, 0.09, 0.5, 0, 0.002); noise(v, 'highpass', 1500, 1500, 0.7, 0.03, 0.2); } },
-  monsterDie: { reach: 30, bus: 'effects', length: 0.3, make: (v) => { tone(v, 'triangle', 520, 130, 0.28, 0.35); tone(v, 'square', 260, 65, 0.28, 0.08); } },
+  creatureDie: { reach: 30, bus: 'effects', length: 0.3, make: (v) => { tone(v, 'triangle', 520, 130, 0.28, 0.35); tone(v, 'square', 260, 65, 0.28, 0.08); } },
   hurt: { reach: 30, bus: 'effects', length: 0.25, make: (v) => { tone(v, 'sawtooth', 200, 90, 0.2, 0.25); noise(v, 'lowpass', 500, 300, 0.7, 0.1, 0.3); } },
   death: { reach: 40, bus: 'effects', length: 0.9, make: (v) => [392, 311, 196].forEach((f, i) => tone(v, 'triangle', f, f, 0.32, 0.35, i * 0.2, 0.01)) },
   pickup: { reach: 0, bus: 'effects', length: 0.25, make: (v) => { tone(v, 'triangle', 660, 660, 0.08, 0.28); tone(v, 'triangle', 990, 990, 0.14, 0.28, 0.07); } },
@@ -135,7 +135,7 @@ const EVENT_SOUND: Record<GameEvent['type'], SoundId> = {
   shoot: 'gunshot', 'shot-spent': 'tick',
   throw: 'toss', explode: 'explosion',
   fire: 'cannon', splash: 'splash', hit: 'hit', thud: 'thud', sunk: 'sunk',
-  swing: 'swing', 'monster-hit': 'punch', 'monster-die': 'monsterDie', 'player-hit': 'hurt', 'player-die': 'death',
+  swing: 'swing', 'creature-hit': 'punch', 'creature-die': 'creatureDie', 'player-hit': 'hurt', 'player-die': 'death',
   docked: 'docked', 'cast-off': 'castOff', 'dock-refused': 'refused',
   supplied: 'hammer', built: 'built', demolished: 'demolished',
   pickup: 'pickup', 'no-room': 'noRoom',

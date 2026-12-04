@@ -7,7 +7,7 @@ import { buildView, selectionRing, throwView } from '../view.ts';
 import { drawCharacter } from './draw/character.ts';
 import { drawBerths, drawHarborPlan, drawPier, drawStructure } from './draw/construction.ts';
 import { drawDrop } from './draw/drop.ts';
-import { drawMonster } from './draw/monster.ts';
+import { drawCreature } from './draw/creature.ts';
 import { drawBuildCursor, drawNames, drawSelection, drawSupplyRanges, drawThrow } from './draw/overlay.ts';
 import { drawBalls, drawGrenades, drawShots } from './draw/projectiles.ts';
 import { drawFiringArcs, drawShip } from './draw/ship.ts';
@@ -57,7 +57,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   for (const e of each(world, 'pos', 'stack')) if (visible(f, e.pos.x, e.pos.y, 5)) drawDrop(f, e, !onLand(world.harbors, e.pos.x, e.pos.y));
   if (me.character.atHelm) drawFiringArcs(f, me.ship);
   for (const ship of world.ships) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== null ? 'other' : 'enemy');
-  for (const m of creatures(world)) if (visible(f, m.pos.x, m.pos.y, 3)) drawMonster(f, m);
+  for (const m of creatures(world)) if (visible(f, m.pos.x, m.pos.y, 3)) drawCreature(f, m);
   // Other players, then you on top, then their names.
   for (const p of world.players) if (p !== me) drawCharacter(f, p.character);
   drawCharacter(f, me.character);

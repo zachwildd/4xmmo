@@ -56,8 +56,8 @@ type Happening =
   /** A grenade leaves a hand, and one goes off. One that lands in the sea is a `splash`. */
   | { type: 'throw'; x: number; y: number }
   | { type: 'explode'; x: number; y: number }
-  | { type: 'monster-hit'; x: number; y: number }
-  | { type: 'monster-die'; x: number; y: number }
+  | { type: 'creature-hit'; x: number; y: number }
+  | { type: 'creature-die'; x: number; y: number }
   | { type: 'player-hit'; x: number; y: number }
   | { type: 'player-die'; x: number; y: number; player: number }
   | { type: 'docked'; harbor: string }

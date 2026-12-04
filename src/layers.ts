@@ -109,12 +109,12 @@ const worldLayer: Layer = {
     return step(s);
   },
   // A click on something selects it. On empty ground it is a punch (and puts the details away),
-  // and on a monster it is both: you swing at it and see how it is doing.
+  // and on a creature it is both: you swing at it and see how it is doing.
   click(s) {
     const { x, y } = pointerWorld(s);
     const ref = pick(s, x, y);
     const selected = select(s, ref);
-    return step(!ref || ref.kind === 'monster' ? attack(selected) : selected, ...(ref ? [{ play: 'click' } as const] : []));
+    return step(!ref || ref.kind === 'creature' ? attack(selected) : selected, ...(ref ? [{ play: 'click' } as const] : []));
   },
 };
 

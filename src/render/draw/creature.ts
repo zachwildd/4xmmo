@@ -10,7 +10,7 @@ function flat(e: CreatureEntity) {
 }
 
 /** A land creature, seen from above, with a health bar once it has been hurt. */
-export function drawMonster(f: Frame, e: CreatureEntity): void {
+export function drawCreature(f: Frame, e: CreatureEntity): void {
   const { ctx, t } = f;
   const m = flat(e);
   const r = m.kind.radius;
