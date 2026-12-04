@@ -30,7 +30,7 @@ export interface State {
   now: number;
   dt: number;
 
-  net: Connection;
+  connection: Connection;
   /** The server's latest picture of the world. */
   game: Game;
 
@@ -74,14 +74,14 @@ export interface State {
 }
 
 /** The client's state at its first sight of the world: looking straight at the character, with nothing open. */
-export function defaults(canvas: HTMLCanvasElement, help: HTMLElement, net: Connection, game: Game): State {
+export function defaults(canvas: HTMLCanvasElement, help: HTMLElement, connection: Connection, game: Game): State {
   const zoom = { ship: 2.6, deck: 9, foot: 14 };
   return {
     dom: { canvas, ctx: canvas.getContext('2d')!, help },
     viewport: { width: 0, height: 0, dpr: 1 },
     now: performance.now(),
     dt: 0,
-    net,
+    connection,
     game,
     sound: new Sound(),
     effects: new Effects(),

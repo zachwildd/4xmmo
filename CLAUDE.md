@@ -49,7 +49,7 @@ scripts/        sim-check.ts and server-check.ts
 Three rules, taken from lichess-org/chessground:
 
 1. **One state object**, made once in `main.ts` by `defaults()` in `state.ts`, when the world first arrives. No other client module exports data.
-2. **Every module is functions that take the state first**: `bind(s)`, `follow(s, dt)`, `buildView(s)`. Modules receive state; they do not import each other's.
+2. **Every module is functions that take the state first**: `bind(s)`, `updateCamera(s)`, `buildView(s)`. Modules receive state; they do not import each other's.
 3. **Only `actions.ts` assigns to the state.** Handlers in `events.ts` and `layers.ts` decide what was meant and call an action. Actions do not play sounds or send commands; the caller does that beside the action.
 
 Supporting conventions:

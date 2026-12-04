@@ -59,7 +59,7 @@ const hammerLayer: Layer = {
     const { x, y } = pointerWorld(s);
     // The same test the rules will make, so the sound says whether it will take.
     s.sound.play(planAt(s.game, s.piece, x, y).ok ? 'place' : 'error');
-    s.net.command({ c: 'place', kind: s.piece, x, y });
+    s.connection.command({ c: 'place', kind: s.piece, x, y });
     return true;
   },
 };
@@ -81,7 +81,7 @@ const grenadeLayer: Layer = {
       return true;
     }
     const { x, y } = pointerWorld(s);
-    s.net.command({ c: 'throw', x, y });
+    s.connection.command({ c: 'throw', x, y });
     return true;
   },
 };
@@ -94,7 +94,7 @@ const HAND_KEYS: Record<string, Hand> = { Digit1: 'weapon', Digit2: 'hammer', Di
 const worldLayer: Layer = {
   active: () => true,
   key(s, code) {
-    const { game, net, sound } = s;
+    const { game, connection, sound } = s;
     const hand = HAND_KEYS[code];
     if (hand) {
       // Only with hands free, and a grenade only if there is one.
@@ -107,22 +107,22 @@ const worldLayer: Layer = {
       case 'KeyW':
       case 'ArrowUp':
         if (game.character.atHelm && !game.player.mooring && game.player.sailNotch < 3) sound.play('sail');
-        net.command({ c: 'sail', d: 1 });
+        connection.command({ c: 'sail', d: 1 });
         break;
       case 'KeyS':
       case 'ArrowDown':
         if (game.character.atHelm && game.player.sailNotch > 0) sound.play('sail');
-        net.command({ c: 'sail', d: -1 });
+        connection.command({ c: 'sail', d: -1 });
         break;
       case 'KeyQ':
-        net.command({ c: 'fire', side: 0 });
+        connection.command({ c: 'fire', side: 0 });
         break;
       case 'KeyE':
-        net.command({ c: 'fire', side: 1 });
+        connection.command({ c: 'fire', side: 1 });
         break;
       case 'Space':
-        net.command({ c: 'fire', side: 0 });
-        net.command({ c: 'fire', side: 1 });
+        connection.command({ c: 'fire', side: 0 });
+        connection.command({ c: 'fire', side: 1 });
         break;
       case 'KeyF':
         // Aboard, F waits to see if it is a tap or a hold. In the water there is
@@ -132,7 +132,7 @@ const worldLayer: Layer = {
         else if (nearContainer(game) && !keyAction(game)) {
           openContainer(s);
           sound.play('open');
-        } else net.command({ c: 'interact' });
+        } else connection.command({ c: 'interact' });
         break;
     }
     return true;

@@ -24,8 +24,8 @@ export function tick(s: State, now: number): void {
 
 /** Take the server's picture of the world for this moment. False once the connection is gone. */
 export function takeWorld(s: State): boolean {
-  const view = s.net.view(s.now);
-  if (s.net.status !== 'playing' || !view) return false;
+  const view = s.connection.view(s.now);
+  if (s.connection.status !== 'playing' || !view) return false;
   s.game = view;
   return true;
 }
@@ -35,7 +35,7 @@ export function takeWorld(s: State): boolean {
  * and something that no longer exists deselects itself. What is in hand is put
  * away when it can no longer be held.
  */
-export function reconcile(s: State): void {
+export function closeStale(s: State): void {
   const at = nearContainer(s.game);
   s.container = s.container && at?.id === s.container.id ? at : null;
   if (s.selected && !inspect(s.game, s.selected)) s.selected = null;
@@ -48,7 +48,7 @@ export function reconcile(s: State): void {
  * Answer what has just happened in the world with splashes and smoke, sounds and messages,
  * and move everything that is still playing out (and the wakes behind the ships) along by this frame's time.
  */
-export function react(s: State, events: GameEvent[]): void {
+export function updateEffects(s: State, events: GameEvent[]): void {
   const game = s.game;
   // Where you hear from: your ship while aboard her, yourself otherwise.
   const ears = game.character.aboard ? game.player : game.character;
@@ -82,7 +82,7 @@ export function say(s: State, text: string): void {
 }
 
 /** Remember where the HUD has just drawn its buttons. */
-export function setButtons(s: State, buttons: Button[]): void {
+export function setClickTargets(s: State, buttons: Button[]): void {
   s.buttons = buttons;
 }
 
@@ -200,7 +200,7 @@ export function resize(s: State): void {
  * Ease the view toward where it should be. It leads the ship slightly so you can see where you're going;
  * off the helm it follows the character instead, at a closer zoom.
  */
-export function follow(s: State): void {
+export function updateCamera(s: State): void {
   const c = s.game.character;
   const focus = c.atHelm ? s.game.player : c;
   const lead = c.atHelm ? 0.6 : 0.25;

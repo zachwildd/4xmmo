@@ -28,7 +28,7 @@ export function bind(s: State): void {
   window.addEventListener('keyup', (e) => {
     keyUp(s, e.code);
     // Released before the hold completed: it was a tap, so do the usual context action.
-    if (e.code === 'KeyF' && endHold(s, 'KeyF')) s.net.command({ c: 'interact' });
+    if (e.code === 'KeyF' && endHold(s, 'KeyF')) s.connection.command({ c: 'interact' });
   });
   window.addEventListener('mousemove', (e) => moveMouse(s, e));
   s.dom.canvas.addEventListener('contextmenu', (e) => {
@@ -50,7 +50,7 @@ export function bind(s: State): void {
       const there = structureAt(s.game, x, y);
       if (!there) return;
       s.sound.play(demolishBlock(s.game, there) ? 'error' : 'place');
-      s.net.command({ c: 'demolish', id: there.id });
+      s.connection.command({ c: 'demolish', id: there.id });
       return;
     }
     if (e.button !== 0) return;
@@ -77,9 +77,9 @@ export function bind(s: State): void {
 }
 
 /** Act on the holds that have just completed: of F, dock, cast off or jump overboard. */
-export function finishHolds(s: State): void {
+export function handleHeldKeys(s: State): void {
   for (const _key of completeHolds(s)) {
-    if (s.game.character.aboard) s.net.command({ c: 'hold' });
+    if (s.game.character.aboard) s.connection.command({ c: 'hold' });
   }
 }
 
@@ -97,13 +97,13 @@ function pressButton(s: State, shift: boolean): boolean {
     case 'act':
       // Opening a container is only a panel on this screen; everything else changes the world.
       if (press.id === 'open') openContainer(s);
-      else s.net.command({ c: 'act', ref: press.ref, id: press.id });
+      else s.connection.command({ c: 'act', ref: press.ref, id: press.id });
       break;
     case 'move':
-      s.net.command({ c: 'transfer', structure: press.structure, item: press.item, qty: shift ? press.qty : 1, dir: press.dir });
+      s.connection.command({ c: 'transfer', structure: press.structure, item: press.item, qty: shift ? press.qty : 1, dir: press.dir });
       break;
     case 'move-all':
-      for (const st of press.stacks) s.net.command({ c: 'transfer', structure: press.structure, item: st.item, qty: st.qty, dir: press.dir });
+      for (const st of press.stacks) s.connection.command({ c: 'transfer', structure: press.structure, item: st.item, qty: st.qty, dir: press.dir });
       break;
   }
   return true;

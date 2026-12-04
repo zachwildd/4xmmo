@@ -48,7 +48,7 @@ export interface DetailView {
 }
 
 /** The detail view to draw, or none if nothing is selected. */
-export function detailView(s: State): DetailView | null {
+export function drawDetailView(s: State): DetailView | null {
   const ref = s.selected;
   const found = ref && inspect(s.game, ref);
   return ref && found ? { ref, ...found } : null;
