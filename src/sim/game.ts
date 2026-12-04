@@ -110,24 +110,30 @@ export interface Player {
   kills: number;
 }
 
-export interface Game {
+/**
+ * The world: everything in it that a client may be shown. A client holds one of these,
+ * rebuilt from each snapshot, and only reads it. It has no viewpoint: who is looking is
+ * kept by whoever is looking.
+ */
+export interface World {
   time: number;
   /** Everyone in the world. The rules treat them all alike. */
   players: Player[];
-  /**
-   * The viewpoint: on a client, you. `player` and `character` are this player's
-   * ship and body. On the server it is nobody (not in `players`), and nothing
-   * in the rules may depend on it.
-   */
-  local: Player;
-  player: Ship;
-  /** All ships, player included. */
+  /** All ships, whoever's they are. */
   ships: Ship[];
   balls: Ball[];
   /** What ranged weapons have loosed and is still in flight. */
   shots: Shot[];
   /** Grenades in the air. */
   grenades: Grenade[];
+  drops: Drop[];
+  monsters: Monster[];
+  /** Everything built or planned: structures and their ghosts, oldest first. */
+  structures: Structure[];
+}
+
+/** The world, and what only the server needs to step it. */
+export interface Game extends World {
   events: GameEvent[];
   /** Commands that have arrived since the last step, in the order they came. The next step carries them out first. */
   pending: { who: Player; command: unknown }[];
@@ -136,17 +142,10 @@ export interface Game {
   respawn: number;
   /** How many enemies the world keeps afloat at once. */
   maxEnemies: number;
-  kills: number;
   nextId: number;
-  drops: Drop[];
-  monsters: Monster[];
-  /** Everything built or planned: structures and their ghosts, oldest first. */
-  structures: Structure[];
   /** Seconds until the next piece of construction work. */
   workTimer: number;
   monsterSpawns: MonsterSpawn[];
-  /** The player's body: at the helm of `player`, or walking / swimming in the world. */
-  character: Character;
 }
 
 export interface PlayerInput {
@@ -163,15 +162,9 @@ export interface PlayerInput {
 
 /** A world with nobody in it yet. Players arrive through `addPlayer`. */
 export function createWorld(seed = 1): Game {
-  // Until the viewpoint leaves `Game` (docs/ecs-plan.md, change 4), it is somebody who is not in the world.
-  const player = createShip(0, 0, 0, BRIG);
-  const character = createCharacter(player);
-  const local: Player = { id: 0, name: 'Nobody', ship: player, character, input: { turn: 0 }, kills: 0 };
   const game: Game = {
     time: 0,
     players: [],
-    local,
-    player,
     ships: [],
     balls: [],
     shots: [],
@@ -182,14 +175,12 @@ export function createWorld(seed = 1): Game {
     rng: makeRng(seed),
     respawn: 0,
     maxEnemies: ENEMY_CLASSES.length,
-    kills: 0,
     nextId: 1,
     drops: [],
     monsters: [],
     structures: [homeStructure()],
     workTimer: 0,
     monsterSpawns: homeSpawns(),
-    character,
   };
   syncWorld(game);
   for (let i = 0; i < game.monsterSpawns.length; i++) spawnMonster(game, i);
@@ -280,12 +271,12 @@ function spawnEnemy(game: Game, cls: ShipClass = pickClass(game)): void {
 /** What holding F would do right now. */
 export type HoldAction = 'dock' | 'cast-off' | 'overboard' | 'refused';
 
-export function holdAction(game: Game, who: Player): HoldAction | null {
+export function holdAction(world: World, who: Player): HoldAction | null {
   const c = who.character;
   if (!c.aboard) return null;
   if (!c.atHelm) return 'overboard';
   if (who.ship.mooring) return 'cast-off';
-  const check = dockCheck(game.ships, who.ship);
+  const check = dockCheck(world.ships, who.ship);
   if (!check) return 'overboard';
   return check.refusal ? 'refused' : 'dock';
 }
@@ -311,27 +302,32 @@ export function holdInteract(game: Game, who: Player): HoldAction | null {
 }
 
 /** Every ship a player owns, oldest first. */
-export function fleet(game: Game, who: Player): Ship[] {
-  return game.ships.filter((s) => s.owner === who.id);
+export function fleet(world: World, who: Player): Ship[] {
+  return world.ships.filter((s) => s.owner === who.id);
+}
+
+/** The player with this id, if they are in the world. */
+export function playerById(world: World, id: number): Player | undefined {
+  return world.players.find((p) => p.id === id);
 }
 
 /** Whose ship this is, if anyone's. */
-export function ownerOf(game: Game, ship: Ship): Player | null {
+export function ownerOf(world: World, ship: Ship): Player | null {
   if (ship.owner === null) return null;
-  return game.players.find((p) => p.id === ship.owner) ?? null;
+  return world.players.find((p) => p.id === ship.owner) ?? null;
 }
 
 /** Is anyone aboard her? An owned ship with nobody aboard lies where she was left. */
-export function crewed(game: Game, ship: Ship): boolean {
-  const owner = ownerOf(game, ship);
+export function crewed(world: World, ship: Ship): boolean {
+  const owner = ownerOf(world, ship);
   return !!owner && owner.ship === ship && owner.character.aboard;
 }
 
 /** The ship of theirs a player in the water or ashore could climb aboard right now: the nearest in reach. */
-export function boardable(game: Game, who: Player): Ship | null {
+export function boardable(world: World, who: Player): Ship | null {
   let best: Ship | null = null;
   let bestD = Infinity;
-  for (const s of game.ships) {
+  for (const s of world.ships) {
     if (s.owner !== who.id || !canBoard(who.character, s)) continue;
     const d = Math.hypot(s.x - who.character.x, s.y - who.character.y);
     if (d < bestD) {
@@ -343,17 +339,16 @@ export function boardable(game: Game, who: Player): Ship | null {
 }
 
 /** What pressing the interact key would do right now. */
-export function action(game: Game, who: Player): Action | null {
+export function action(world: World, who: Player): Action | null {
   const c = who.character;
   if (c.aboard) return availableAction(c, who.ship);
-  return boardable(game, who) ? 'board' : null;
+  return boardable(world, who) ? 'board' : null;
 }
 
 /** Climb aboard one of their ships. She becomes the ship they sail. */
-export function board(game: Game, who: Player, ship: Ship): boolean {
+export function board(who: Player, ship: Ship): boolean {
   if (ship.owner !== who.id || !canBoard(who.character, ship)) return false;
   who.ship = ship;
-  if (who === game.local) game.player = ship;
   characterInteract(who.character, ship);
   return true;
 }
@@ -361,7 +356,7 @@ export function board(game: Game, who: Player, ship: Ship): boolean {
 export function interact(game: Game, who: Player): Action | null {
   if (who.character.aboard) return characterInteract(who.character, who.ship);
   const ship = boardable(game, who);
-  return ship && board(game, who, ship) ? 'board' : null;
+  return ship && board(who, ship) ? 'board' : null;
 }
 
 /** Somewhere at home for a ship to lie: a free berth she fits, or failing that at anchor off the pier. */
@@ -523,7 +518,6 @@ export function damageShip(game: Game, s: Ship, damage: number, by: Player | nul
   game.events.push({ type: 'sunk', x: s.x, y: s.y });
   spill(game, s.hold, s.x, s.y, s.cls.length * 0.35);
   if (by) by.kills++;
-  if (by === game.local) game.kills++;
 }
 
 function stepBalls(game: Game, dt: number): void {
@@ -630,10 +624,10 @@ function separateShips(game: Game): void {
   }
 }
 
-function nearestPlayerShip(game: Game, s: Ship): Ship | null {
+function nearestPlayerShip(world: World, s: Ship): Ship | null {
   let best: Ship | null = null;
   let bestD = Infinity;
-  for (const o of game.ships) {
+  for (const o of world.ships) {
     if (o.owner === null) continue;
     const d = Math.hypot(o.x - s.x, o.y - s.y);
     if (d < bestD) {
@@ -733,8 +727,6 @@ function respawnEnemies(game: Game, dt: number): void {
  * Each player's controls are whatever was last put in their `input`.
  */
 export function stepGame(game: Game, dt: number): void {
-  game.player = game.local.ship;
-
   applyCommands(game);
   stepShips(game, dt);
   separateShips(game);

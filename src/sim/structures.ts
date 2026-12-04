@@ -1,5 +1,5 @@
 import { dropItems } from './game.ts';
-import type { Game, Player } from './game.ts';
+import type { Game, Player, World } from './game.ts';
 import { addItem, createStorage, removeItem, storageStacks } from './items.ts';
 import type { ItemId, Storage } from './items.ts';
 import { shipSpeed } from './ship.ts';
@@ -130,9 +130,9 @@ export function harborOf(s: Structure, kind: StructureKind = s.kind): Harbor | n
 }
 
 /** Bring the world's piers and harbours in step with the built structures. */
-export function syncWorld(game: Game): void {
+export function syncWorld(world: World): void {
   const list: Harbor[] = [];
-  for (const s of game.structures) {
+  for (const s of world.structures) {
     const h = s.built && !s.fixed ? harborOf(s) : null;
     if (h) list.push(h);
   }
@@ -158,22 +158,22 @@ export const BUILD_REACH = 6;
  * Where a structure would go if placed at a point, and whether it may. `by` is whoever is
  * placing it: it has to go within their reach. Without one, only the ground is considered.
  */
-export function checkPlacement(game: Game, kind: StructureKind, x: number, y: number, by?: { x: number; y: number }): Placement {
-  const p = fits(game, kind, x, y);
+export function checkPlacement(world: World, kind: StructureKind, x: number, y: number, by?: { x: number; y: number }): Placement {
+  const p = fits(world, kind, x, y);
   // For a harbour, where the pier meets the shore is what has to be in reach.
   if (p.ok && by && Math.hypot(p.x - by.x, p.y - by.y) > BUILD_REACH) return { ...p, ok: false, reason: 'Too far away' };
   return p;
 }
 
 /** Whether the ground will take a structure at a point, whoever is asking. */
-function fits(game: Game, kind: StructureKind, x: number, y: number): Placement {
+function fits(world: World, kind: StructureKind, x: number, y: number): Placement {
   const def = STRUCTURES[kind];
   if (def.site === 'land') {
     // Whole-metre grid.
     const p = { x: Math.round(x), y: Math.round(y), rot: 0 };
     const r = def.radius ?? 1;
     if (!nearIsland(p.x, p.y, -r - 0.7)) return { ok: false, reason: 'Must stand on dry land', ...p };
-    for (const s of game.structures) {
+    for (const s of world.structures) {
       if (STRUCTURES[s.kind].site === 'land' && Math.hypot(s.x - p.x, s.y - p.y) < r + (STRUCTURES[s.kind].radius ?? 1)) return { ok: false, reason: 'Something is already there', ...p };
     }
     return { ok: true, reason: '', ...p };
@@ -186,7 +186,7 @@ function fits(game: Game, kind: StructureKind, x: number, y: number): Placement 
   const shore = islandRadius(island, rot);
   if (Math.abs(Math.hypot(x - island.x, y - island.y) - shore) > SHORE_SNAP) return { ok: false, reason: 'Place it on a shoreline', x, y, rot };
   const p = { x: island.x + Math.cos(rot) * shore, y: island.y + Math.sin(rot) * shore, rot };
-  const feet = [...HARBORS.map((h) => ({ x: h.pier.x0, y: h.pier.y0 })), ...game.structures.filter((s) => !s.built && STRUCTURES[s.kind].site === 'shore')];
+  const feet = [...HARBORS.map((h) => ({ x: h.pier.x0, y: h.pier.y0 })), ...world.structures.filter((s) => !s.built && STRUCTURES[s.kind].site === 'shore')];
   for (const f of feet) {
     if (Math.hypot(f.x - p.x, f.y - p.y) < HARBOR_SPACING) return { ok: false, reason: 'Too close to another harbour', ...p };
   }
@@ -207,9 +207,9 @@ export function placeGhost(game: Game, kind: StructureKind, x: number, y: number
 }
 
 /** The structure or ghost under a point, if any. */
-export function structureAt(game: Game, x: number, y: number): Structure | null {
-  for (let i = game.structures.length - 1; i >= 0; i--) {
-    const s = game.structures[i];
+export function structureAt(world: World, x: number, y: number): Structure | null {
+  for (let i = world.structures.length - 1; i >= 0; i--) {
+    const s = world.structures[i];
     if (STRUCTURES[s.kind].site === 'land') {
       if (Math.hypot(s.x - x, s.y - y) < (STRUCTURES[s.kind].radius ?? 1) + 0.3) return s;
     } else {
@@ -239,10 +239,10 @@ export function markUpgrade(s: Structure): string {
   return '';
 }
 
-export function demolishBlock(game: Game, s: Structure): string {
+export function demolishBlock(world: World, s: Structure): string {
   if (s.fixed) return 'It is part of the island';
   if (s.built && s.demolish) return 'Already marked for removal';
-  if (s.built && game.ships.some((ship) => ship.mooring?.harbor === s.id && ship.sinking === 0)) return 'A ship is moored there';
+  if (s.built && world.ships.some((ship) => ship.mooring?.harbor === s.id && ship.sinking === 0)) return 'A ship is moored there';
   return '';
 }
 
@@ -279,8 +279,8 @@ export function cancelJob(game: Game, s: Structure): void {
 // --- The work ------------------------------------------------------------------------
 
 /** The ship that can serve a site right now: the player's, stopped within range. */
-export function supplier(game: Game, s: { x: number; y: number }): Ship | null {
-  for (const ship of game.ships) {
+export function supplier(world: World, s: { x: number; y: number }): Ship | null {
+  for (const ship of world.ships) {
     if (ship.owner !== null && ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - s.x, ship.y - s.y) <= SUPPLY_RANGE) return ship;
   }
   return null;
@@ -295,11 +295,11 @@ function storehouseStore(s: Structure): Storage | null {
  * Every store that can serve a site right now, nearest kind first: the ship
  * lying close by, then any storehouse whose area covers the site.
  */
-export function sources(game: Game, at: { x: number; y: number }, except: Structure | null = null): Storage[] {
+export function sources(world: World, at: { x: number; y: number }, except: Structure | null = null): Storage[] {
   const out: Storage[] = [];
-  const ship = supplier(game, at);
+  const ship = supplier(world, at);
   if (ship) out.push(ship.hold);
-  for (const s of game.structures) {
+  for (const s of world.structures) {
     const store = s === except ? null : storehouseStore(s);
     if (store && Math.hypot(s.x - at.x, s.y - at.y) <= STRUCTURES[s.kind].supplyRange!) out.push(store);
   }
@@ -319,12 +319,12 @@ function giveBack(game: Game, s: Structure, items: Cost): void {
 // --- Using storage ------------------------------------------------------------------
 
 /** The built chest or storehouse the player is standing at, if any. */
-export function nearContainer(game: Game, who: Player): Structure | null {
+export function nearContainer(world: World, who: Player): Structure | null {
   const c = who.character;
   if (c.aboard || c.swimming) return null;
   let best: Structure | null = null;
   let bestD = Infinity;
-  for (const s of game.structures) {
+  for (const s of world.structures) {
     if (!s.built || !s.storage) continue;
     const d = Math.hypot(s.x - c.x, s.y - c.y) - (STRUCTURES[s.kind].radius ?? 1);
     if (d < 1.8 && d < bestD) {
@@ -340,10 +340,10 @@ export function nearContainer(game: Game, who: Player): Structure | null {
  * its whole area, so it loads and unloads the player's ship when she lies
  * stopped anywhere in it; otherwise, and for a chest, it is the player's pack.
  */
-export function counterpart(game: Game, s: Structure, who: Player): { storage: Storage; name: string } {
+export function counterpart(world: World, s: Structure, who: Player): { storage: Storage; name: string } {
   const range = STRUCTURES[s.kind].supplyRange;
   // The ship they sail if she is in reach, otherwise any other of theirs that is.
-  const theirs = [who.ship, ...game.ships.filter((o) => o.owner === who.id && o !== who.ship)];
+  const theirs = [who.ship, ...world.ships.filter((o) => o.owner === who.id && o !== who.ship)];
   for (const ship of theirs) {
     if (range && ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - s.x, ship.y - s.y) <= range) return { storage: ship.hold, name: `${ship.cls.name}'s hold` };
   }

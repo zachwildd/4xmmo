@@ -1,5 +1,5 @@
 import type { BuildView } from './build.ts';
-import type { Game, PlayerInput } from './sim/game.ts';
+import type { Player, PlayerInput, World } from './sim/game.ts';
 import { BLAST_RADIUS, canThrow, landing, THROW_RANGE } from './sim/grenades.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
 import type { ActionDef, Info, Ref } from './sim/inspect.ts';
@@ -10,8 +10,8 @@ import type { HoldKey, State } from './state.ts';
 // Questions asked of the state. Nothing here changes anything.
 
 /** What the player is doing, as far as the view and the keys are concerned. */
-export function mode(game: Game): 'ship' | 'deck' | 'foot' {
-  const c = game.character;
+export function mode(me: Player): 'ship' | 'deck' | 'foot' {
+  const c = me.character;
   return c.atHelm ? 'ship' : c.aboard ? 'deck' : 'foot';
 }
 
@@ -28,8 +28,8 @@ export function pick(s: State, x: number, y: number): Ref | null {
 }
 
 /** Where a piece would go if set out at a world point, and whether the rules will let it. The ghost and the click both go by this. */
-export function planAt(game: Game, piece: StructureKind, x: number, y: number): BuildView {
-  const placement = checkPlacement(game, piece, x, y, game.character);
+export function planAt(game: World, me: Player, piece: StructureKind, x: number, y: number): BuildView {
+  const placement = checkPlacement(game, piece, x, y, me.character);
   return { piece, x, y, placement, note: placement.reason, ok: placement.ok };
 }
 
@@ -37,7 +37,7 @@ export function planAt(game: Game, piece: StructureKind, x: number, y: number): 
 export function buildView(s: State): BuildView | null {
   if (s.hand !== 'hammer') return null;
   const { x, y } = pointerWorld(s);
-  return planAt(s.game, s.piece, x, y);
+  return planAt(s.game, s.me, s.piece, x, y);
 }
 
 /** The detail view, as the HUD needs it: what is selected, what to say about it, and what can be done to it. */
@@ -50,26 +50,26 @@ export interface DetailView {
 /** The detail view to draw, or none if nothing is selected. */
 export function drawDetailView(s: State): DetailView | null {
   const ref = s.selected;
-  const found = ref && inspect(s.game, ref, s.game.local);
+  const found = ref && inspect(s.game, ref, s.me);
   return ref && found ? { ref, ...found } : null;
 }
 
 /** Where to ring whatever has its detail view open: around it, and never too small to see. None if nothing is selected. */
 export function selectionRing(s: State): { x: number; y: number; r: number } | null {
-  const found = s.selected && inspect(s.game, s.selected, s.game.local);
+  const found = s.selected && inspect(s.game, s.selected, s.me);
   if (!found) return null;
   return { x: found.info.x, y: found.info.y, r: Math.max(found.info.r, 10 / s.cam.zoom) };
 }
 
 /** Are the player's hands their own? Not at the wheel, and not swimming. */
 export function handsFree(s: State): boolean {
-  const c = s.game.character;
+  const c = s.me.character;
   return !c.atHelm && !c.swimming;
 }
 
 /** Could the player take a grenade in hand now? They need one, and to be somewhere they can throw from. */
 export function hasGrenade(s: State): boolean {
-  const c = s.game.character;
+  const c = s.me.character;
   return canThrow(c) && (c.pack.items.grenade ?? 0) > 0;
 }
 
@@ -87,7 +87,7 @@ export interface ThrowView {
 /** The marks to draw for the grenade in hand, or none if there is not one. */
 export function throwView(s: State): ThrowView | null {
   if (s.hand !== 'grenade') return null;
-  const c = s.game.character;
+  const c = s.me.character;
   const mouse = pointerWorld(s);
   return { x: c.x, y: c.y, range: THROW_RANGE, at: landing(c, mouse.x, mouse.y), blast: BLAST_RADIUS };
 }
@@ -114,7 +114,7 @@ function axis(keys: ReadonlySet<string>, neg: string[], pos: string[]): number {
 export function readInput(s: State): PlayerInput {
   const x = axis(s.keys, ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
   const y = axis(s.keys, ['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
-  const c = s.game.character;
+  const c = s.me.character;
   if (c.atHelm) return { turn: x };
   // Aim from the character toward the cursor, in world terms.
   const at = pointerWorld(s);

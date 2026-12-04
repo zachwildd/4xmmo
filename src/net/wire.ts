@@ -4,7 +4,7 @@ import type { Character } from '../sim/character.ts';
 import { ENEMY_CLASSES } from '../sim/classes.ts';
 import type { ShipClass } from '../sim/classes.ts';
 import type { Command } from '../sim/commands.ts';
-import type { Ball, Drop, Game, GameEvent, Player } from '../sim/game.ts';
+import type { Ball, Drop, Game, GameEvent, Player, World } from '../sim/game.ts';
 import type { Storage } from '../sim/items.ts';
 import { wrapAngle } from '../sim/math.ts';
 import { CRAB, MONSTER_KINDS } from '../sim/monsters.ts';
@@ -126,39 +126,25 @@ export function toText(msg: ServerMessage): string {
   return JSON.stringify(msg, (_k, v) => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v));
 }
 
-/** Rebuild a game a client can draw and ask questions of. It is a picture: the client never steps it. */
-export function decode(snap: Snapshot, structures: Structure[]): Game {
+/** Rebuild the world for a client to draw and ask questions of. Who the client is in it is `snap.you`. */
+export function decode(snap: Snapshot, structures: Structure[]): World {
   const ships: Ship[] = snap.ships.map((w) => {
     const cls = CLASSES[w.cls] ?? ENEMY_CLASSES[0];
     return { ...w, cls, hold: { capacity: cls.holdCapacity, items: {} } };
   });
   const byId = new Map(ships.map((s) => [s.id, s]));
   const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, character: p.character, ship: byId.get(p.ship)!, input: { turn: 0 } }));
-  const local = players.find((p) => p.id === snap.you)!;
   for (const s of ships) if (snap.holds[s.id]) s.hold = snap.holds[s.id];
   return {
     time: snap.time,
     players,
-    local,
-    player: local.ship,
-    character: local.character,
     ships,
     balls: snap.balls,
     shots: snap.shots,
     grenades: snap.grenades,
-    events: [],
-    pending: [],
-    ai: new Map(),
-    rng: Math.random,
-    respawn: 0,
-    maxEnemies: 0,
-    kills: local.kills,
-    nextId: 0,
     drops: snap.drops,
     monsters: snap.monsters.map((m) => ({ ...m, kind: MONSTERS[m.kind] ?? CRAB })),
     structures,
-    workTimer: 0,
-    monsterSpawns: [],
   };
 }
 

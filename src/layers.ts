@@ -50,7 +50,7 @@ const hammerLayer: Layer = {
     if (s.menu) return step(showMenu(s, false));
     const { x, y } = pointerWorld(s);
     // The same test the rules will make, so the sound says whether it will take.
-    return step(s, { play: planAt(s.game, s.piece, x, y).ok ? 'place' : 'error' }, { send: { c: 'place', kind: s.piece, x, y } });
+    return step(s, { play: planAt(s.game, s.me, s.piece, x, y).ok ? 'place' : 'error' }, { send: { c: 'place', kind: s.piece, x, y } });
   },
 };
 
@@ -61,7 +61,7 @@ const grenadeLayer: Layer = {
   key: (s, code) => (code === 'Escape' ? step(takeInHand(s, 'weapon'), { play: 'click' }) : null),
   click(s) {
     // The arm is still recovering from the last one.
-    if (s.game.character.throwCooldown > 0) return step(s, { play: 'error' });
+    if (s.me.character.throwCooldown > 0) return step(s, { play: 'error' });
     const { x, y } = pointerWorld(s);
     return step(s, { send: { c: 'throw', x, y } });
   },
@@ -75,7 +75,7 @@ const HAND_KEYS: Record<string, Hand> = { Digit1: 'weapon', Digit2: 'hammer', Di
 const worldLayer: Layer = {
   active: () => true,
   key(s, code) {
-    const { game } = s;
+    const { game, me } = s;
     const hand = HAND_KEYS[code];
     if (hand) {
       // Only with hands free, and a grenade only if there is one.
@@ -86,11 +86,11 @@ const worldLayer: Layer = {
     switch (code) {
       case 'KeyW':
       case 'ArrowUp':
-        if (game.character.atHelm && !game.player.mooring && game.player.sailNotch < 3) sail.push({ play: 'sail' });
+        if (me.character.atHelm && !me.ship.mooring && me.ship.sailNotch < 3) sail.push({ play: 'sail' });
         return step(s, ...sail, { send: { c: 'sail', d: 1 } });
       case 'KeyS':
       case 'ArrowDown':
-        if (game.character.atHelm && game.player.sailNotch > 0) sail.push({ play: 'sail' });
+        if (me.character.atHelm && me.ship.sailNotch > 0) sail.push({ play: 'sail' });
         return step(s, ...sail, { send: { c: 'sail', d: -1 } });
       case 'KeyQ':
         return step(s, { send: { c: 'fire', side: 0 } });
@@ -101,9 +101,9 @@ const worldLayer: Layer = {
       case 'KeyF':
         // Aboard, F waits to see if it is a tap or a hold. In the water there is
         // nothing to hold for, so it acts at once.
-        if (game.character.aboard) return step(startHold(s, 'KeyF'));
+        if (me.character.aboard) return step(startHold(s, 'KeyF'));
         if (s.container) return step(closeContainer(s));
-        if (nearContainer(game, game.local) && !keyAction(game, game.local)) return step(openContainer(s), { play: 'open' });
+        if (nearContainer(game, me) && !keyAction(game, me)) return step(openContainer(s), { play: 'open' });
         return step(s, { send: { c: 'interact' } });
     }
     return step(s);

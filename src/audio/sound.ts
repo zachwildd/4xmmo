@@ -1,4 +1,4 @@
-import type { Game, GameEvent } from '../sim/game.ts';
+import type { GameEvent, Player } from '../sim/game.ts';
 import { ITEMS } from '../sim/items.ts';
 import { shipSpeed } from '../sim/ship.ts';
 import { nearIsland } from '../sim/world.ts';
@@ -270,12 +270,12 @@ export class Sound {
   }
 
   /** The sounds that are always there: open sea, the hull through the water, surf on a shore. Call every frame. */
-  ambient(game: Game): void {
+  ambient(me: Player): void {
     const ac = this.ac;
     if (!ac) return;
-    const c = game.character;
+    const c = me.character;
     const ashore = !c.aboard && !c.swimming;
-    const speed = c.aboard ? shipSpeed(game.player) : 0;
+    const speed = c.aboard ? shipSpeed(me.ship) : 0;
     const shore = nearIsland(c.x, c.y, 15) ? 1 : nearIsland(c.x, c.y, 70) ? 0.45 : 0;
     // Well inland the sea is only a murmur.
     const inland = ashore && nearIsland(c.x, c.y, -35) ? 0.35 : 1;

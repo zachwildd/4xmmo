@@ -1,4 +1,4 @@
-import type { Game, GameEvent } from '../sim/game.ts';
+import type { GameEvent, World } from '../sim/game.ts';
 import { Effects } from './effects.ts';
 import { Wake } from './wake.ts';
 
@@ -16,7 +16,7 @@ export function createScenery(): Scenery {
 }
 
 /** Answer what has happened in the world with splashes and smoke, and move everything along by this frame's time. */
-export function updateScenery(sc: Scenery, game: Game, events: GameEvent[], dt: number): void {
+export function updateScenery(sc: Scenery, game: World, events: GameEvent[], dt: number): void {
   for (const e of events) sc.effects.spawn(e);
   sc.effects.update(dt);
   for (const ship of game.ships) {

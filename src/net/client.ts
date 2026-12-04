@@ -1,5 +1,5 @@
 import type { Command } from '../sim/commands.ts';
-import type { Game, GameEvent, PlayerInput } from '../sim/game.ts';
+import type { GameEvent, PlayerInput, World } from '../sim/game.ts';
 import { syncWorld } from '../sim/structures.ts';
 import type { Structure } from '../sim/structures.ts';
 import { between, decode, PROTOCOL_VERSION, SNAPSHOT_HZ } from './wire.ts';
@@ -17,6 +17,8 @@ export class Connection {
   reason = '';
   /** What has happened since they were last taken, for effects and messages. */
   events: GameEvent[] = [];
+  /** Which player in the world this client is, by id. Known once the first picture has arrived. */
+  you = 0;
   /** Milliseconds between the last two pictures arriving: a rough health check. */
   gap = INTERVAL;
   private ws: WebSocket;
@@ -49,6 +51,7 @@ export class Connection {
       this.prev = this.next;
       this.next = msg;
       this.arrived = now;
+      this.you = msg.you;
       this.events.push(...msg.events);
       if (msg.structures) {
         this.structures = msg.structures;
@@ -60,7 +63,7 @@ export class Connection {
   }
 
   /** The world to draw right now: part-way from the picture before last to the last one. */
-  view(now: number): Game | null {
+  view(now: number): World | null {
     if (!this.next) return null;
     if (!this.prev) return decode(this.next, this.structures);
     const t = Math.min(1, (now - this.arrived) / INTERVAL);

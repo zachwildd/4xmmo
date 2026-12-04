@@ -1,7 +1,7 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
 import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
 import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
-import { action, addShip, dropItems, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, removePlayer, SINK_TIME, stepGame } from '../src/sim/game.ts';
+import { action, addShip, dropItems, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, playerById, removePlayer, SINK_TIME, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageStacks, storageUsed, transfer } from '../src/sim/items.ts';
 import { BOAR, CRAB, GULL, spawnMonster } from '../src/sim/monsters.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
@@ -11,7 +11,7 @@ import { act, inspect, pickAt } from '../src/sim/inspect.ts';
 import { applyCommand, queueCommand } from '../src/sim/commands.ts';
 import { BLAST_RADIUS, STARTING_GRENADES, THROW_RANGE, THROW_TIME, throwGrenade } from '../src/sim/grenades.ts';
 import { pointInHull } from '../src/sim/game.ts';
-import { soloGame } from './solo.ts';
+import { seenBy, soloGame } from './solo.ts';
 import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/world.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
@@ -153,7 +153,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const sunkAt = t;
   for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const fresh = g.ships.find((s) => s !== g.player);
-  check('sustained fire sinks the target', hulk.hp === 0 && g.kills === 1, `after ${sunkAt.toFixed(0)} s`);
+  check('sustained fire sinks the target', hulk.hp === 0 && g.local.kills === 1, `after ${sunkAt.toFixed(0)} s`);
   check('a new enemy spawns afterwards', !!fresh && fresh.id !== 99 && fresh.hp === fresh.maxHp, `ships ${g.ships.length}`);
 }
 
@@ -1209,7 +1209,8 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   check('she can board any ship of hers, and the one she boards is the one she sails', stranger === null && offered === 'board' && took && shipSpeed(sloop) > 3 && sloop.heading !== h0 && shipSpeed(brig) < 0.2 && Math.hypot(brig.x - brigAt.x, brig.y - brigAt.y) < 1, `beside a stranger: ${stranger}; beside her sloop: ${offered}; sloop at ${shipSpeed(sloop).toFixed(1)} m/s, brig at ${shipSpeed(brig).toFixed(2)} m/s`);
 
   // She is told what is in every hold of hers, and each ship says whose it is.
-  const seen = decode(JSON.parse(JSON.stringify(encode(g, me, 1, 0, [], true))), g.structures);
+  const seenWorld = decode(JSON.parse(JSON.stringify(encode(g, me, 1, 0, [], true))), g.structures);
+  const seen = seenBy(seenWorld, playerById(seenWorld, me.id)!);
   const far = inspect(g, { kind: 'ship', id: brig.id }, g.local)!;
   check('both ships are hers on the wire and in the detail view, cargo and all', seen.local.ship.id === sloop.id && seen.ships.filter((s) => s.owner === me.id).length === 2 && seen.ships.find((s) => s.id === brig.id)!.hold.items.timber === 5 && seen.player.hold.items.rum === 2 && far.info.title.startsWith('Your ship') && far.info.lines.some((l) => l.t === 'text' && l.left === 'Timber') && far.info.lines.some((l) => l.t === 'text' && l.right === 'Nobody aboard'), `${far.info.title}; brig's timber as seen over the wire: ${seen.ships.find((s) => s.id === brig.id)!.hold.items.timber}`);
 

@@ -4,8 +4,10 @@
 import { decode, MAX_PLAYERS, PROTOCOL_VERSION } from '../src/net/wire.ts';
 import type { ServerMessage, Snapshot, Welcome } from '../src/net/wire.ts';
 import type { Command } from '../src/sim/commands.ts';
-import type { Game } from '../src/sim/game.ts';
-import { addShip } from '../src/sim/game.ts';
+import type { World } from '../src/sim/game.ts';
+import { addShip, playerById } from '../src/sim/game.ts';
+import { seenBy } from './solo.ts';
+import type { Viewpoint } from './solo.ts';
 import { SLOOP } from '../src/sim/classes.ts';
 import { addItem } from '../src/sim/items.ts';
 import type { Structure } from '../src/sim/structures.ts';
@@ -37,7 +39,7 @@ interface Client {
   errors: string[];
   seq: number;
   /** The world as this client last saw it. */
-  game(): Game;
+  game(): World & Viewpoint;
   input(i: { turn?: number; moveX?: number; moveY?: number; attack?: boolean; aim?: number | null }): void;
   cmd(c: Command | Record<string, unknown>): void;
 }
@@ -46,7 +48,11 @@ async function connect(who: string, hello: Record<string, unknown> | null = {}):
   const ws = new WebSocket(`ws://localhost:${PORT}`);
   const c: Client = {
     ws, welcome: null, snaps: [], structures: [], errors: [], seq: 0,
-    game: () => decode(c.snaps[c.snaps.length - 1], c.structures),
+    game: () => {
+      const snap = c.snaps[c.snaps.length - 1];
+      const world = decode(snap, c.structures);
+      return seenBy(world, playerById(world, snap.you)!);
+    },
     input: (i) => ws.send(JSON.stringify({ t: 'input', seq: ++c.seq, turn: 0, moveX: 0, moveY: 0, attack: false, aim: null, ...i })),
     cmd: (cmd) => ws.send(JSON.stringify({ t: 'cmd', cmd })),
   };

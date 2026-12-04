@@ -1,5 +1,6 @@
 import type { Viewport } from './render/frame.ts';
-import type { Game, GameEvent } from './sim/game.ts';
+import { playerById } from './sim/game.ts';
+import type { GameEvent, World } from './sim/game.ts';
 import { inspect } from './sim/inspect.ts';
 import type { Ref } from './sim/inspect.ts';
 import { clamp } from './sim/math.ts';
@@ -21,9 +22,9 @@ export function tick(s: State, now: number, viewport: Viewport): State {
   return { ...s, now, dt: Math.min(0.1, (now - s.now) / 1000), viewport };
 }
 
-/** Take the server's picture of the world for this moment. */
-export function takeWorld(s: State, game: Game): State {
-  return { ...s, game };
+/** Take the server's picture of the world for this moment, and find this client's player in it. */
+export function takeWorld(s: State, game: World, you: number): State {
+  return { ...s, game, me: playerById(game, you)! };
 }
 
 /**
@@ -32,13 +33,13 @@ export function takeWorld(s: State, game: Game): State {
  * away when it can no longer be held.
  */
 export function closeStale(s: State): State {
-  const at = nearContainer(s.game, s.game.local);
+  const at = nearContainer(s.game, s.me);
   // At the wheel or in the water there is nothing in hand, and a grenade is only in hand while there is one.
   const hand = !handsFree(s) || (s.hand === 'grenade' && !hasGrenade(s)) ? 'weapon' : s.hand;
   return {
     ...s,
     container: s.container && at?.id === s.container.id ? at : null,
-    selected: s.selected && inspect(s.game, s.selected, s.game.local) ? s.selected : null,
+    selected: s.selected && inspect(s.game, s.selected, s.me) ? s.selected : null,
     hand,
     menu: s.menu && hand === 'hammer',
   };
@@ -48,7 +49,7 @@ export function closeStale(s: State): State {
 export function news(s: State, events: GameEvent[]): State {
   let toasts = s.toasts;
   for (const e of events) {
-    const found = toastFor(e, s.game.local.id, toasts, s.now);
+    const found = toastFor(e, s.me.id, toasts, s.now);
     if (!found) continue;
     const { toast, replaces } = found;
     toasts = replaces ? toasts.map((t) => (t === replaces ? toast : t)) : shown(toasts, toast);
@@ -78,7 +79,7 @@ export function setMuted(s: State, muted: boolean): State {
 
 /** Open the chest or storehouse the player is standing at, if there is one. */
 export function openContainer(s: State): State {
-  return { ...s, container: nearContainer(s.game, s.game.local) };
+  return { ...s, container: nearContainer(s.game, s.me) };
 }
 
 export function closeContainer(s: State): State {
@@ -169,8 +170,8 @@ export function pinPointer(s: State, x: number, y: number): State {
  * off the helm it follows the character instead, at a closer zoom.
  */
 export function updateCamera(s: State): State {
-  const c = s.game.character;
-  const focus = c.atHelm ? s.game.player : c;
+  const c = s.me.character;
+  const focus = c.atHelm ? s.me.ship : c;
   const lead = c.atHelm ? 0.6 : 0.25;
   const k = 1 - Math.exp(-3 * s.dt);
   const { cam } = s;
@@ -179,14 +180,14 @@ export function updateCamera(s: State): State {
     cam: {
       x: cam.x + (focus.x + focus.vx * lead - cam.x) * k,
       y: cam.y + (focus.y + focus.vy * lead - cam.y) * k,
-      zoom: cam.zoom * Math.pow(s.zoom[mode(s.game)] / cam.zoom, 1 - Math.exp(-4 * s.dt)),
+      zoom: cam.zoom * Math.pow(s.zoom[mode(s.me)] / cam.zoom, 1 - Math.exp(-4 * s.dt)),
     },
   };
 }
 
 /** The scroll wheel: zoom in or out, for what the player is doing now. */
 export function zoomBy(s: State, deltaY: number): State {
-  const m = mode(s.game);
+  const m = mode(s.me);
   return { ...s, zoom: { ...s.zoom, [m]: clamp(s.zoom[m] * Math.exp(-deltaY * 0.0015), 1.2, 24) } };
 }
 

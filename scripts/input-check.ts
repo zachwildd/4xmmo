@@ -7,7 +7,7 @@ import type { Press } from '../src/events.ts';
 import { handle } from '../src/handle.ts';
 import type { Order, Step } from '../src/orders.ts';
 import type { Command } from '../src/sim/commands.ts';
-import type { Game, GameEvent } from '../src/sim/game.ts';
+import type { GameEvent, World } from '../src/sim/game.ts';
 import { placeGhost } from '../src/sim/structures.ts';
 import { nearIsland } from '../src/sim/world.ts';
 import { defaults } from '../src/state.ts';
@@ -35,7 +35,9 @@ function frozen(s: State): State {
 }
 
 /** A fresh client looking at a world, on foot on the home beach. */
-const ashore = (): State => frozen(defaults(soloGame(), VIEW, 1000, false));
+/** A fresh client looking at a world as the one player in it. */
+const client = (g: ReturnType<typeof soloGame>): State => frozen(defaults(g, g.local.id, VIEW, 1000, false));
+const ashore = (): State => client(soloGame());
 
 // Open water, for a client at the helm: the first cell centre with no island within 450 m.
 let SEA = { x: 0, y: 0 };
@@ -45,7 +47,7 @@ search: for (let r = 1; r < 8; r++)
       const p = { x: (cx + 0.5) * 700, y: (cy + 0.5) * 700 };
       if (!nearIsland(p.x, p.y, 450)) { SEA = p; break search; }
     }
-const atHelm = (): State => frozen(defaults(soloGame(1, SEA), VIEW, 1000, false));
+const atHelm = (): State => client(soloGame(1, SEA));
 
 /** Do several things one after another, freezing the state between them, and gather the orders. */
 function play(s: State, presses: Press[], buttons: Button[] = []): Step {
@@ -64,8 +66,8 @@ const played = (st: Step): string[] => st.orders.flatMap((o) => ('play' in o ? [
 /** The same state with the cursor held at a world point. */
 const at = (s: State, x: number, y: number): State => frozen(pinPointer(s, x, y));
 /** One whole frame with nothing happening in the world. */
-const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEvent[] = [], game: Game = s.game): Step =>
-  update(frozen(s), { now, world: game, events, keyPresses, viewport: VIEW, buttons: [] });
+const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEvent[] = [], game: World = s.game): Step =>
+  update(frozen(s), { now, world: game, you: s.me.id, events, keyPresses, viewport: VIEW, buttons: [] });
 
 // --- What is in hand ---------------------------------------------------------------
 {
@@ -78,17 +80,17 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   check('nothing can be taken in hand at the wheel', wheel.state.hand === 'weapon' && played(wheel)[0] === 'error', `2 at the helm: holding the ${wheel.state.hand}, heard "${played(wheel)[0]}"`);
 
   const none = ashore();
-  none.game.character.pack.items.grenade = 0;
+  none.me.character.pack.items.grenade = 0;
   const refused = play(none, [key('Digit3')]);
   const spent = grenade.state;
-  spent.game.character.pack.items.grenade = 0;
+  spent.me.character.pack.items.grenade = 0;
   check('a grenade is only in hand while there is one', refused.state.hand === 'weapon' && played(refused)[0] === 'error' && closeStale(spent).hand === 'weapon', `3 with none: holding the ${refused.state.hand}; the last one thrown: holding the ${closeStale(spent).hand}`);
 }
 
 // --- The hammer ----------------------------------------------------------------------
 {
   const s = play(ashore(), [key('Digit2')]).state;
-  const c = s.game.character;
+  const c = s.me.character;
   const near = play(at(s, c.x - 3, c.y - 3), [click()]);
   const far = play(at(s, c.x - 3, c.y - 12), [click()]);
   const place = sent(near)[0];
@@ -110,7 +112,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 // --- Grenades ------------------------------------------------------------------------
 {
   const s = play(ashore(), [key('Digit3')]).state;
-  const c = s.game.character;
+  const c = s.me.character;
   const thrown = play(at(s, c.x + 5, c.y), [click()]);
   const t = sent(thrown)[0];
   c.throwCooldown = 1;
@@ -121,7 +123,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 // --- What is in front takes Escape first ------------------------------------------------
 {
   const s = ashore();
-  const ghost = placeGhost(s.game, 'chest', s.game.character.x - 3, s.game.character.y - 3)!;
+  const ghost = placeGhost(s.game, 'chest', s.me.character.x - 3, s.me.character.y - 3)!;
   const all: State = frozen({ ...s, container: ghost, selected: { kind: 'structure', id: ghost.id }, hand: 'hammer', menu: true });
   const seen: string[] = [];
   let st = all;
@@ -139,7 +141,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 // --- The world and the panels ---------------------------------------------------------
 {
   const s = ashore();
-  const c = s.game.character;
+  const c = s.me.character;
   const swing = play(at(s, c.x + 2, c.y), [click()]);
   const input = readInput(swing.state);
   const let_go = play(swing.state, [{ on: 'release' }]);

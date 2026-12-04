@@ -1,5 +1,6 @@
 import type { BuildView } from '../../build.ts';
-import type { Game } from '../../sim/game.ts';
+import type { Player, World } from '../../sim/game.ts';
+import type { Ship } from '../../sim/ship.ts';
 import { TAU } from '../../sim/math.ts';
 import { STRUCTURES, SUPPLY_RANGE, supplier } from '../../sim/structures.ts';
 import type { ThrowView } from '../../view.ts';
@@ -46,14 +47,14 @@ export function drawThrow(f: Frame, view: ThrowView): void {
 }
 
 /** Where building sites are supplied from: around the stopped ship, and around every storehouse. */
-export function drawSupplyRanges(f: Frame, game: Game, build: BuildView): void {
+export function drawSupplyRanges(f: Frame, game: World, ship: Ship, build: BuildView): void {
   const { ctx, zoom } = f;
   ctx.lineWidth = 1.5 / zoom;
   ctx.setLineDash([8 / zoom, 6 / zoom]);
   ctx.strokeStyle = 'rgba(110, 190, 255, 0.55)';
-  if (supplier(game, game.player)) {
+  if (supplier(game, ship)) {
     ctx.beginPath();
-    ctx.arc(game.player.x, game.player.y, SUPPLY_RANGE, 0, TAU);
+    ctx.arc(ship.x, ship.y, SUPPLY_RANGE, 0, TAU);
     ctx.stroke();
   }
   ctx.strokeStyle = 'rgba(216, 169, 58, 0.6)';
@@ -67,14 +68,14 @@ export function drawSupplyRanges(f: Frame, game: Game, build: BuildView): void {
   ctx.setLineDash([]);
 }
 
-/** The other players' names. */
-export function drawNames(f: Frame, game: Game): void {
+/** The other players' names: everyone's but `me`. */
+export function drawNames(f: Frame, game: World, me: Player): void {
   const { ctx, zoom } = f;
   ctx.font = `600 ${12 / zoom}px -apple-system, "Segoe UI", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
   for (const p of game.players) {
-    if (p === game.local) continue;
+    if (p === me) continue;
     // The name rides over the ship while they are aboard her, over their head otherwise.
     const at = p.character.aboard ? { x: p.ship.x, y: p.ship.y - p.ship.cls.length / 2 - 4 } : { x: p.character.x, y: p.character.y - 1.4 };
     ctx.lineWidth = 3 / zoom;

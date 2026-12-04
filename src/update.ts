@@ -4,7 +4,7 @@ import type { Press } from './events.ts';
 import { handle, handleHeldKeys } from './handle.ts';
 import type { Order, Step } from './orders.ts';
 import type { Viewport } from './render/frame.ts';
-import type { Game, GameEvent } from './sim/game.ts';
+import type { GameEvent, World } from './sim/game.ts';
 import type { State } from './state.ts';
 
 // One frame of the client, as a pure function: from the state and everything that came in
@@ -15,7 +15,9 @@ export interface FrameInput {
   /** The time on the page's clock, in milliseconds. */
   now: number;
   /** The server's picture of the world for this moment. */
-  world: Game;
+  world: World;
+  /** Which player in that world this client is, by id. */
+  you: number;
   /** What has happened in the world since the last frame. */
   events: GameEvent[];
   /** What the player has done with the keyboard and the mouse since the last frame, in order. */
@@ -36,7 +38,7 @@ export function update(s: State, input: FrameInput): Step {
 
   // The frame's order: each line starts from what the one before it came to.
   s = tick(s, input.now, input.viewport);
-  s = takeWorld(s, input.world);
+  s = takeWorld(s, input.world, input.you);
   for (const press of input.keyPresses) s = take(handle(s, press, input.buttons));
   s = news(s, input.events);
   s = closeStale(s);

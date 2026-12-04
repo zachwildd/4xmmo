@@ -1,5 +1,6 @@
 import type { Camera, Viewport } from './render/frame.ts';
-import type { Game } from './sim/game.ts';
+import { playerById } from './sim/game.ts';
+import type { Player, World } from './sim/game.ts';
 import type { Ref } from './sim/inspect.ts';
 import type { Structure } from './sim/structures.ts';
 import type { StructureKind } from './sim/structures.ts';
@@ -25,7 +26,9 @@ export interface State {
   readonly dt: number;
 
   /** The server's latest picture of the world. The client only reads it. */
-  readonly game: Game;
+  readonly game: World;
+  /** Who this client is in that world: their ship, their body, their name. Found afresh in each picture. */
+  readonly me: Player;
 
   /** The messages on screen, oldest first. */
   readonly toasts: readonly Toast[];
@@ -63,16 +66,19 @@ export interface State {
 }
 
 /** The client's state at its first sight of the world: looking straight at the character, with nothing open. */
-export function defaults(game: Game, viewport: Viewport, now: number, muted: boolean): State {
+/** `you` is this client's player id, as the server gave it. */
+export function defaults(game: World, you: number, viewport: Viewport, now: number, muted: boolean): State {
+  const me = playerById(game, you)!;
   const zoom = { ship: 2.6, deck: 9, foot: 14 };
   return {
     viewport,
     now,
     dt: 0,
     game,
+    me,
     toasts: [],
     muted,
-    cam: { x: game.character.x, y: game.character.y, zoom: zoom[mode(game)] },
+    cam: { x: me.character.x, y: me.character.y, zoom: zoom[mode(me)] },
     zoom,
     mouse: { x: 0, y: 0 },
     pinned: null,

@@ -18,7 +18,7 @@ import type { Scenery } from './scenery.ts';
 
 /** Paint the world as the state has it, with its scenery. Reads both; changes nothing in either. */
 export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scenery): void {
-  const { cam, game } = s;
+  const { cam, game, me } = s;
   const { wakes, effects } = scenery;
   const { width: w, height: h, dpr } = s.viewport;
   // No ghost under the hammer's open list of pieces.
@@ -37,7 +37,6 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   const halfH = h / 2 / cam.zoom;
   const f: Frame = { ctx, t: game.time, zoom: cam.zoom, x0: cam.x - halfW, y0: cam.y - halfH, x1: cam.x + halfW, y1: cam.y + halfH };
   const islands = islandsInView(f);
-  const me = game.local;
 
   // The painter's order: each line is drawn over the ones before it.
   for (const isl of islands) drawShallows(f, isl);
@@ -51,15 +50,15 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   if (build) drawBuildCursor(f, build);
   if (selected) drawSelection(f, selected);
   if (thrown) drawThrow(f, thrown);
-  if (build) drawSupplyRanges(f, game, build);
+  if (build) drawSupplyRanges(f, game, me.ship, build);
   for (const d of game.drops) if (visible(f, d.x, d.y, 5)) drawDrop(f, d);
-  if (game.character.atHelm) drawFiringArcs(f, game.player);
+  if (me.character.atHelm) drawFiringArcs(f, me.ship);
   for (const ship of game.ships) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== null ? 'other' : 'enemy');
   for (const m of game.monsters) if (visible(f, m.x, m.y, 3)) drawMonster(f, m);
   // Other players, then you on top, then their names.
   for (const p of game.players) if (p !== me) drawCharacter(f, p.character);
-  drawCharacter(f, game.character);
-  drawNames(f, game);
+  drawCharacter(f, me.character);
+  drawNames(f, game, me);
   drawBalls(f, game.balls);
   drawGrenades(f, game.grenades);
   drawShots(f, game.shots);

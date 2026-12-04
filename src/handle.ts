@@ -87,5 +87,5 @@ function pressButton(s: State, shift: boolean, buttons: readonly Button[]): Step
 export function handleHeldKeys(s: State): Step {
   const due = dueHolds(s);
   if (!due.length) return step(s);
-  return step(completeHolds(s), ...(s.game.character.aboard ? [{ send: { c: 'hold' } } as const] : []));
+  return step(completeHolds(s), ...(s.me.character.aboard ? [{ send: { c: 'hold' } } as const] : []));
 }

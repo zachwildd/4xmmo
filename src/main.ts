@@ -11,7 +11,7 @@ import { drawScene } from './render/scene.ts';
 import { createScenery, updateScenery } from './render/scenery.ts';
 import { drawWaiting } from './render/waiting.ts';
 import { connect } from './session.ts';
-import type { Game, GameEvent } from './sim/game.ts';
+import type { GameEvent, Player } from './sim/game.ts';
 import { defaults } from './state.ts';
 import type { State } from './state.ts';
 import { update } from './update.ts';
@@ -47,10 +47,10 @@ function run(order: Order): void {
 }
 
 /** Play what has just happened in the world, and the sea. You hear from your ship while aboard her, and from yourself otherwise. */
-function playSounds(game: Game, events: GameEvent[]): void {
-  const ears = game.character.aboard ? game.player : game.character;
+function playSounds(me: Player, events: GameEvent[]): void {
+  const ears = me.character.aboard ? me.ship : me.character;
   for (const e of events) sound.event(e, ears);
-  sound.ambient(game);
+  sound.ambient(me);
 }
 
 function frame(now: number): void {
@@ -63,17 +63,17 @@ function frame(now: number): void {
     queue.length = 0;
     return drawWaiting(ctx, viewport.width, viewport.height, viewport.dpr, connection.status === 'closed' ? connection.reason : null);
   }
-  const input: FrameInput = { now, world, events: connection.events.splice(0), keyPresses: queue.splice(0), viewport, buttons };
+  const input: FrameInput = { now, world, you: connection.you, events: connection.events.splice(0), keyPresses: queue.splice(0), viewport, buttons };
 
   // Pure: the next state, and what should be done about it.
-  state ??= debugJoin(defaults(world, viewport, now, sound.muted), params);
+  state ??= debugJoin(defaults(world, connection.you, viewport, now, sound.muted), params);
   const { state: next, orders } = update(state, input);
   state = next;
 
   // Out: the only place anything is sent, played or drawn.
   for (const order of orders) run(order);
   connection.input(readInput(state), now);
-  playSounds(world, input.events);
+  playSounds(state.me, input.events);
   updateScenery(scenery, world, input.events, state.dt);
   drawScene(ctx, state, scenery);
   buttons = drawHud(ctx, state);

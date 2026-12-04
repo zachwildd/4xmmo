@@ -1,6 +1,6 @@
 import { canBoard } from './character.ts';
 import { board, holdAction, holdInteract, ownerOf } from './game.ts';
-import type { Drop, Game, Player } from './game.ts';
+import type { Drop, Game, Player, World } from './game.ts';
 import { dockCheck, freeBerths } from './harbor.ts';
 import { ITEMS, storageStacks, storageUsed } from './items.ts';
 import type { Monster } from './monsters.ts';
@@ -65,13 +65,13 @@ export interface ActResult {
 }
 
 interface Inspectable<T> {
-  all(game: Game): T[];
+  all(world: World): T[];
   /** Is this world point on it? `slop` is extra reach in metres so small things stay clickable when zoomed out. */
-  hit(game: Game, e: T, x: number, y: number, slop: number): boolean;
-  bounds(game: Game, e: T): { x: number; y: number; r: number };
+  hit(world: World, e: T, x: number, y: number, slop: number): boolean;
+  bounds(world: World, e: T): { x: number; y: number; r: number };
   /** `who` is the player looking: what you are told and offered depends on who you are and where you stand. */
-  describe(game: Game, e: T, who: Player): { title: string; lines: Line[] };
-  actions(game: Game, e: T, who: Player): ActionDef[];
+  describe(world: World, e: T, who: Player): { title: string; lines: Line[] };
+  actions(world: World, e: T, who: Player): ActionDef[];
   act(game: Game, e: T, id: string, who: Player): ActResult;
 }
 
@@ -90,7 +90,7 @@ const MONSTER_STATE: Record<Monster['state'], [string, Tone?]> = {
 };
 
 const monster: Inspectable<Monster> = {
-  all: (game) => game.monsters,
+  all: (world) => world.monsters,
   hit: (_g, m, x, y, slop) => Math.hypot(m.x - x, m.y - y) < m.kind.radius + 0.4 + slop,
   bounds: (_g, m) => ({ x: m.x, y: m.y, r: m.kind.radius + 0.9 }),
   describe: (_g, m) => {
@@ -116,7 +116,7 @@ const monster: Inspectable<Monster> = {
 // --- Floating loot ------------------------------------------------------------------------
 
 const drop: Inspectable<Drop> = {
-  all: (game) => game.drops,
+  all: (world) => world.drops,
   hit: (_g, d, x, y, slop) => Math.hypot(d.x - x, d.y - y) < 1.2 + slop,
   bounds: (_g, d) => ({ x: d.x, y: d.y, r: 1.6 }),
   describe: (_g, d) => {
@@ -138,7 +138,7 @@ const drop: Inspectable<Drop> = {
 // --- Ships --------------------------------------------------------------------------------
 
 const ship: Inspectable<Ship> = {
-  all: (game) => game.ships,
+  all: (world) => world.ships,
   hit: (_g, s, x, y, slop) => {
     // Inside the hull, roughly: an ellipse along her heading.
     const dx = x - s.x;
@@ -148,9 +148,9 @@ const ship: Inspectable<Ship> = {
     return (f / (s.cls.length / 2 + slop)) ** 2 + (l / (s.cls.beam / 2 + 1 + slop)) ** 2 <= 1;
   },
   bounds: (_g, s) => ({ x: s.x, y: s.y, r: s.cls.length / 2 + 3 }),
-  describe: (game, s, who) => {
+  describe: (world, s, who) => {
     const mine = s.owner === who.id;
-    const owner = ownerOf(game, s);
+    const owner = ownerOf(world, s);
     const moored = s.mooring ? getHarbor(s.mooring.harbor) : null;
     const lines: Line[] = [];
     if (mine) lines.push({ t: 'text', left: 'Crew', right: s === who.ship && who.character.aboard ? 'You are aboard' : 'Nobody aboard', tone: s === who.ship && who.character.aboard ? undefined : 'dim' });
@@ -170,8 +170,8 @@ const ship: Inspectable<Ship> = {
     return { title: mine ? `Your ship · ${s.cls.name}` : owner ? `${owner.name} · ${s.cls.name}` : s.cls.name, lines };
   },
   actions: (_g, s, who) => (s.owner === who.id && canBoard(who.character, s) ? [{ id: 'board', label: 'Climb aboard', enabled: true }] : []),
-  act: (game, s, id, who) => {
-    if (id === 'board') board(game, who, s);
+  act: (_g, s, id, who) => {
+    if (id === 'board') board(who, s);
     return {};
   },
 };
@@ -179,15 +179,15 @@ const ship: Inspectable<Ship> = {
 // --- Structures (and their ghosts) ---------------------------------------------------------
 
 const structure: Inspectable<Structure> = {
-  all: (game) => game.structures,
-  hit: (game, s, x, y) => structureAt(game, x, y) === s,
+  all: (world) => world.structures,
+  hit: (world, s, x, y) => structureAt(world, x, y) === s,
   bounds: (_g, s) => {
     const def = STRUCTURES[s.kind];
     if (def.site === 'land') return { x: s.x, y: s.y, r: (def.radius ?? 1) + 1 };
     const len = HARBOR_TIERS[def.tier!].length;
     return { x: s.x + (Math.cos(s.rot) * len) / 2, y: s.y + (Math.sin(s.rot) * len) / 2, r: len / 2 + 6 };
   },
-  describe: (game, s, who) => {
+  describe: (world, s, who) => {
     const def = STRUCTURES[s.kind];
     const harbor = s.built ? getHarbor(s.id) : harborOf(s);
     const lines: Line[] = [];
@@ -206,10 +206,10 @@ const structure: Inspectable<Structure> = {
       }
     }
     if (hasJob(s)) {
-      const reach = sources(game, s, s.demolish ? s : null).length;
+      const reach = sources(world, s, s.demolish ? s : null).length;
       const stalled = s.missing !== null && !s.demolish;
       let text = 'Nothing in reach: needs a storehouse or your ship';
-      if (reach) text = stalled ? `Waiting for ${ITEMS[s.missing!].name}` : `Crew at work, from ${supplier(game, s) ? 'your ship' : 'a storehouse'}`;
+      if (reach) text = stalled ? `Waiting for ${ITEMS[s.missing!].name}` : `Crew at work, from ${supplier(world, s) ? 'your ship' : 'a storehouse'}`;
       lines.push({ t: 'text', left: text, tone: reach && !stalled ? undefined : 'warn' });
     }
     if (s.built && s.storage) {
@@ -224,22 +224,22 @@ const structure: Inspectable<Structure> = {
     }
     if (def.supplyRange) lines.push({ t: 'text', left: s.built ? `Supplies building sites within ${def.supplyRange} m` : `Will supply sites within ${def.supplyRange} m`, tone: 'dim' });
     if (harbor) {
-      lines.push({ t: 'head', text: s.built ? `BERTHS · ${freeBerths(game.ships, harbor)} OF ${harbor.berths.length} FREE` : 'BERTHS (WHEN BUILT)' });
+      lines.push({ t: 'head', text: s.built ? `BERTHS · ${freeBerths(world.ships, harbor)} OF ${harbor.berths.length} FREE` : 'BERTHS (WHEN BUILT)' });
       harbor.berths.forEach((b, i) => {
-        const lying = s.built ? game.ships.find((o) => o.sinking === 0 && o.mooring?.harbor === harbor.id && o.mooring.berth === i) : undefined;
-        const whose = lying ? (lying.owner === who.id ? 'Your ship' : ownerOf(game, lying)?.name ?? lying.cls.name) : 'Free';
+        const lying = s.built ? world.ships.find((o) => o.sinking === 0 && o.mooring?.harbor === harbor.id && o.mooring.berth === i) : undefined;
+        const whose = lying ? (lying.owner === who.id ? 'Your ship' : ownerOf(world, lying)?.name ?? lying.cls.name) : 'Free';
         lines.push({ t: 'text', left: `Berth ${i + 1} · ships up to ${b.maxLength} m`, right: s.built ? whose : '', tone: lying ? undefined : 'good' });
       });
     }
     return { title: harbor && s.built ? (s.fixed ? harbor.name : `${def.name} · ${harbor.name}`) : def.name, lines };
   },
-  actions: (game, s, who) => {
+  actions: (world, s, who) => {
     const def = STRUCTURES[s.kind];
     const out: ActionDef[] = [];
-    const offer = dockCheck(game.ships, who.ship);
-    if (s.built && holdAction(game, who) === 'dock' && offer?.harbor.id === s.id) out.push({ id: 'dock', label: 'Dock here', enabled: true });
+    const offer = dockCheck(world.ships, who.ship);
+    if (s.built && holdAction(world, who) === 'dock' && offer?.harbor.id === s.id) out.push({ id: 'dock', label: 'Dock here', enabled: true });
     if (s.built && s.storage) {
-      const here = nearContainer(game, who) === s;
+      const here = nearContainer(world, who) === s;
       out.push({ id: 'open', label: here ? 'Open' : 'Stand next to it to open', enabled: here });
     }
     if (!s.built) out.push({ id: 'cancel', label: 'Cancel this plan', enabled: true, danger: true });
@@ -253,7 +253,7 @@ const structure: Inspectable<Structure> = {
         for (const [item, n] of costEntries(to.cost)) diff[item] = Math.max(0, n - (def.cost[item] ?? 0));
         out.push({ id: 'upgrade', label: `Upgrade to ${to.name}`, enabled: true, note: `${gain}costs ${costText(diff)}` });
       }
-      const block = demolishBlock(game, s);
+      const block = demolishBlock(world, s);
       out.push({ id: 'remove', label: block ? `Can't remove: ${block[0].toLowerCase()}${block.slice(1)}` : 'Remove', enabled: !block, danger: true });
     }
     return out;
@@ -281,26 +281,26 @@ const KINDS: [EntityKind, Inspectable<{ id: number }>][] = [
 ];
 const BY_KIND = new Map(KINDS);
 
-function resolve(game: Game, ref: Ref): { e: { id: number }; kind: Inspectable<{ id: number }> } | null {
+function resolve(world: World, ref: Ref): { e: { id: number }; kind: Inspectable<{ id: number }> } | null {
   const kind = BY_KIND.get(ref.kind)!;
-  const e = kind.all(game).find((o) => o.id === ref.id);
+  const e = kind.all(world).find((o) => o.id === ref.id);
   return e ? { e, kind } : null;
 }
 
 /** The topmost thing at a world point. `slop` widens small targets (pass a few screen pixels' worth of metres). */
-export function pickAt(game: Game, x: number, y: number, slop = 0): Ref | null {
+export function pickAt(world: World, x: number, y: number, slop = 0): Ref | null {
   for (const [name, kind] of KINDS) {
-    for (const e of kind.all(game)) if (kind.hit(game, e, x, y, slop)) return { kind: name, id: e.id };
+    for (const e of kind.all(world)) if (kind.hit(world, e, x, y, slop)) return { kind: name, id: e.id };
   }
   return null;
 }
 
 /** Everything the detail view shows about a thing, or null if it no longer exists. */
-export function inspect(game: Game, ref: Ref, who: Player): { info: Info; actions: ActionDef[] } | null {
-  const r = resolve(game, ref);
+export function inspect(world: World, ref: Ref, who: Player): { info: Info; actions: ActionDef[] } | null {
+  const r = resolve(world, ref);
   if (!r) return null;
-  const b = r.kind.bounds(game, r.e);
-  const d = r.kind.describe(game, r.e, who);
+  const b = r.kind.bounds(world, r.e);
+  const d = r.kind.describe(world, r.e, who);
   // Distance is common to everything: from the ship if you are aboard her, else from you.
   const me = who.character.aboard ? who.ship : who.character;
   let dist = Math.hypot(b.x - me.x, b.y - me.y);
@@ -311,7 +311,7 @@ export function inspect(game: Game, ref: Ref, who: Player): { info: Info; action
   const self = ref.kind === 'ship' && r.e === who.ship && who.character.aboard;
   const lines = [...d.lines];
   if (!self) lines.splice(1, 0, { t: 'text', left: 'Distance', right: `${dist.toFixed(0)} m` });
-  return { info: { title: d.title, ...b, lines }, actions: r.kind.actions(game, r.e, who) };
+  return { info: { title: d.title, ...b, lines }, actions: r.kind.actions(world, r.e, who) };
 }
 
 /** Carry out one of the actions `inspect` offered. */
