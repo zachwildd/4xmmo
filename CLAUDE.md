@@ -18,6 +18,7 @@ A browser naval game: a TypeScript canvas client and a Node game server that sha
 ```
 npm run dev            # client (Vite); needs a game server to connect to
 npm run server         # game server on :8080, saving to PostgreSQL
+npm run server:dev     # the same, restarting whenever a file it uses changes
 STORE=memory npm run server   # game server with nothing saved
 npm run db             # start PostgreSQL in Docker
 npm run typecheck
