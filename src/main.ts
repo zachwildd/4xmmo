@@ -55,12 +55,9 @@ function frame(now: number): void {
   follow(s);
 
   // Draw.
-  // The HUD's banner and tool bar are build mode's alone; the hammer has its own note and list.
-  const plan = buildView(s);
-  const build = s.build ? plan : null;
   const detail = detailView(s);
   drawScene(s);
-  setButtons(s, drawHud(ctx, width, height, dpr, s.game, s.cam, holdFraction(s, 'KeyF'), build, holdFraction(s, 'KeyB'), s.container, detail, s.toasts, s.now, s.build ? null : plan, s.menu));
+  setButtons(s, drawHud(ctx, width, height, dpr, s.game, s.cam, holdFraction(s, 'KeyF'), s.container, detail, s.toasts, s.now, buildView(s), s.menu));
   showHelp(s);
 }
 requestAnimationFrame(frame);

@@ -4,7 +4,7 @@ import type { Game } from '../sim/game.ts';
 import { ITEMS, storageStacks, storageUsed } from '../sim/items.ts';
 import type { Storage } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
-import type { BuildView, Tool } from '../build.ts';
+import type { BuildView } from '../build.ts';
 import type { Button } from '../buttons.ts';
 import type { DetailView } from '../view.ts';
 import { TOAST_MS } from '../toasts.ts';
@@ -52,9 +52,6 @@ export function drawHud(
   cam: Camera,
   /** 0..1 progress of the hold-to-jump-overboard gesture. */
   hold = 0,
-  build: BuildView | null = null,
-  /** 0..1 progress of the hold-B-to-enter-build-mode gesture. */
-  entering = 0,
   /** The chest or storehouse the player has open. */
   container: Structure | null = null,
   /** The structure the player clicked on, for the detail view. */
@@ -115,17 +112,15 @@ export function drawHud(
   else if (holdDoes === 'dock' || holdDoes === 'cast-off') drawPrompt(ctx, w / 2, h - 72, 'F', `Hold to ${holdLabel[0].toLowerCase()}${holdLabel.slice(1)}`);
   else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
 
-  const box = !c.aboard && !build ? nearContainer(game) : null;
+  const box = !c.aboard ? nearContainer(game) : null;
   if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 72, 'F', `Open ${STRUCTURES[box.kind].name.toLowerCase()}`);
   // The panels say where their buttons are as they draw them.
   const buttons: Button[] = [];
-  if (detail) drawDetail(ctx, 16, build ? 146 : 60, detail, container === null, buttons);
+  if (detail) drawDetail(ctx, 16, 60, detail, container === null, buttons);
   if (container) drawTransfer(ctx, w, h, game, container, buttons);
 
-  if (entering > 0.15) drawPrompt(ctx, w / 2, h - 72, 'B', 'Build mode', entering);
-  drawJobs(ctx, w / 2, build ? 152 : 30, game);
-  if (build) drawBuild(ctx, w, h, cam, game, build);
-  else if (hammer) drawHammer(ctx, w, h, cam, hammer, menu, buttons);
+  drawJobs(ctx, w / 2, 30, game);
+  if (hammer) drawHammer(ctx, w, h, cam, hammer, menu, buttons);
 
   drawCargo(ctx, w - 16 - 190, 204, ship.hold, c.pack);
   drawToasts(ctx, w / 2, h - 116, toasts, now);
@@ -530,63 +525,6 @@ function drawJobs(ctx: CanvasRenderingContext2D, cx: number, cy: number, game: G
   ctx.fillText(text, cx, cy + 1);
 }
 
-const TOOLS: { tool: Tool; name: string; detail: string }[] = [
-  ...BUILDABLE.map((kind) => ({ tool: kind as Tool, name: STRUCTURES[kind].name, detail: costText(STRUCTURES[kind].cost) })),
-  { tool: 'upgrade', name: 'Upgrade', detail: 'Improve a structure' },
-  { tool: 'demolish', name: 'Remove', detail: 'Take a structure down' },
-];
-export const TOOL_ORDER: Tool[] = TOOLS.map((t) => t.tool);
-
-/** Build mode: a banner, the tool bar, and a note by the cursor saying what a click would do. */
-function drawBuild(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Camera, game: Game, build: BuildView): void {
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-  ctx.font = `700 13px ${FONT}`;
-  const title = 'BUILD MODE';
-  const tw = ctx.measureText(title).width;
-  ctx.fillStyle = 'rgba(40, 110, 190, 0.9)';
-  ctx.beginPath();
-  ctx.roundRect(w / 2 - tw / 2 - 14, 16, tw + 28, 28, 8);
-  ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(title, w / 2, 31);
-  // A blue frame round the screen, so the mode is unmistakable.
-  ctx.strokeStyle = 'rgba(110, 190, 255, 0.55)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(2, 2, w - 4, h - 4);
-
-  // Tool bar.
-  const SW = 146;
-  const GAP = 8;
-  const total = TOOLS.length * SW + (TOOLS.length - 1) * GAP;
-  const y = 84;
-  TOOLS.forEach((t, i) => {
-    const x = w / 2 - total / 2 + i * (SW + GAP);
-    const on = build.tool === t.tool;
-    ctx.fillStyle = on ? 'rgba(40, 110, 190, 0.95)' : PANEL;
-    ctx.beginPath();
-    ctx.roundRect(x, y, SW, 48, 8);
-    ctx.fill();
-    ctx.fillStyle = TEXT;
-    ctx.beginPath();
-    ctx.roundRect(x + 8, y + 13, 22, 22, 5);
-    ctx.fill();
-    ctx.fillStyle = '#0c2433';
-    ctx.font = `700 13px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.fillText(String(i + 1), x + 19, y + 25);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = TEXT;
-    ctx.fillText(t.name, x + 38, y + 17);
-    ctx.fillStyle = on ? TEXT : DIM;
-    ctx.font = `11px ${FONT}`;
-    ctx.fillText(t.detail, x + 38, y + 34);
-  });
-
-  drawCursorNote(ctx, w, h, cam, build);
-  void game;
-}
-
 /** A note by the cursor saying why a click would do nothing, or what it would do. */
 function drawCursorNote(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Camera, build: BuildView): void {
   if (!build.note) return;
@@ -628,7 +566,7 @@ function drawHammer(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Ca
   ctx.fillText('BUILD WITH THE HAMMER', x + PAD + 4, y + 22);
   BUILDABLE.forEach((kind, i) => {
     const ry = y + 40 + i * ROW;
-    const on = plan.tool === kind;
+    const on = plan.piece === kind;
     ctx.fillStyle = on ? 'rgba(40, 110, 190, 0.95)' : 'rgba(255, 255, 255, 0.07)';
     ctx.beginPath();
     ctx.roundRect(x + PAD, ry, W - PAD * 2, ROW - 6, 8);

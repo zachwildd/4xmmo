@@ -1,5 +1,4 @@
 import { Sound } from './audio/sound.ts';
-import type { Tool } from './build.ts';
 import type { Button } from './buttons.ts';
 import type { Connection } from './net/client.ts';
 import { Effects } from './render/effects.ts';
@@ -20,7 +19,7 @@ import { mode } from './view.ts';
 /** What the player has in hand, which decides what a click on the world does: fight, build, or throw. */
 export type Hand = 'weapon' | 'hammer' | 'grenade';
 
-export type HoldKey = 'KeyF' | 'KeyB';
+export type HoldKey = 'KeyF';
 
 export interface State {
   dom: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; help: HTMLElement };
@@ -53,8 +52,6 @@ export interface State {
   pinned: { x: number; y: number } | null;
 
   // What the player has open. None of it is in the world: the server never hears of it except through the commands it leads to.
-  /** Build mode, while it is on: what is in hand, and how far the camera has been dragged from the character, in metres. */
-  build: { tool: Tool | null; panX: number; panY: number } | null;
   /** The chest or storehouse whose contents are on screen. */
   container: Structure | null;
   /** The thing whose detail view is open. */
@@ -70,8 +67,6 @@ export interface State {
   // What the player is in the middle of doing.
   /** When each held key went down. */
   holds: Map<HoldKey, number>;
-  /** The left button is down in build mode: a click if it comes up without moving, a camera drag if it moves. CSS pixels. */
-  press: { x: number; y: number; dragged: boolean } | null;
   /** The left button is down on the world: keep swinging. */
   attacking: boolean;
   /** Every key that is down. */
@@ -97,11 +92,9 @@ export function defaults(canvas: HTMLCanvasElement, help: HTMLElement, net: Conn
     zoom,
     mouse: { x: 0, y: 0 },
     pinned: null,
-    build: null,
     container: null,
     selected: null,
     holds: new Map(),
-    press: null,
     hand: 'weapon',
     piece: 'chest',
     menu: false,

@@ -1,9 +1,9 @@
-import { cancelGestures, closeContainer, completeHolds, pickPiece, showMenu, endHold, enterBuild, keyDown, keyUp, leaveBuild, moveMouse, openContainer, pickTool, release, resize, say, select, startHold, zoomBy } from './actions.ts';
+import { cancelGestures, completeHolds, endHold, keyDown, keyUp, moveMouse, openContainer, pickPiece, release, resize, say, select, showMenu, zoomBy } from './actions.ts';
 import { buttonAt } from './buttons.ts';
 import { offer } from './layers.ts';
-import { demolishBlock, hasJob, structureAt } from './sim/structures.ts';
+import { demolishBlock, structureAt } from './sim/structures.ts';
 import type { State } from './state.ts';
-import { isStructure, pick, planAt, pointerWorld } from './view.ts';
+import { pointerWorld } from './view.ts';
 
 // What the keyboard, the mouse and the buttons on screen lead to. Each handler
 // decides what was meant and calls the action or sends the command for it.
@@ -18,24 +18,15 @@ export function bind(s: State): void {
     s.sound.unlock();
     if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
     if (!first) return;
-    // M and B mean the same whatever is open.
+    // M means the same whatever is open.
     if (e.code === 'KeyM') {
       say(s, s.sound.toggleMute() ? 'Sound off' : 'Sound on');
-      return;
-    }
-    if (e.code === 'KeyB') {
-      closeContainer(s);
-      if (s.build) {
-        leaveBuild(s);
-        s.sound.play('click');
-      } else startHold(s, 'KeyB', performance.now());
       return;
     }
     offer(s, (layer) => layer.key?.(s, e.code));
   });
   window.addEventListener('keyup', (e) => {
     keyUp(s, e.code);
-    if (e.code === 'KeyB') endHold(s, 'KeyB');
     // Released before the hold completed: it was a tap, so do the usual context action.
     if (e.code === 'KeyF' && endHold(s, 'KeyF')) s.net.command({ c: 'interact' });
   });
@@ -44,22 +35,16 @@ export function bind(s: State): void {
     e.preventDefault();
     moveMouse(s, e);
     // With the hammer in hand, a right click opens its list of pieces, or puts it away.
-    if (!s.build && s.hand === 'hammer') {
+    if (s.hand === 'hammer') {
       showMenu(s, !s.menu);
       s.sound.play('click');
     }
-    if (!s.build) return;
-    // Right click calls off a plan; on nothing, it empties the hand.
-    const { x, y } = pointerWorld(s);
-    const there = structureAt(s.game, x, y);
-    if (there && hasJob(there)) s.net.command({ c: 'cancel', id: there.id });
-    else pickTool(s, null);
   });
   s.dom.canvas.addEventListener('mousedown', (e) => {
     moveMouse(s, e);
     s.sound.unlock();
     // With the hammer in hand, the middle button takes down what is under the cursor, or calls off a plan.
-    if (e.button === 1 && s.hand === 'hammer' && !s.build && !s.menu) {
+    if (e.button === 1 && s.hand === 'hammer' && !s.menu) {
       e.preventDefault();
       const { x, y } = pointerWorld(s);
       const there = structureAt(s.game, x, y);
@@ -78,8 +63,7 @@ export function bind(s: State): void {
   });
   window.addEventListener('mouseup', (e) => {
     if (e.button !== 0) return;
-    // Released without dragging: that was a click, so use what is in hand.
-    if (release(s)) useTool(s);
+    release(s);
   });
   window.addEventListener('blur', () => cancelGestures(s));
   window.addEventListener(
@@ -92,36 +76,10 @@ export function bind(s: State): void {
   );
 }
 
-/** Left click in build mode. */
-function useTool(s: State): void {
-  const tool = s.build?.tool ?? null;
-  const { x, y } = pointerWorld(s);
-  // A click on something that is already there, with nothing to do to it, shows its details.
-  const there = pick(s, x, y);
-  if (there && (tool === null || isStructure(tool))) {
-    select(s, there);
-    s.sound.play('click');
-    return;
-  }
-  if (tool === null) return;
-  // The same test the rules will make, so the sound says whether it will take.
-  const plan = planAt(s.game, tool, x, y);
-  if (isStructure(tool)) {
-    s.sound.play(plan.ok ? 'place' : 'error');
-    s.net.command({ c: 'place', kind: tool, x, y });
-  } else if (plan.target) {
-    s.sound.play(plan.ok ? 'place' : 'error');
-    s.net.command({ c: tool, id: plan.target.id });
-  }
-}
-
-/** Act on the holds that have just completed: of F, dock, cast off or jump overboard; of B, enter build mode. */
+/** Act on the holds that have just completed: of F, dock, cast off or jump overboard. */
 export function finishHolds(s: State): void {
-  for (const key of completeHolds(s)) {
-    if (key === 'KeyB') {
-      enterBuild(s);
-      s.sound.play('open');
-    } else if (s.game.character.aboard) s.net.command({ c: 'hold' });
+  for (const _key of completeHolds(s)) {
+    if (s.game.character.aboard) s.net.command({ c: 'hold' });
   }
 }
 

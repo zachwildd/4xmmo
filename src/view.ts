@@ -1,9 +1,9 @@
-import type { BuildView, Tool } from './build.ts';
+import type { BuildView } from './build.ts';
 import type { Game, PlayerInput } from './sim/game.ts';
 import { BLAST_RADIUS, canThrow, landing, THROW_RANGE } from './sim/grenades.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
 import type { ActionDef, Info, Ref } from './sim/inspect.ts';
-import { checkPlacement, demolishBlock, hasJob, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
+import { checkPlacement } from './sim/structures.ts';
 import type { StructureKind } from './sim/structures.ts';
 import type { HoldKey, State } from './state.ts';
 
@@ -27,40 +27,17 @@ export function pick(s: State, x: number, y: number): Ref | null {
   return pickAt(s.game, x, y, 4 / s.cam.zoom);
 }
 
-export function isStructure(tool: Tool | null): tool is StructureKind {
-  return tool !== null && tool !== 'upgrade' && tool !== 'demolish';
+/** Where a piece would go if set out at a world point, and whether the rules will let it. The ghost and the click both go by this. */
+export function planAt(game: Game, piece: StructureKind, x: number, y: number): BuildView {
+  const placement = checkPlacement(game, piece, x, y, game.character);
+  return { piece, x, y, placement, note: placement.reason, ok: placement.ok };
 }
 
-/** What a tool would do at a world point, and whether the rules will let it. The ghost and the click both go by this. */
-export function planAt(game: Game, tool: Tool | null, x: number, y: number): BuildView {
-  const view: BuildView = { tool, x, y, placement: null, target: null, note: '', ok: true };
-  if (isStructure(tool)) {
-    view.placement = checkPlacement(game, tool, x, y, game.character);
-    view.ok = view.placement.ok;
-    view.note = view.placement.reason;
-    return view;
-  }
-  view.target = structureAt(game, x, y);
-  if (tool === null) {
-    view.note = view.target && hasJob(view.target) ? 'Right click to cancel this plan' : '';
-    return view;
-  }
-  if (!view.target) return view;
-  const block = tool === 'upgrade' ? upgradeBlock(view.target) : demolishBlock(game, view.target);
-  view.ok = !block;
-  if (block) view.note = block;
-  else if (tool === 'upgrade') {
-    const to = STRUCTURES[STRUCTURES[view.target.kind].upgradeTo!];
-    view.note = `Upgrade to ${to.name}`;
-  } else view.note = view.target.built ? `Remove ${STRUCTURES[view.target.kind].name}` : 'Cancel this plan';
-  return view;
-}
-
-/** What to show of building this frame: in build mode what its tool would do, and with the hammer in hand its piece where it would go. */
+/** What to show of building this frame: with the hammer in hand, its piece where the cursor is. */
 export function buildView(s: State): BuildView | null {
+  if (s.hand !== 'hammer') return null;
   const { x, y } = pointerWorld(s);
-  if (s.build) return planAt(s.game, s.build.tool, x, y);
-  return s.hand === 'hammer' ? planAt(s.game, s.piece, x, y) : null;
+  return planAt(s.game, s.piece, x, y);
 }
 
 /** The detail view, as the HUD needs it: what is selected, what to say about it, and what can be done to it. */

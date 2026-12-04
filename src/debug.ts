@@ -1,8 +1,7 @@
-import { enterBuild, fixZoom, openContainer, pickPiece, pickTool, pinPointer, select, showMenu, takeInHand } from './actions.ts';
+import { fixZoom, openContainer, pickPiece, pinPointer, select, showMenu, takeInHand } from './actions.ts';
 import { BUILDABLE } from './sim/structures.ts';
 import type { StructureKind } from './sim/structures.ts';
 import { soundCheck } from './audio/sound.ts';
-import type { Tool } from './build.ts';
 import type { State } from './state.ts';
 import { pick } from './view.ts';
 
@@ -39,21 +38,16 @@ export function debugJoin(s: State, params: URLSearchParams): void {
     const [x, y] = point(params.get('select'));
     select(s, pick(s, x, y));
   }
-  // &build=<tool> starts in build mode holding that tool. With it or &grenade, &cursor=x,y puts the cursor at a world point.
+  // &build=<piece> starts with the hammer in hand, set to build that piece. With it or &grenade, &cursor=x,y puts the cursor at a world point.
   if (params.has('build')) {
-    enterBuild(s);
-    pickTool(s, (params.get('build') || null) as Tool | null);
-  }
-  // &hammer=<piece> starts with the hammer in hand, set to build that piece.
-  if (params.has('hammer')) {
     takeInHand(s, 'hammer');
-    if (BUILDABLE.includes(params.get('hammer') as StructureKind)) pickPiece(s, params.get('hammer') as StructureKind);
+    if (BUILDABLE.includes(params.get('build') as StructureKind)) pickPiece(s, params.get('build') as StructureKind);
   }
   // &menu=1 opens the hammer's list of pieces.
   if (params.has('menu')) showMenu(s, true);
   // &grenade=1 starts with a grenade in hand.
   if (params.has('grenade')) takeInHand(s, 'grenade');
-  if (params.has('cursor') && (params.has('build') || params.has('grenade') || params.has('hammer'))) {
+  if (params.has('cursor') && (params.has('build') || params.has('grenade'))) {
     const [x, y] = point(params.get('cursor'));
     pinPointer(s, x, y);
   }

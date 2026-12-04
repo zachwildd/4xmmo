@@ -1,5 +1,4 @@
-import { attack, closeContainer, showMenu, takeInHand, leaveBuild, openContainer, pickTool, press, select, startHold } from './actions.ts';
-import { TOOL_ORDER } from './render/hud.ts';
+import { attack, closeContainer, openContainer, select, showMenu, startHold, takeInHand } from './actions.ts';
 import { action as keyAction } from './sim/game.ts';
 import { nearContainer } from './sim/structures.ts';
 import type { Hand, State } from './state.ts';
@@ -26,8 +25,8 @@ const containerLayer: Layer = {
     closeContainer(s);
     return true;
   },
-  // With a container open the mouse works the panel, not the fists. In build mode it still plans.
-  click: (s) => !s.build,
+  // With a container open the mouse works the panel, not what is in hand.
+  click: () => true,
 };
 
 const detailLayer: Layer = {
@@ -35,32 +34,6 @@ const detailLayer: Layer = {
   key(s, code) {
     if (code !== 'Escape') return false;
     select(s, null);
-    return true;
-  },
-};
-
-const buildLayer: Layer = {
-  active: (s) => s.build !== null,
-  // Build mode takes the keys that would otherwise fire guns.
-  key(s, code) {
-    const digit = /^Digit([1-9])$/.exec(code);
-    if (digit) {
-      const tool = TOOL_ORDER[Number(digit[1]) - 1];
-      if (tool) {
-        pickTool(s, tool);
-        s.sound.play('click');
-      }
-      return true;
-    }
-    if (code === 'KeyQ') pickTool(s, null);
-    if (code === 'Escape') {
-      leaveBuild(s);
-      s.sound.play('click');
-    }
-    return ['KeyQ', 'KeyE', 'Space', 'Escape'].includes(code);
-  },
-  click(s) {
-    press(s);
     return true;
   },
 };
@@ -176,4 +149,4 @@ const worldLayer: Layer = {
   },
 };
 
-const LAYERS = [containerLayer, detailLayer, buildLayer, hammerLayer, grenadeLayer, worldLayer];
+const LAYERS = [containerLayer, detailLayer, hammerLayer, grenadeLayer, worldLayer];

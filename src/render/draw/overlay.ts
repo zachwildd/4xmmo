@@ -2,27 +2,16 @@ import type { BuildView } from '../../build.ts';
 import type { Game } from '../../sim/game.ts';
 import { TAU } from '../../sim/math.ts';
 import { STRUCTURES, SUPPLY_RANGE, supplier } from '../../sim/structures.ts';
-import type { StructureKind } from '../../sim/structures.ts';
 import type { ThrowView } from '../../view.ts';
 import type { Frame } from '../frame.ts';
 import { drawGhost } from './construction.ts';
 
-// Marks laid over the world that are not things in it: what build mode is
+// Marks laid over the world that are not things in it: what the hammer is
 // pointing at, what is selected, who is who.
 
-/** Build mode's cursor: the structure in hand where it would go, or a ring round what a tool would act on. */
+/** The hammer's piece where it would go: green if it may, red if not. */
 export function drawBuildCursor(f: Frame, build: BuildView): void {
-  const { ctx, zoom } = f;
-  if (build.placement && build.tool && build.tool !== 'upgrade' && build.tool !== 'demolish') {
-    drawGhost(f, build.tool, build.placement, build.placement.ok ? 'ok' : 'bad');
-  } else if (build.target) {
-    const s = build.target;
-    ctx.strokeStyle = build.ok ? (build.tool === 'demolish' ? 'rgba(255, 110, 100, 0.9)' : 'rgba(140, 235, 140, 0.9)') : 'rgba(255, 255, 255, 0.5)';
-    ctx.lineWidth = 2 / zoom;
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, STRUCTURES[s.kind].site === 'land' ? (STRUCTURES[s.kind].radius ?? 1) + 0.7 : 6, 0, TAU);
-    ctx.stroke();
-  }
+  drawGhost(f, build.piece, build.placement, build.ok ? 'ok' : 'bad');
 }
 
 /** A dashed ring round whatever has its detail view open. */
@@ -69,7 +58,7 @@ export function drawSupplyRanges(f: Frame, game: Game, build: BuildView): void {
   }
   ctx.strokeStyle = 'rgba(216, 169, 58, 0.6)';
   const reach: { x: number; y: number; r: number }[] = game.structures.filter((s) => STRUCTURES[s.kind].supplyRange).map((s) => ({ x: s.x, y: s.y, r: STRUCTURES[s.kind].supplyRange! }));
-  if (build.placement && build.tool && STRUCTURES[build.tool as StructureKind]?.supplyRange) reach.push({ x: build.placement.x, y: build.placement.y, r: STRUCTURES[build.tool as StructureKind].supplyRange! });
+  if (STRUCTURES[build.piece].supplyRange) reach.push({ x: build.placement.x, y: build.placement.y, r: STRUCTURES[build.piece].supplyRange! });
   for (const c of reach) {
     ctx.beginPath();
     ctx.arc(c.x, c.y, c.r, 0, TAU);

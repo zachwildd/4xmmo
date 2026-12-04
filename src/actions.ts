@@ -1,4 +1,3 @@
-import type { Tool } from './build.ts';
 import type { Button } from './buttons.ts';
 import { Wake } from './render/wake.ts';
 import type { GameEvent } from './sim/game.ts';
@@ -103,25 +102,6 @@ export function select(s: State, ref: Ref | null): void {
   s.selected = ref;
 }
 
-export function enterBuild(s: State): void {
-  s.build = { tool: null, panX: 0, panY: 0 };
-  s.press = null;
-  s.attacking = false;
-  s.hand = 'weapon';
-  s.menu = false;
-}
-
-export function leaveBuild(s: State): void {
-  s.build = null;
-  s.press = null;
-  s.attacking = false;
-}
-
-/** Take a tool in hand, or empty the hand. Nothing happens outside build mode. */
-export function pickTool(s: State, tool: Tool | null): void {
-  if (s.build) s.build.tool = tool;
-}
-
 // --- Keys and buttons -----------------------------------------------------------
 
 /** A key has gone down. True if it was up before: held keys repeat. */
@@ -151,17 +131,9 @@ export function completeHolds(s: State): HoldKey[] {
   return done;
 }
 
-/** The left button went down in build mode: the start of a click or a drag. */
-export function press(s: State): void {
-  s.press = { x: s.mouse.x, y: s.mouse.y, dragged: false };
-}
-
-/** The left button came up. True if that completed a click in build mode (down and up without dragging). */
-export function release(s: State): boolean {
-  const clicked = s.build !== null && s.press !== null && !s.press.dragged;
-  s.press = null;
+/** The left button came up: stop swinging. */
+export function release(s: State): void {
   s.attacking = false;
-  return clicked;
 }
 
 /** Start swinging, to keep on until the button comes up. */
@@ -190,33 +162,17 @@ export function showMenu(s: State, open: boolean): void {
 /** Forget everything half done, for when the keys and buttons can no longer be trusted to come back up. */
 export function cancelGestures(s: State): void {
   s.holds.clear();
-  s.press = null;
   s.attacking = false;
   s.keys.clear();
 }
 
 // --- The mouse and the view -------------------------------------------------------
 
-const DRAG_PIXELS = 5;
-
-/** The mouse is somewhere new. With the button down in build mode, once it has gone far enough it is a drag, and the view slides with it. */
+/** The mouse is somewhere new. */
 export function moveMouse(s: State, e: MouseEvent): void {
-  const fromX = s.mouse.x;
-  const fromY = s.mouse.y;
   const rect = s.dom.canvas.getBoundingClientRect();
   s.mouse.x = e.clientX - rect.left;
   s.mouse.y = e.clientY - rect.top;
-  const held = s.press;
-  if (!s.build || !held) return;
-  if (!held.dragged && Math.hypot(s.mouse.x - held.x, s.mouse.y - held.y) < DRAG_PIXELS) return;
-  const dx = (held.dragged ? s.mouse.x - fromX : s.mouse.x - held.x) / s.cam.zoom;
-  const dy = (held.dragged ? s.mouse.y - fromY : s.mouse.y - held.y) / s.cam.zoom;
-  held.dragged = true;
-  // The pan is where the camera should rest; moving the camera too keeps the drag under the pointer instead of easing after it.
-  s.build.panX -= dx;
-  s.build.panY -= dy;
-  s.cam.x -= dx;
-  s.cam.y -= dy;
 }
 
 /** Hold the cursor at a world point whatever the mouse does (debug). */
@@ -242,15 +198,15 @@ export function resize(s: State): void {
 
 /**
  * Ease the view toward where it should be. It leads the ship slightly so you can see where you're going;
- * off the helm it follows the character instead, at a closer zoom. Build mode's pan is added on top.
+ * off the helm it follows the character instead, at a closer zoom.
  */
 export function follow(s: State): void {
   const c = s.game.character;
   const focus = c.atHelm ? s.game.player : c;
   const lead = c.atHelm ? 0.6 : 0.25;
   const k = 1 - Math.exp(-3 * s.dt);
-  s.cam.x += (focus.x + focus.vx * lead + (s.build?.panX ?? 0) - s.cam.x) * k;
-  s.cam.y += (focus.y + focus.vy * lead + (s.build?.panY ?? 0) - s.cam.y) * k;
+  s.cam.x += (focus.x + focus.vx * lead - s.cam.x) * k;
+  s.cam.y += (focus.y + focus.vy * lead - s.cam.y) * k;
   s.cam.zoom *= Math.pow(s.zoom[mode(s.game)] / s.cam.zoom, 1 - Math.exp(-4 * s.dt));
 }
 
