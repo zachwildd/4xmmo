@@ -9,10 +9,9 @@ import { SAIL_NOTCHES } from './ship.ts';
 import { BUILDABLE, cancelJob, counterpart, hasJob, markDemolish, markUpgrade, nearContainer, placeGhost } from './structures.ts';
 import type { StructureKind } from './structures.ts';
 
-// Commands: everything a player can do besides holding the controls. A
-// single-player client applies them to its own game; an online client sends
-// them to the server, which applies them here on that player's behalf. Either
-// way this is the only door, so it checks everything it is handed.
+// Commands: everything a player can do besides holding the controls. A client
+// sends them to the server, which applies them here on that player's behalf.
+// This is the only door, so it checks everything it is handed.
 
 export type Command =
   | { c: 'sail'; d: 1 | -1 }

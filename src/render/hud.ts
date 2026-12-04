@@ -1,7 +1,7 @@
 import type { Action } from '../sim/character.ts';
 import type { Character } from '../sim/character.ts';
 import type { Game, GameEvent } from '../sim/game.ts';
-import { ITEMS, storageStacks, storageUsed, transfer } from '../sim/items.ts';
+import { ITEMS, storageStacks, storageUsed } from '../sim/items.ts';
 import type { ItemId, Storage } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
 import type { BuildView, DetailView, Tool } from '../build.ts';
@@ -17,13 +17,9 @@ import { SAIL_NOTCHES, shipSpeed } from '../sim/ship.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Camera } from './scene.ts';
 
-/** Moves items between an open container and what it trades with. Offline it just does it; online it asks the server. */
-type Mover = (game: Game, container: Structure, dir: 'in' | 'out', item: ItemId, qty: number) => void;
-let move: Mover = (game, s, dir, item, qty) => {
-  const other = counterpart(game, s).storage;
-  if (dir === 'in') transfer(other, s.storage!, item, qty);
-  else transfer(s.storage!, other, item, qty);
-};
+/** Moves items between an open container and what it trades with, by asking the server. Set by whoever holds the connection. */
+type Mover = (container: Structure, dir: 'in' | 'out', item: ItemId, qty: number) => void;
+let move: Mover = () => {};
 export function setMover(m: Mover): void {
   move = m;
 }
@@ -470,7 +466,7 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game:
       ctx.fillText(ITEMS[st.id].name, x + 28, y + ROW / 2 - 1);
       ctx.textAlign = 'right';
       ctx.fillText(`${st.qty}  ${i === 0 ? '›' : '‹'}`, x + COL - 8, y + ROW / 2 - 1);
-      regions.push({ x, y, w: COL, h: ROW - 3, act: (all) => move(game, s, i === 0 ? 'in' : 'out', st.id, all ? st.qty : 1) });
+      regions.push({ x, y, w: COL, h: ROW - 3, act: (all) => move(s, i === 0 ? 'in' : 'out', st.id, all ? st.qty : 1) });
     });
 
     // Move everything across.
@@ -489,7 +485,7 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game:
       w: COL,
       h: 28,
       act: () => {
-        for (const st of storageStacks(side.storage)) move(game, s, i === 0 ? 'in' : 'out', st.id, st.qty);
+        for (const st of storageStacks(side.storage)) move(s, i === 0 ? 'in' : 'out', st.id, st.qty);
       },
     });
   });

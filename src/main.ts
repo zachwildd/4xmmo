@@ -3,23 +3,16 @@ import { drawHud, notify, notifyText } from './render/hud.ts';
 import { drawScene } from './render/scene.ts';
 import type { Camera } from './render/scene.ts';
 import { Wake } from './render/wake.ts';
-import type { PlayerInput } from './sim/game.ts';
-import { goOverboard } from './sim/character.ts';
-import { action as keyAction, addShip, createGame, dropItems, interact, orderFire, stepGame, holdInteract } from './sim/game.ts';
-import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from './sim/classes.ts';
+import type { Game, PlayerInput } from './sim/game.ts';
+import { action as keyAction } from './sim/game.ts';
 import type { BuildView, DetailView, Tool } from './build.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
 import type { Ref } from './sim/inspect.ts';
 import { hudClick, TOOL_ORDER } from './render/hud.ts';
-import { addItem, storageStacks, transfer } from './sim/items.ts';
-import { checkPlacement, demolishBlock, hasJob, markDemolish, markUpgrade, placeGhost, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
+import { checkPlacement, demolishBlock, hasJob, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
 import { nearContainer } from './sim/structures.ts';
 import type { Structure, StructureKind } from './sim/structures.ts';
-import { ITEMS } from './sim/items.ts';
-import type { ItemId } from './sim/items.ts';
 import { clamp } from './sim/math.ts';
-import { BOAR, CRAB, GULL, spawnMonster } from './sim/monsters.ts';
-import { applyCommand } from './sim/commands.ts';
 import type { Command } from './sim/commands.ts';
 import { Connection } from './net/client.ts';
 import { setMover } from './render/hud.ts';
@@ -42,58 +35,27 @@ window.addEventListener('resize', resize);
 resize();
 
 // --- State ------------------------------------------------------------------
-// &at=x,y (debug) starts at the helm at that point instead of on the home beach.
+// The server runs the world; this is its latest picture of it. There is none until the first one arrives (see `joined`).
 const params = new URLSearchParams(location.search);
-function newGame() {
-  // &ship=sloop|galleon (debug) sails a different class.
-  const cls = { sloop: SLOOP, galleon: GALLEON }[params.get('ship') ?? ''] ?? BRIG;
-  if (!params.has('at')) return createGame(1, 'home', cls);
-  const [x, y] = (params.get('at') || '').split(',').map(Number);
-  return createGame(1, { x: x || 0, y: y || 0 }, cls);
-}
-// &loot=1 (debug) scatters some of everything in the sea around the player's ship.
-function debugLoot(): void {
-  if (!params.has('loot')) return;
-  const s = game.player;
-  for (const id of Object.keys(ITEMS) as ItemId[]) dropItems(game, s.x, s.y + 30, id, ITEMS[id].bulk ? 8 : 2, 25);
-}
-// &monsters=1 (debug) puts a crab, a boar and a seagull just up the beach from the player.
-function debugMonsters(): void {
-  if (!params.has('monsters')) return;
-  const c = game.character;
-  [CRAB, BOAR, GULL].forEach((kind, i) => {
-    game.monsterSpawns.push({ kind, x: c.x + [-3, 4, 0][i], y: c.y - 5 - i * 2, respawn: 0 });
-    spawnMonster(game, game.monsterSpawns.length - 1);
-  });
-}
-// &arm=mace (debug) puts a weapon in the player's hand.
-function debugArm(): void {
-  const id = params.get('arm') as ItemId | null;
-  if (id && ITEMS[id]?.weapon) addItem(game.character.pack, id, 1);
-}
-let game = newGame();
-debugLoot();
-debugArm();
-debugMonsters();
+let game!: Game;
+let joined = false;
 
-// --- Online --------------------------------------------------------------------
-// ?online plays on a game server instead of alone (?online=ws://host:port to name one).
+// --- Server --------------------------------------------------------------------
+// The game server is on this host unless ?server=ws://host:port names another.
 // The secret that is your account lives in this browser; &as=name keeps a separate one, for trying two players in one browser.
-function connect(): Connection | null {
-  if (!params.has('online')) return null;
-  const url = params.get('online') || `ws://${location.hostname || 'localhost'}:8080`;
+function connect(): Connection {
+  const url = params.get('server') || `ws://${location.hostname || 'localhost'}:8080`;
   const key = `token:${params.get('as') ?? ''}`;
   let token = localStorage.getItem(key);
   if (!token) localStorage.setItem(key, (token = crypto.randomUUID() + crypto.randomUUID()));
   return new Connection(url, token, params.get('name') || params.get('as') || 'Sailor');
 }
 const net = connect();
-/** Do something in the world: offline, here and now; online, by asking the server. */
+/** Do something in the world, by asking the server. */
 function command(cmd: Command): void {
-  if (net) net.command(cmd);
-  else applyCommand(game, game.local, cmd);
+  net.command(cmd);
 }
-if (net) setMover((_g, s, dir, item, qty) => net.command({ c: 'transfer', structure: s.id, item, qty, dir }));
+setMover((s, dir, item, qty) => command({ c: 'transfer', structure: s.id, item, qty, dir }));
 const wakes = new Map<number, Wake>();
 const sound = new Sound();
 /** Where you hear from: your ship while aboard her, yourself otherwise. */
@@ -116,36 +78,26 @@ function mode(): 'ship' | 'deck' | 'foot' {
   const c = game.character;
   return c.atHelm ? 'ship' : c.aboard ? 'deck' : 'foot';
 }
-const cam: Camera = { x: game.player.x, y: game.player.y, zoom: zoom.ship };
+const cam: Camera = { x: 0, y: 0, zoom: zoom.ship };
 
 const help = document.getElementById('help')!;
 const HELP = {
   ship:
     '<b>W / S</b> raise / lower sails · <b>A / D</b> rudder · <b>Q / E</b> fire port / starboard · ' +
-    '<b>Space</b> fire both · <b>F</b> leave the helm · <b>Hold F</b> dock / cast off / jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
-  deck: '<b>W A S D</b> walk the deck · <b>F</b> take the helm (at the wheel) · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom · <b>R</b> reset',
-  foot: '<b>W A S D</b> walk / swim · <b>Left click</b> attack toward the cursor · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom · <b>R</b> reset',
+    '<b>Space</b> fire both · <b>F</b> leave the helm · <b>Hold F</b> dock / cast off / jump overboard · <b>Scroll</b> zoom',
+  deck: '<b>W A S D</b> walk the deck · <b>F</b> take the helm (at the wheel) · <b>Hold F</b> jump overboard · <b>Scroll</b> zoom',
+  foot: '<b>W A S D</b> walk / swim · <b>Left click</b> attack toward the cursor · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom',
 };
 const BUILD_HELP =
   '<b>1–5</b> pick · <b>Left click</b> place / mark · <b>Drag</b> move the view · <b>Right click</b> cancel a plan · <b>Q</b> empty hand · <b>B / Esc</b> leave build mode · <b>W A S D</b> still move';
 function refreshHelp(): void {
+  help.hidden = !joined;
+  if (!joined) return;
   help.innerHTML = (build.on ? BUILD_HELP : HELP[mode()] + ' · <b>Hold B</b> build · <b>M</b> sound').replaceAll(' · ', ' &nbsp;·&nbsp; ');
 }
 
-// &plan=chest@340,460;harbor-small@560,350 (debug) leaves ghosts before the warp, so the crew can build them during it.
-// &build=<tool> starts in build mode holding that tool, and &cursor=x,y puts the cursor at a world point.
+// &cursor=x,y (debug) puts the cursor at a world point.
 let debugCursor: { x: number; y: number } | null = null;
-function debugBuild(): void {
-  for (const part of (params.get('plan') || '').split(';').filter(Boolean)) {
-    const [kind, at] = part.split('@');
-    const [x, y] = at.split(',').map(Number);
-    if (kind === 'upgrade' || kind === 'demolish') {
-      const s = structureAt(game, x, y);
-      if (s && kind === 'upgrade') markUpgrade(s);
-      if (s && kind === 'demolish') markDemolish(game, s);
-    } else placeGhost(game, kind as StructureKind, x, y);
-  }
-}
 
 // --- Build mode ---------------------------------------------------------------
 // Hold B to enter. Inside it the mouse plans construction instead of fighting:
@@ -283,7 +235,7 @@ window.addEventListener('keydown', (e) => {
   held.add(e.code);
   sound.unlock();
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
-  if (!first) return;
+  if (!first || !joined) return;
   if (e.code === 'Escape' && openContainer) openContainer = null;
   else if (e.code === 'Escape' && selected) {
     selected = null;
@@ -300,7 +252,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (build.on) {
-    // Build mode takes the keys that would otherwise fire guns or reset the game.
+    // Build mode takes the keys that would otherwise fire guns.
     const digit = /^Digit([1-9])$/.exec(e.code);
     if (digit && TOOL_ORDER[Number(digit[1]) - 1]) {
       build.tool = TOOL_ORDER[Number(digit[1]) - 1];
@@ -308,7 +260,7 @@ window.addEventListener('keydown', (e) => {
     }
     if (e.code === 'KeyQ') build.tool = null;
     if (e.code === 'Escape') setBuild(false);
-    if (digit || ['KeyQ', 'KeyE', 'KeyR', 'Space', 'Escape'].includes(e.code)) return;
+    if (digit || ['KeyQ', 'KeyE', 'Space', 'Escape'].includes(e.code)) return;
   }
   switch (e.code) {
     case 'KeyW':
@@ -344,16 +296,6 @@ window.addEventListener('keydown', (e) => {
         command({ c: 'interact' });
         refreshHelp();
       }
-      break;
-    case 'KeyR':
-      // The shared world is not yours to reset.
-      if (net) break;
-      game = newGame();
-      debugLoot();
-      debugMonsters();
-      wakes.clear();
-      effects.clear();
-      refreshHelp();
       break;
   }
 });
@@ -410,6 +352,7 @@ canvas.addEventListener('contextmenu', (e) => {
 canvas.addEventListener('mousedown', (e) => {
   trackMouse(e);
   sound.unlock();
+  if (!joined) return;
   // Panels get the click first, in or out of build mode.
   if (e.button === 0 && (selected || openContainer) && hudClick(mouse.x, mouse.y, e.shiftKey)) {
     sound.play('click');
@@ -463,6 +406,7 @@ window.addEventListener(
   'wheel',
   (e) => {
     e.preventDefault();
+    if (!joined) return;
     const m = mode();
     zoom[m] = clamp(zoom[m] * Math.exp(-e.deltaY * 0.0015), 1.2, 24);
   },
@@ -481,108 +425,41 @@ function readInput(): PlayerInput {
 }
 
 // --- Loop -------------------------------------------------------------------
-// The sim runs on a fixed timestep so it stays deterministic regardless of
-// frame rate (and can later move to a server unchanged).
-const STEP = 1 / 60;
-let acc = 0;
+// The server steps the world. Each frame sends it the controls and draws its latest picture.
 let last = performance.now();
 
-function step(input: PlayerInput): void {
-  stepGame(game, input, STEP);
+// &zoom=1 (debug) sets the starting zoom.
+if (params.has('zoom')) zoom.ship = zoom.deck = zoom.foot = clamp(Number(params.get('zoom')) || zoom.ship, 0.5, 24);
 
-  // Everything below is presentation reacting to the sim.
-  for (const e of game.events) {
-    effects.spawn(e);
-    notify(e, game.local.id);
-    sound.event(e, ears());
+/** The first picture has arrived: look at your character, and set up whatever the debug parameters ask for. */
+function join(): void {
+  joined = true;
+  cam.x = game.character.x;
+  cam.y = game.character.y;
+  cam.zoom = zoom[mode()];
+  // &open=1 opens the container the player stands at.
+  if (params.has('open')) openContainer = nearContainer(game);
+  // &select=x,y opens the detail view on whatever is at that world point.
+  if (params.has('select')) {
+    const [x, y] = (params.get('select') || '').split(',').map(Number);
+    selected = pick(x, y);
   }
-  game.events.length = 0;
-  effects.update(STEP);
-  for (const s of game.ships) {
-    let wake = wakes.get(s.id);
-    if (!wake) wakes.set(s.id, (wake = new Wake()));
-    wake.update(s, STEP);
-  }
-  for (const id of wakes.keys()) {
-    if (!game.ships.some((s) => s.id === id)) wakes.delete(id);
-  }
-}
-
-// Until there is a way to come by one in play: ?fleet=sloop,galleon starts you with those ships as well as your own.
-for (const name of (params.get('fleet') || '').split(',')) {
-  const cls = ENEMY_CLASSES.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
-  if (cls && !net) addShip(game, game.local, cls);
-}
-
-// Debug: ?warp=20 fast-forwards the sim 20 s before the first frame.
-// &turn=1 holds the rudder over meanwhile; &fire=1 fires every loaded broadside;
-// &zoom=1 sets the starting zoom.
-const warpTurn = clamp(Number(params.get('turn')) || 0, -1, 1);
-for (let i = 0; i < (Number(params.get('warp')) || 0) / STEP; i++) {
-  if (params.has('fire')) {
-    orderFire(game.player, 0);
-    orderFire(game.player, 1);
-  }
-  step({ turn: warpTurn, attack: params.has('attack') });
-}
-// &dock=1 (debug) holds F once the warp is done, then lets the ship settle for &settle seconds.
-if (params.has('dock')) {
-  holdInteract(game);
-  for (let i = 0; i < (Number(params.get('settle')) || 0) / STEP; i++) step({ turn: 0 });
-}
-// &deck=x,y leaves the helm after the warp and walks the deck that direction for &walk seconds.
-// &ashore=x,y goes over the side instead and swims / walks that direction.
-if (params.has('deck') || params.has('ashore')) {
-  const [mx, my] = (params.get('deck') || params.get('ashore') || '').split(',').map(Number);
-  if (game.character.atHelm) interact(game);
-  if (params.has('ashore') && game.character.aboard) goOverboard(game.character, game.player);
-  for (let i = 0; i < (Number(params.get('walk')) || 4) / STEP; i++) step({ turn: 0, moveX: mx || 0, moveY: my || 0 });
-  refreshHelp();
-}
-cam.x = game.character.x;
-cam.y = game.character.y;
-cam.zoom = zoom[mode()];
-if (params.has('zoom')) {
-  cam.zoom = clamp(Number(params.get('zoom')) || cam.zoom, 0.5, 24);
-  zoom.ship = zoom.deck = zoom.foot = cam.zoom;
-}
-
-debugBuild();
-// &work=N lets the planned work happen for N seconds; &open=1 then opens the container the player stands at
-// (after &stock=1 has moved the whole hold into it).
-for (let i = 0; i < (Number(params.get('work')) || 0) / STEP; i++) step({ turn: 0 });
-if (params.has('open')) {
-  openContainer = nearContainer(game);
-  if (openContainer && params.has('stock')) {
-    for (const st of storageStacks(game.player.hold)) transfer(game.player.hold, openContainer.storage!, st.id, st.qty - 3);
-  }
-}
-// &select=x,y opens the detail view on whatever is at that world point.
-if (params.has('select')) {
-  const [x, y] = (params.get('select') || '').split(',').map(Number);
-  selected = pick(x, y);
-}
-if (params.has('build')) {
-  for (const part of (params.get('then') || '').split(';').filter(Boolean)) {
-    const [kind, at] = part.split('@');
-    const [x, y] = at.split(',').map(Number);
-    const t = structureAt(game, x, y);
-    if (t && kind === 'upgrade') markUpgrade(t);
-    if (t && kind === 'demolish') markDemolish(game, t);
-  }
-  setBuild(true);
-  build.tool = (params.get('build') || null) as Tool | null;
-  if (params.has('cursor')) {
-    const [x, y] = (params.get('cursor') || '').split(',').map(Number);
-    debugCursor = { x, y };
+  // &build=<tool> starts in build mode holding that tool.
+  if (params.has('build')) {
+    setBuild(true);
+    build.tool = (params.get('build') || null) as Tool | null;
+    if (params.has('cursor')) {
+      const [x, y] = (params.get('cursor') || '').split(',').map(Number);
+      debugCursor = { x, y };
+    }
   }
 }
 
-/** One frame of an online game: send the controls, take the server's picture of the world. False until there is one. */
+/** Send the controls and take the server's picture of the world. False until there is one. */
 let shownMode = '';
-function online(now: number, dt: number): boolean {
-  const view = net!.view(now);
-  if (net!.status !== 'playing' || !view) {
+function update(now: number, dt: number): boolean {
+  const view = net.view(now);
+  if (net.status !== 'playing' || !view) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#1d5a7a';
     ctx.fillRect(0, 0, width, height);
@@ -590,22 +467,22 @@ function online(now: number, dt: number): boolean {
     ctx.font = '600 18px -apple-system, "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(net!.status === 'closed' ? net!.reason : 'Joining the world…', width / 2, height / 2);
-    if (net!.status === 'closed') {
+    ctx.fillText(net.status === 'closed' ? net.reason : 'Joining the world…', width / 2, height / 2);
+    if (net.status === 'closed') {
       ctx.font = '14px -apple-system, "Segoe UI", sans-serif';
       ctx.fillText('Reload the page to try again', width / 2, height / 2 + 30);
     }
     return false;
   }
-  const first = shownMode === '';
   game = view;
-  net!.input(readInput(), now);
-  for (const e of net!.events) {
+  if (!joined) join();
+  net.input(readInput(), now);
+  for (const e of net.events) {
     effects.spawn(e);
     notify(e, game.local.id);
     sound.event(e, ears());
   }
-  net!.events.length = 0;
+  net.events.length = 0;
   effects.update(dt);
   for (const s of game.ships) {
     let wake = wakes.get(s.id);
@@ -618,18 +495,16 @@ function online(now: number, dt: number): boolean {
     shownMode = mode();
     refreshHelp();
   }
-  if (first) {
-    cam.x = game.character.x;
-    cam.y = game.character.y;
-    cam.zoom = zoom[mode()];
-  }
   return true;
 }
 
 function frame(now: number): void {
   const frameDt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  acc += frameDt;
+  if (!update(now, frameDt)) {
+    requestAnimationFrame(frame);
+    return;
+  }
   const hold = updateHold(now);
   let entering = 0;
   if (bDownAt !== null) {
@@ -638,19 +513,6 @@ function frame(now: number): void {
       bDownAt = null;
       entering = 0;
       setBuild(true);
-    }
-  }
-
-  if (net) {
-    acc = 0;
-    if (!online(now, frameDt)) {
-      requestAnimationFrame(frame);
-      return;
-    }
-  } else {
-    while (acc >= STEP) {
-      step(readInput());
-      acc -= STEP;
     }
   }
 
