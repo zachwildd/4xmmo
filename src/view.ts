@@ -1,10 +1,10 @@
 import type { BuildView, Tool } from './build.ts';
 import type { Game, PlayerInput } from './sim/game.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
-import type { Ref } from './sim/inspect.ts';
+import type { ActionDef, Info, Ref } from './sim/inspect.ts';
 import { checkPlacement, demolishBlock, hasJob, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
 import type { StructureKind } from './sim/structures.ts';
-import type { State } from './state.ts';
+import type { HoldKey, State } from './state.ts';
 
 // Questions asked of the state. Nothing here changes anything.
 
@@ -62,11 +62,34 @@ export function buildView(s: State): BuildView | null {
   return planAt(s.game, s.build.tool, x, y);
 }
 
+/** The detail view, as the HUD needs it: what is selected, what to say about it, and what can be done to it. */
+export interface DetailView {
+  ref: Ref;
+  info: Info;
+  actions: ActionDef[];
+}
+
+/** The detail view to draw, or none if nothing is selected. */
+export function detailView(s: State): DetailView | null {
+  const ref = s.selected;
+  const found = ref && inspect(s.game, ref);
+  return ref && found ? { ref, ...found } : null;
+}
+
 /** Where to ring whatever has its detail view open: around it, and never too small to see. None if nothing is selected. */
 export function selectionRing(s: State): { x: number; y: number; r: number } | null {
   const found = s.selected && inspect(s.game, s.selected);
   if (!found) return null;
   return { x: found.info.x, y: found.info.y, r: Math.max(found.info.r, 10 / s.cam.zoom) };
+}
+
+/** How long a key must be held for its hold to count, in milliseconds. */
+export const HOLD_MS = 450;
+
+/** How far through its hold a key is, 0..1, for the HUD to show filling up. 0 if it is not being held. */
+export function holdFraction(s: State, key: HoldKey): number {
+  const since = s.holds.get(key);
+  return since === undefined ? 0 : Math.min(1, (s.now - since) / HOLD_MS);
 }
 
 function axis(keys: Set<string>, neg: string[], pos: string[]): number {

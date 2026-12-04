@@ -1,8 +1,6 @@
-import { cancelGestures, closeContainer, endHold, enterBuild, holdProgress, keyDown, keyUp, leaveBuild, moveMouse, openContainer, pickTool, release, resize, select, startHold, zoomBy } from './actions.ts';
+import { cancelGestures, closeContainer, completeHolds, endHold, enterBuild, keyDown, keyUp, leaveBuild, moveMouse, openContainer, pickTool, release, resize, say, select, startHold, zoomBy } from './actions.ts';
+import { buttonAt } from './buttons.ts';
 import { offer } from './layers.ts';
-import { hudClick, notifyText } from './render/hud.ts';
-import { inspect } from './sim/inspect.ts';
-import type { ActionDef, Info } from './sim/inspect.ts';
 import { hasJob, structureAt } from './sim/structures.ts';
 import type { State } from './state.ts';
 import { isStructure, pick, planAt, pointerWorld } from './view.ts';
@@ -22,7 +20,7 @@ export function bind(s: State): void {
     if (!first) return;
     // M and B mean the same whatever is open.
     if (e.code === 'KeyM') {
-      notifyText(s.sound.toggleMute() ? 'Sound off' : 'Sound on');
+      say(s, s.sound.toggleMute() ? 'Sound off' : 'Sound on');
       return;
     }
     if (e.code === 'KeyB') {
@@ -57,7 +55,7 @@ export function bind(s: State): void {
     s.sound.unlock();
     if (e.button !== 0) return;
     // An open panel gets the click first if it lands on one of its buttons, whatever else is going on.
-    if ((s.selected || s.container) && hudClick(s.mouse.x, s.mouse.y, e.shiftKey)) {
+    if ((s.selected || s.container) && pressButton(s, e.shiftKey)) {
       s.sound.play('click');
       return;
     }
@@ -102,41 +100,35 @@ function useTool(s: State): void {
   }
 }
 
-/**
- * How far along each held key is, 0..1, for the HUD to show filling up. A completed hold
- * of F docks, casts off or jumps overboard; of B, enters build mode.
- */
-export function holds(s: State, now: number): { f: number; b: number } {
-  const f = holdProgress(s, 'KeyF', now);
-  if (f.done && s.game.character.aboard) s.net.command({ c: 'hold' });
-  const b = holdProgress(s, 'KeyB', now);
-  if (b.done) {
-    enterBuild(s);
-    s.sound.play('open');
+/** Act on the holds that have just completed: of F, dock, cast off or jump overboard; of B, enter build mode. */
+export function finishHolds(s: State): void {
+  for (const key of completeHolds(s)) {
+    if (key === 'KeyB') {
+      enterBuild(s);
+      s.sound.play('open');
+    } else if (s.game.character.aboard) s.net.command({ c: 'hold' });
   }
-  return { f: f.p, b: b.p };
 }
 
-/** The detail view, as the HUD needs it: what to show, and what its buttons do. */
-export interface DetailView {
-  info: Info;
-  actions: ActionDef[];
-  act: (id: string) => void;
-  close: () => void;
-}
-
-/** The detail view to draw, or none if nothing is selected. */
-export function detailView(s: State): DetailView | null {
-  const ref = s.selected;
-  const found = ref && inspect(s.game, ref);
-  if (!ref || !found) return null;
-  return {
-    ...found,
-    act: (id) => {
+/** A click on the HUD: press the button under the mouse, if there is one. True if the HUD took the click. */
+function pressButton(s: State, shift: boolean): boolean {
+  const press = buttonAt(s.buttons, s.mouse.x, s.mouse.y)?.press;
+  if (!press) return false;
+  switch (press.do) {
+    case 'deselect':
+      select(s, null);
+      break;
+    case 'act':
       // Opening a container is only a panel on this screen; everything else changes the world.
-      if (id === 'open') openContainer(s);
-      else s.net.command({ c: 'act', ref, id });
-    },
-    close: () => select(s, null),
-  };
+      if (press.id === 'open') openContainer(s);
+      else s.net.command({ c: 'act', ref: press.ref, id: press.id });
+      break;
+    case 'move':
+      s.net.command({ c: 'transfer', structure: press.structure, item: press.item, qty: shift ? press.qty : 1, dir: press.dir });
+      break;
+    case 'move-all':
+      for (const st of press.stacks) s.net.command({ c: 'transfer', structure: press.structure, item: st.item, qty: st.qty, dir: press.dir });
+      break;
+  }
+  return true;
 }

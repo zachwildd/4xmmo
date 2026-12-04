@@ -1,5 +1,6 @@
 import { Sound } from './audio/sound.ts';
 import type { Tool } from './build.ts';
+import type { Button } from './buttons.ts';
 import type { Connection } from './net/client.ts';
 import { Effects } from './render/effects.ts';
 import type { Camera } from './render/frame.ts';
@@ -7,13 +8,13 @@ import type { Wake } from './render/wake.ts';
 import type { Game } from './sim/game.ts';
 import type { Ref } from './sim/inspect.ts';
 import type { Structure } from './sim/structures.ts';
+import type { Toast } from './toasts.ts';
 import { mode } from './view.ts';
 
 // Everything the client holds, in one object. It is made once, when the world first arrives (see main.ts), and
 // handed to whatever needs it. Nothing else in the client keeps state of its own,
 // and only actions.ts changes this.
 
-export const HOLD_MS = 450;
 /** The keys that do one thing on a tap and another when held. */
 export type HoldKey = 'KeyF' | 'KeyB';
 
@@ -21,6 +22,10 @@ export interface State {
   dom: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; help: HTMLElement };
   /** The size of the view in CSS pixels, and how many device pixels each of them is. */
   viewport: { width: number; height: number; dpr: number };
+
+  /** When this frame is, in milliseconds on the page's clock, and how many seconds it is since the last one. */
+  now: number;
+  dt: number;
 
   net: Connection;
   /** The server's latest picture of the world. */
@@ -30,6 +35,10 @@ export interface State {
   sound: Sound;
   effects: Effects;
   wakes: Map<number, Wake>;
+  /** The messages on screen, oldest first. */
+  toasts: Toast[];
+  /** The HUD's buttons as they were last drawn, for the next click to land on. */
+  buttons: Button[];
 
   cam: Camera;
   /** Sailing, walking the deck and walking ashore want different scales, so each remembers its own zoom. */
@@ -64,11 +73,15 @@ export function defaults(canvas: HTMLCanvasElement, help: HTMLElement, net: Conn
   return {
     dom: { canvas, ctx: canvas.getContext('2d')!, help },
     viewport: { width: 0, height: 0, dpr: 1 },
+    now: performance.now(),
+    dt: 0,
     net,
     game,
     sound: new Sound(),
     effects: new Effects(),
     wakes: new Map(),
+    toasts: [],
+    buttons: [],
     cam: { x: game.character.x, y: game.character.y, zoom: zoom[mode(game)] },
     zoom,
     mouse: { x: 0, y: 0 },

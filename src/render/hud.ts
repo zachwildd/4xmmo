@@ -1,12 +1,14 @@
 import type { Action } from '../sim/character.ts';
 import type { Character } from '../sim/character.ts';
-import type { Game, GameEvent } from '../sim/game.ts';
+import type { Game } from '../sim/game.ts';
 import { ITEMS, storageStacks, storageUsed } from '../sim/items.ts';
-import type { ItemId, Storage } from '../sim/items.ts';
+import type { Storage } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
 import type { BuildView, Tool } from '../build.ts';
-import type { DetailView } from '../events.ts';
-import type { Command } from '../sim/commands.ts';
+import type { Button } from '../buttons.ts';
+import type { DetailView } from '../view.ts';
+import { TOAST_MS } from '../toasts.ts';
+import type { Toast } from '../toasts.ts';
 import { BUILDABLE, costEntries, hasJob, sources, STRUCTURES, SUPPLY_RANGE } from '../sim/structures.ts';
 import { counterpart, nearContainer } from '../sim/structures.ts';
 import type { Cost, Structure } from '../sim/structures.ts';
@@ -18,9 +20,6 @@ import { getHarbor } from '../sim/world.ts';
 import { SAIL_NOTCHES, shipSpeed } from '../sim/ship.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Camera } from './frame.ts';
-
-/** How the HUD asks for something to be done in the world. */
-type Send = (cmd: Command) => void;
 
 const KNOTS = 1.944;
 const PANEL = 'rgba(8, 24, 36, 0.55)';
@@ -60,9 +59,10 @@ export function drawHud(
   container: Structure | null = null,
   /** The structure the player clicked on, for the detail view. */
   detail: DetailView | null = null,
-  /** Asks the server to do something, for the panels whose buttons change the world. */
-  send: Send = () => {},
-): void {
+  /** The messages on screen, and the time on the clock they were stamped with. */
+  toasts: Toast[] = [],
+  now = 0,
+): Button[] {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = game.player;
   const c = game.character;
@@ -114,16 +114,17 @@ export function drawHud(
 
   const box = !c.aboard && !build ? nearContainer(game) : null;
   if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 72, 'F', `Open ${STRUCTURES[box.kind].name.toLowerCase()}`);
-  regions.length = 0;
-  if (detail) drawDetail(ctx, 16, build ? 146 : 60, detail, container === null);
-  if (container) drawTransfer(ctx, w, h, game, container, send);
+  // The panels say where their buttons are as they draw them.
+  const buttons: Button[] = [];
+  if (detail) drawDetail(ctx, 16, build ? 146 : 60, detail, container === null, buttons);
+  if (container) drawTransfer(ctx, w, h, game, container, buttons);
 
   if (entering > 0.15) drawPrompt(ctx, w / 2, h - 72, 'B', 'Build mode', entering);
   drawJobs(ctx, w / 2, build ? 152 : 30, game);
   if (build) drawBuild(ctx, w, h, cam, game, build);
 
   drawCargo(ctx, w - 16 - 190, 204, ship.hold, c.pack);
-  drawToasts(ctx, w / 2, h - 116);
+  drawToasts(ctx, w / 2, h - 116, toasts, now);
 
   ctx.fillStyle = PANEL;
   ctx.beginPath();
@@ -134,6 +135,7 @@ export function drawHud(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(`Sunk: ${game.local.kills}`, 30, 32);
+  return buttons;
 }
 
 // --- Cargo ---------------------------------------------------------------------
@@ -194,56 +196,9 @@ function drawCargo(ctx: CanvasRenderingContext2D, x: number, y: number, hold: St
 // --- Toasts ----------------------------------------------------------------------
 // Short messages that float up from the bottom of the screen, e.g. "+3 Timber".
 
-interface Toast {
-  key: string;
-  text: string;
-  color: string;
-  at: number;
-  qty: number;
-}
-const toasts: Toast[] = [];
-const TOAST_MS = 2600;
+const TOAST_TONES: Record<Toast['tone'], string> = { plain: TEXT, good: '#8fe38a', warn: WARN, bad: BAD };
 
-/** Turn sim events into on-screen messages. Call once per event. */
-/** A line of plain text among the messages. */
-export function notifyText(text: string): void {
-  toasts.push({ key: 'text', text, color: TEXT, at: performance.now(), qty: 0 });
-  while (toasts.length > 5) toasts.shift();
-}
-
-/** `me` is your player id: some news is only news to the one it happened to. */
-export function notify(e: GameEvent, me: number): void {
-  const now = performance.now();
-  if (e.type === 'pickup') {
-    const where = e.into === 'hold' ? 'hold' : 'pack';
-    const key = `${e.item}:${e.into}`;
-    // Sailing through a cluster of crates should read as one growing number.
-    const last = toasts.find((t) => t.key === key && now - t.at < 1200);
-    const qty = (last?.qty ?? 0) + e.qty;
-    const text = `+${qty} ${ITEMS[e.item].name}  →  ${where}`;
-    if (last) Object.assign(last, { qty, text, at: now });
-    else toasts.push({ key, text, color: TEXT, at: now, qty });
-  } else if (e.type === 'no-room') {
-    const text = e.into === 'hold' ? `Hold full: no room for ${ITEMS[e.item].name}` : `Too big to carry: ${ITEMS[e.item].name}`;
-    const full = e.into === 'pack' && !ITEMS[e.item].bulk;
-    toasts.push({ key: 'no-room', text: full ? `Pack full: can't take ${ITEMS[e.item].name}` : text, color: WARN, at: now, qty: 0 });
-  } else if (e.type === 'built') {
-    toasts.push({ key: 'built', text: `Built: ${e.name}`, color: '#8fe38a', at: now, qty: 0 });
-  } else if (e.type === 'demolished') {
-    toasts.push({ key: 'built', text: `Removed: ${e.name}`, color: TEXT, at: now, qty: 0 });
-  } else if (e.type === 'docked') {
-    toasts.push({ key: 'harbor', text: `Docked at ${e.harbor}`, color: TEXT, at: now, qty: 0 });
-  } else if (e.type === 'cast-off') {
-    toasts.push({ key: 'harbor', text: `Cast off from ${e.harbor}`, color: TEXT, at: now, qty: 0 });
-  } else if (e.type === 'player-die' && e.player === me) {
-    toasts.push({ key: 'died', text: 'You were killed. What you carried lies where you fell.', color: BAD, at: now + 1500, qty: 0 });
-  }
-  while (toasts.length > 5) toasts.shift();
-}
-
-function drawToasts(ctx: CanvasRenderingContext2D, cx: number, bottom: number): void {
-  const now = performance.now();
-  while (toasts.length && now - toasts[0].at > TOAST_MS) toasts.shift();
+function drawToasts(ctx: CanvasRenderingContext2D, cx: number, bottom: number, toasts: Toast[], now: number): void {
   ctx.font = `600 13px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -259,7 +214,7 @@ function drawToasts(ctx: CanvasRenderingContext2D, cx: number, bottom: number): 
     ctx.beginPath();
     ctx.roundRect(cx - tw / 2 - 12, y - 13, tw + 24, 26, 8);
     ctx.fill();
-    ctx.fillStyle = t.color;
+    ctx.fillStyle = TOAST_TONES[t.tone];
     ctx.fillText(t.text, cx, y + 1);
     y -= 30;
   }
@@ -384,31 +339,7 @@ function drawFootPanel(
 // what the container holds. Click a row to move one across, shift-click to move
 // the whole stack, or use the buttons to move everything.
 
-interface Region {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  act: (all: boolean) => void;
-}
-const regions: Region[] = [];
-
-/** Give a click to the open panel. Returns true if the panel took it. */
-export function hudClick(x: number, y: number, shift: boolean): boolean {
-  // Later regions are drawn on top, so they get the click first.
-  for (let i = regions.length - 1; i >= 0; i--) {
-    const r = regions[i];
-    if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
-      r.act(shift);
-      return true;
-    }
-  }
-  return false;
-}
-
-function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game: Game, s: Structure, send: Send): void {
-  // Moves items between the container and what it trades with: `in` puts them into the container.
-  const move = (dir: 'in' | 'out', item: ItemId, qty: number) => send({ c: 'transfer', structure: s.id, item, qty, dir });
+function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game: Game, s: Structure, buttons: Button[]): void {
   const other = counterpart(game, s);
   const sides = [
     { name: other.name, storage: other.storage, to: s.storage! },
@@ -426,7 +357,7 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game:
   ctx.roundRect(x0, y0, W, H, 12);
   ctx.fill();
   // The panel swallows clicks so a stray one does not throw a punch.
-  regions.push({ x: x0, y: y0, w: W, h: H, act: () => {} });
+  buttons.push({ x: x0, y: y0, w: W, h: H, press: { do: 'nothing' } });
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   ctx.fillStyle = DIM;
@@ -468,7 +399,7 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game:
       ctx.fillText(ITEMS[st.id].name, x + 28, y + ROW / 2 - 1);
       ctx.textAlign = 'right';
       ctx.fillText(`${st.qty}  ${i === 0 ? '›' : '‹'}`, x + COL - 8, y + ROW / 2 - 1);
-      regions.push({ x, y, w: COL, h: ROW - 3, act: (all) => move(i === 0 ? 'in' : 'out', st.id, all ? st.qty : 1) });
+      buttons.push({ x, y, w: COL, h: ROW - 3, press: { do: 'move', structure: s.id, dir: i === 0 ? 'in' : 'out', item: st.id, qty: st.qty } });
     });
 
     // Move everything across.
@@ -481,15 +412,7 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game:
     ctx.textAlign = 'center';
     ctx.font = `600 13px ${FONT}`;
     ctx.fillText(i === 0 ? 'Store everything  ›' : '‹  Take everything', x + COL / 2, by + 14);
-    regions.push({
-      x,
-      y: by,
-      w: COL,
-      h: 28,
-      act: () => {
-        for (const st of storageStacks(side.storage)) move(i === 0 ? 'in' : 'out', st.id, st.qty);
-      },
-    });
+    buttons.push({ x, y: by, w: COL, h: 28, press: { do: 'move-all', structure: s.id, dir: i === 0 ? 'in' : 'out', stacks: stacks.map((st) => ({ item: st.id, qty: st.qty })) } });
   });
 }
 
@@ -499,7 +422,7 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game:
 
 const TONES: Record<Tone, string> = { good: '#8fe38a', warn: WARN, bad: BAD, dim: DIM, plan: '#6ebeff' };
 
-function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, view: DetailView, live: boolean): void {
+function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, view: DetailView, live: boolean, buttons: Button[]): void {
   const W = 300;
   const PAD = 14;
   const lines = view.info.lines;
@@ -509,7 +432,7 @@ function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, view: 
   ctx.beginPath();
   ctx.roundRect(x, y0, W, H, 12);
   ctx.fill();
-  if (live) regions.push({ x, y: y0, w: W, h: H, act: () => {} });
+  if (live) buttons.push({ x, y: y0, w: W, h: H, press: { do: 'nothing' } });
 
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
@@ -520,7 +443,7 @@ function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, view: 
   ctx.font = `600 16px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillText('×', x + W - 20, y0 + 25);
-  if (live) regions.push({ x: x + W - 36, y: y0 + 8, w: 32, h: 34, act: view.close });
+  if (live) buttons.push({ x: x + W - 36, y: y0 + 8, w: 32, h: 34, press: { do: 'deselect' } });
 
   let y = y0 + 46;
   for (const l of lines) {
@@ -559,7 +482,7 @@ function drawDetail(ctx: CanvasRenderingContext2D, x: number, y0: number, view: 
     ctx.textAlign = 'center';
     ctx.fillStyle = a.enabled ? '#ffffff' : DIM;
     ctx.fillText(a.label, x + W / 2, y + 18);
-    if (a.enabled && live) regions.push({ x: x + PAD, y: y + 4, w: W - PAD * 2, h: 26, act: () => view.act(a.id) });
+    if (a.enabled && live) buttons.push({ x: x + PAD, y: y + 4, w: W - PAD * 2, h: 26, press: { do: 'act', ref: view.ref, id: a.id } });
     y += 34;
     if (a.note) {
       ctx.font = `12px ${FONT}`;

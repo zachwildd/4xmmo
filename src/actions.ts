@@ -1,23 +1,30 @@
 import type { Tool } from './build.ts';
-import { notify } from './render/hud.ts';
+import type { Button } from './buttons.ts';
 import { Wake } from './render/wake.ts';
 import type { GameEvent } from './sim/game.ts';
 import { inspect } from './sim/inspect.ts';
 import type { Ref } from './sim/inspect.ts';
 import { clamp } from './sim/math.ts';
 import { nearContainer } from './sim/structures.ts';
-import { HOLD_MS } from './state.ts';
 import type { HoldKey, State } from './state.ts';
-import { mode } from './view.ts';
+import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
+import type { Toast } from './toasts.ts';
+import { HOLD_MS, mode } from './view.ts';
 
 // Every change to the client's state is one of these. Whatever handles a key, a
 // click or a frame decides which to call; it does not set fields itself.
 
 // --- The world ------------------------------------------------------------------
 
+/** A new frame: note the time. A long gap (the tab was hidden, say) counts as a tenth of a second, so nothing leaps. */
+export function tick(s: State, now: number): void {
+  s.dt = Math.min(0.1, (now - s.now) / 1000);
+  s.now = now;
+}
+
 /** Take the server's picture of the world for this moment. False once the connection is gone. */
-export function takeWorld(s: State, now: number): boolean {
-  const view = s.net.view(now);
+export function takeWorld(s: State): boolean {
+  const view = s.net.view(s.now);
   if (s.net.status !== 'playing' || !view) return false;
   s.game = view;
   return true;
@@ -35,25 +42,44 @@ export function reconcile(s: State): void {
 
 /**
  * Answer what has just happened in the world with splashes and smoke, sounds and messages,
- * and move everything that is still playing out (and the wakes behind the ships) along by `dt`.
+ * and move everything that is still playing out (and the wakes behind the ships) along by this frame's time.
  */
-export function react(s: State, events: GameEvent[], dt: number): void {
+export function react(s: State, events: GameEvent[]): void {
   const game = s.game;
   // Where you hear from: your ship while aboard her, yourself otherwise.
   const ears = game.character.aboard ? game.player : game.character;
   for (const e of events) {
     s.effects.spawn(e);
-    notify(e, game.local.id);
+    const news = toastFor(e, game.local.id, s.toasts, s.now);
+    if (news?.replaces) Object.assign(news.replaces, news.toast);
+    else if (news) show(s, news.toast);
     s.sound.event(e, ears);
   }
-  s.effects.update(dt);
+  s.effects.update(s.dt);
   for (const ship of game.ships) {
     let wake = s.wakes.get(ship.id);
     if (!wake) s.wakes.set(ship.id, (wake = new Wake()));
-    wake.update(ship, dt);
+    wake.update(ship, s.dt);
   }
   for (const id of s.wakes.keys()) if (!game.ships.some((ship) => ship.id === id)) s.wakes.delete(id);
   s.sound.ambient(game);
+  // Messages that have had their time come down. They leave in the order they went up.
+  while (s.toasts.length && s.now - s.toasts[0].at > TOAST_MS) s.toasts.shift();
+}
+
+function show(s: State, toast: Toast): void {
+  s.toasts.push(toast);
+  while (s.toasts.length > MAX_TOASTS) s.toasts.shift();
+}
+
+/** Put a line of plain text among the messages on screen. */
+export function say(s: State, text: string): void {
+  show(s, textToast(text, s.now));
+}
+
+/** Remember where the HUD has just drawn its buttons. */
+export function setButtons(s: State, buttons: Button[]): void {
+  s.buttons = buttons;
 }
 
 // --- What is open ---------------------------------------------------------------
@@ -111,14 +137,11 @@ export function endHold(s: State, key: HoldKey): boolean {
   return s.holds.delete(key);
 }
 
-/** How far through its hold a key is, 0..1. `done` is true once, on the frame the hold completes. */
-export function holdProgress(s: State, key: HoldKey, now: number): { p: number; done: boolean } {
-  const since = s.holds.get(key);
-  if (since === undefined) return { p: 0, done: false };
-  const p = (now - since) / HOLD_MS;
-  if (p < 1) return { p, done: false };
-  s.holds.delete(key);
-  return { p: 0, done: true };
+/** Stop waiting on every key that has now been held long enough, and say which they were. */
+export function completeHolds(s: State): HoldKey[] {
+  const done = [...s.holds].filter(([, since]) => s.now - since >= HOLD_MS).map(([key]) => key);
+  for (const key of done) s.holds.delete(key);
+  return done;
 }
 
 /** The left button went down in build mode: the start of a click or a drag. */
@@ -196,14 +219,14 @@ export function resize(s: State): void {
  * Ease the view toward where it should be. It leads the ship slightly so you can see where you're going;
  * off the helm it follows the character instead, at a closer zoom. Build mode's pan is added on top.
  */
-export function follow(s: State, dt: number): void {
+export function follow(s: State): void {
   const c = s.game.character;
   const focus = c.atHelm ? s.game.player : c;
   const lead = c.atHelm ? 0.6 : 0.25;
-  const k = 1 - Math.exp(-3 * dt);
+  const k = 1 - Math.exp(-3 * s.dt);
   s.cam.x += (focus.x + focus.vx * lead + (s.build?.panX ?? 0) - s.cam.x) * k;
   s.cam.y += (focus.y + focus.vy * lead + (s.build?.panY ?? 0) - s.cam.y) * k;
-  s.cam.zoom *= Math.pow(s.zoom[mode(s.game)] / s.cam.zoom, 1 - Math.exp(-4 * dt));
+  s.cam.zoom *= Math.pow(s.zoom[mode(s.game)] / s.cam.zoom, 1 - Math.exp(-4 * s.dt));
 }
 
 /** The scroll wheel: zoom in or out, for what the player is doing now. */
