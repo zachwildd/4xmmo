@@ -152,7 +152,7 @@ const stbd = gunnery(100, 1);
 check('starboard broadside hits a ship abeam', stbd.fired && stbd.hulk.hp < stbd.hulk.maxHp, `target hp ${stbd.hulk.hp}/${stbd.hulk.maxHp}`);
 check('cannot fire again while firing/reloading', !stbd.again && stbd.g.player.batteries[1].reload > 0, `reload ${stbd.g.player.batteries[1].reload.toFixed(1)} s`);
 const port = gunnery(100, 0);
-check('port broadside misses a ship to starboard', port.hulk.hp === port.hulk.maxHp && port.g.balls.length === 0, `target hp ${port.hulk.hp}`);
+check('port broadside misses a ship to starboard', port.hulk.hp === port.hulk.maxHp && [...each(port.g, 'cannonball')].length === 0, `target hp ${port.hulk.hp}`);
 const far = gunnery(GUN_RANGE + 60, 1);
 check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${far.hulk.hp}`);
 

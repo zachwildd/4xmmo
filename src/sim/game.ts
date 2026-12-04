@@ -11,6 +11,7 @@ import { availableAction, canBoard, createCharacter, goOverboard, interact as ch
 import type { Action, Character } from './character.ts';
 import { BRIG, ENEMY_CLASSES } from './classes.ts';
 import { applyCommands } from './commands.ts';
+import { fireCannonball, stepCannonballs } from './components/cannonball.ts';
 import { stepDrift } from './components/drift.ts';
 import { dropItems, stepStacks } from './components/stack.ts';
 import { sweep } from './entities.ts';
@@ -31,7 +32,6 @@ const FLIGHT_TIME = 1.9;
 export const GUN_RANGE = MUZZLE_SPEED * FLIGHT_TIME;
 /** Half-angle of the random scatter per shot. */
 export const GUN_SPREAD = 0.035;
-const BALL_DAMAGE = 8;
 export const SINK_TIME = 5;
 const RESPAWN_DELAY = 4;
 
@@ -39,16 +39,6 @@ const RESPAWN_DELAY = 4;
 const clampUnit = (v: number) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
 
 export type Side = 0 | 1; // 0 = port, 1 = starboard
-
-export interface Ball {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  age: number;
-  life: number;
-  owner: number;
-}
 
 /** Things that happened this step, for the renderer (and later, the network) to react to. */
 type Happening =
@@ -104,7 +94,6 @@ export interface World {
   players: Player[];
   /** All ships, whoever's they are. */
   ships: Ship[];
-  balls: Ball[];
   /** What ranged weapons have loosed and is still in flight. */
   shots: Shot[];
   /** Grenades in the air. */
@@ -152,7 +141,6 @@ export function createWorld(seed = 1): Game {
     time: 0,
     players: [],
     ships: [],
-    balls: [],
     shots: [],
     grenades: [],
     events: [],
@@ -447,15 +435,7 @@ function fireGun(game: Game, ship: Ship, side: Side, gunX: number): void {
   const y = ship.y + fy * gunX + fx * sign * (ship.cls.beam / 2);
   const dir = ship.heading + (sign * Math.PI) / 2 + (game.rng() * 2 - 1) * GUN_SPREAD;
   const speed = MUZZLE_SPEED * (1 + (game.rng() - 0.5) * 0.08);
-  game.balls.push({
-    x,
-    y,
-    vx: ship.vx + Math.cos(dir) * speed,
-    vy: ship.vy + Math.sin(dir) * speed,
-    age: 0,
-    life: FLIGHT_TIME * (1 + (game.rng() - 0.5) * 0.1),
-    owner: ship.id,
-  });
+  fireCannonball(game, ship, x, y, ship.vx + Math.cos(dir) * speed, ship.vy + Math.sin(dir) * speed, FLIGHT_TIME * (1 + (game.rng() - 0.5) * 0.1));
   game.events.push({ type: 'fire', x, y, dir });
 }
 
@@ -482,34 +462,6 @@ export function damageShip(game: Game, s: Ship, damage: number, by: Player | nul
   game.events.push({ type: 'sunk', x: s.x, y: s.y });
   spill(game, s.hold, s.x, s.y, s.cls.length * 0.35);
   if (by) by.kills++;
-}
-
-function stepBalls(game: Game, dt: number): void {
-  for (let i = game.balls.length - 1; i >= 0; i--) {
-    const b = game.balls[i];
-    b.age += dt;
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-
-    let done = false;
-    for (const s of game.ships) {
-      if (s.id === b.owner || s.sinking > 0 || !pointInHull(s, b.x, b.y)) continue;
-      game.events.push({ type: 'hit', x: b.x, y: b.y });
-      const from = game.ships.find((o) => o.id === b.owner);
-      damageShip(game, s, BALL_DAMAGE, from ? ownerOf(game, from) : null);
-      done = true;
-      break;
-    }
-    if (!done && nearIsland(b.x, b.y, 0)) {
-      game.events.push({ type: 'thud', x: b.x, y: b.y });
-      done = true;
-    }
-    if (!done && b.age >= b.life) {
-      game.events.push({ type: 'splash', x: b.x, y: b.y });
-      done = true;
-    }
-    if (done) game.balls.splice(i, 1);
-  }
 }
 
 /** Crude hull-vs-hull: keep ships from sailing through each other. */
@@ -654,7 +606,7 @@ export function stepGame(game: Game, dt: number): void {
   separateMonsters(game);
   respawnMonsters(game, dt);
   stepStructures(game, dt);
-  stepBalls(game, dt);
+  stepCannonballs(game, dt);
   stepThrowers(game, dt);
   stepGrenades(game, dt);
   stepDrift(game, dt);

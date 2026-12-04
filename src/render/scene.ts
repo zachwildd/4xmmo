@@ -1,6 +1,7 @@
 import type { State } from '../state.ts';
 import { each } from '../sim/entities.ts';
 import { onLand } from '../sim/islands.ts';
+import { eachOf } from '../sim/kinds.ts';
 import { buildView, selectionRing, throwView } from '../view.ts';
 import { drawCharacter } from './draw/character.ts';
 import { drawBerths, drawHarborPlan, drawPier, drawStructure } from './draw/construction.ts';
@@ -60,7 +61,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   for (const p of world.players) if (p !== me) drawCharacter(f, p.character);
   drawCharacter(f, me.character);
   drawNames(f, world, me);
-  drawBalls(f, world.balls);
+  drawBalls(f, eachOf(world, 'cannonball', 'pos', 'motion', 'flight'));
   drawGrenades(f, world.grenades);
   drawShots(f, world.shots);
   effects.draw(ctx);

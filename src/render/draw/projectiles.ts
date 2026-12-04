@@ -1,4 +1,4 @@
-import type { Ball } from '../../sim/game.ts';
+import type { With } from '../../sim/entities.ts';
 import type { Grenade } from '../../sim/grenades.ts';
 import { ITEMS } from '../../sim/items.ts';
 import { TAU } from '../../sim/math.ts';
@@ -44,10 +44,11 @@ export function drawShots(f: Frame, shots: Shot[]): void {
 }
 
 /** Cannonballs in flight. */
-export function drawBalls(f: Frame, balls: Ball[]): void {
+export function drawBalls(f: Frame, balls: Iterable<With<'pos' | 'motion' | 'flight'>>): void {
   const { ctx } = f;
   ctx.lineCap = 'round';
-  for (const b of balls) {
+  for (const e of balls) {
+    const b = { ...e.pos, ...e.motion, ...e.flight };
     // Balls fly in an arc: bigger at the top of it.
     const height = Math.sin((Math.PI * b.age) / b.life);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';

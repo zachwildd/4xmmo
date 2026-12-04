@@ -1,3 +1,5 @@
+import type { Cannonball } from './components/cannonball.ts';
+import type { Flight } from './components/flight.ts';
 import type { Motion } from './components/motion.ts';
 import type { Pos } from './components/pos.ts';
 import type { Stack } from './components/stack.ts';
@@ -23,8 +25,10 @@ export interface Entity {
   owner?: number;
 
   // One optional field for each component that has state. Each is described in its own file in components/.
-  pos?: Pos;
+  cannonball?: Cannonball;
+  flight?: Flight;
   motion?: Motion;
+  pos?: Pos;
   stack?: Stack;
 }
 
