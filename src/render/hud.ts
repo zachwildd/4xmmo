@@ -15,7 +15,7 @@ import type { DockRefusal } from '../sim/harbor.ts';
 import { getHarbor } from '../sim/world.ts';
 import { SAIL_NOTCHES, shipSpeed } from '../sim/ship.ts';
 import type { Ship } from '../sim/ship.ts';
-import type { Camera } from './scene.ts';
+import type { Camera } from './frame.ts';
 
 /** Moves items between an open container and what it trades with, by asking the server. Set by whoever holds the connection. */
 type Mover = (container: Structure, dir: 'in' | 'out', item: ItemId, qty: number) => void;

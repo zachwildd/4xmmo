@@ -1,7 +1,7 @@
 import { Effects } from './render/effects.ts';
 import { drawHud, notify, notifyText } from './render/hud.ts';
 import { drawScene } from './render/scene.ts';
-import type { Camera } from './render/scene.ts';
+import type { Camera } from './render/frame.ts';
 import { Wake } from './render/wake.ts';
 import type { Game, PlayerInput } from './sim/game.ts';
 import { action as keyAction } from './sim/game.ts';
