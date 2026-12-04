@@ -1,4 +1,5 @@
 import type { State } from '../state.ts';
+import { creatures } from '../sim/components/creature.ts';
 import { each } from '../sim/entities.ts';
 import { onLand } from '../sim/islands.ts';
 import { eachOf } from '../sim/kinds.ts';
@@ -56,7 +57,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   for (const e of each(world, 'pos', 'stack')) if (visible(f, e.pos.x, e.pos.y, 5)) drawDrop(f, e, !onLand(world.harbors, e.pos.x, e.pos.y));
   if (me.character.atHelm) drawFiringArcs(f, me.ship);
   for (const ship of world.ships) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== null ? 'other' : 'enemy');
-  for (const m of world.monsters) if (visible(f, m.x, m.y, 3)) drawMonster(f, m);
+  for (const m of creatures(world)) if (visible(f, m.pos.x, m.pos.y, 3)) drawMonster(f, m);
   // Other players, then you on top, then their names.
   for (const p of world.players) if (p !== me) drawCharacter(f, p.character);
   drawCharacter(f, me.character);

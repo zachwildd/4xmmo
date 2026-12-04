@@ -4,8 +4,10 @@ import { addItem, BULK_ITEMS, storageStacks } from './items.ts';
 import type { ItemId, Storage } from './items.ts';
 import { STARTING_GRENADES, stepThrowers } from './grenades.ts';
 import { approach, makeRng, TAU } from './math.ts';
-import { homeSpawns, respawnMonsters, separateMonsters, spawnMonster, stepFighters, stepMonsters } from './monsters.ts';
-import type { Monster, MonsterSpawn } from './monsters.ts';
+import { homeSpawns, respawnCreatures, separateCreatures, spawnCreature, stepCreatures } from './components/creature.ts';
+import type { CreatureSpawn } from './components/creature.ts';
+import { stepHealth } from './components/health.ts';
+import { stepFighters } from './fighting.ts';
 import { availableAction, canBoard, createCharacter, goOverboard, interact as characterInteract, stepCharacter } from './character.ts';
 import type { Action, Character } from './character.ts';
 import { BRIG, ENEMY_CLASSES } from './classes.ts';
@@ -95,9 +97,8 @@ export interface World {
   players: Player[];
   /** All ships, whoever's they are. */
   ships: Ship[];
-  /** Everything else in the world, of whatever kind (see entities.ts). The lists above are to move into it. */
+  /** Everything else in the world, of whatever kind (see entities.ts). The lists here are to move into it. */
   entities: Entity[];
-  monsters: Monster[];
   /** Everything built or planned: structures and their ghosts, oldest first. */
   structures: Structure[];
   /** The harbours standing: the home harbour first, then each built one. Worked out again whenever one is built or taken down. */
@@ -117,7 +118,8 @@ export interface Game extends World {
   nextId: number;
   /** Seconds until the next piece of construction work. */
   workTimer: number;
-  monsterSpawns: MonsterSpawn[];
+  /** Where creatures live, and how long until each empty one is filled again. */
+  creatureSpawns: CreatureSpawn[];
 }
 
 export interface PlayerInput {
@@ -146,13 +148,12 @@ export function createWorld(seed = 1): Game {
     maxEnemies: ENEMY_CLASSES.length,
     nextId: 1,
     entities: [],
-    monsters: [],
     structures: [homeStructure()],
     harbors: harborsOf([]),
     workTimer: 0,
-    monsterSpawns: homeSpawns(),
+    creatureSpawns: homeSpawns(),
   };
-  for (let i = 0; i < game.monsterSpawns.length; i++) spawnMonster(game, i);
+  for (let i = 0; i < game.creatureSpawns.length; i++) spawnCreature(game, i);
   // Start with one of each so every class is on show.
   for (const cls of ENEMY_CLASSES) spawnEnemy(game, cls);
   return game;
@@ -597,9 +598,10 @@ export function stepGame(game: Game, dt: number): void {
   stepCharacters(game, dt);
   stepFighters(game, dt);
   stepBullets(game, dt);
-  stepMonsters(game, dt);
-  separateMonsters(game);
-  respawnMonsters(game, dt);
+  stepHealth(game, dt);
+  stepCreatures(game, dt);
+  separateCreatures(game);
+  respawnCreatures(game, dt);
   stepStructures(game, dt);
   stepCannonballs(game, dt);
   stepThrowers(game, dt);

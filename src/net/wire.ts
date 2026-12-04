@@ -7,8 +7,6 @@ import type { Component, Entity } from '../sim/entities.ts';
 import type { Game, GameEvent, Player, World } from '../sim/game.ts';
 import type { Storage } from '../sim/items.ts';
 import { wrapAngle } from '../sim/math.ts';
-import { CRAB, MONSTER_KINDS } from '../sim/monsters.ts';
-import type { Monster, MonsterKind } from '../sim/monsters.ts';
 import type { Ship } from '../sim/ship.ts';
 import { harborsOf } from '../sim/structures.ts';
 import type { Structure } from '../sim/structures.ts';
@@ -20,7 +18,7 @@ import type { Harbor } from '../sim/islands.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -60,7 +58,6 @@ export interface Welcome {
 }
 
 type WireShip = Omit<Ship, 'cls' | 'hold'> & { cls: string };
-type WireMonster = Omit<Monster, 'kind'> & { kind: string };
 interface WirePlayer {
   id: number;
   name: string;
@@ -81,7 +78,6 @@ export interface Snapshot {
   ships: WireShip[];
   /** The entities, each with the components this player may be shown (see PUBLIC and OWNER). */
   entities: Entity[];
-  monsters: WireMonster[];
   /** Sent only when something built or planned has changed; otherwise keep what you have. */
   structures?: Structure[];
   /** What is in the hold of each ship of yours, by ship id. Nobody is told what is in anyone else's. */
@@ -98,13 +94,12 @@ export interface ErrorMessage {
 export type ServerMessage = Welcome | Snapshot | ErrorMessage;
 
 const CLASSES: Record<string, ShipClass> = Object.fromEntries(ENEMY_CLASSES.map((c) => [c.name, c]));
-const MONSTERS: Record<string, MonsterKind> = Object.fromEntries(MONSTER_KINDS.map((k) => [k.name, k]));
 
 // What a client is told of an entity is decided here and nowhere else, a component at a time.
 // A new kind needs nothing added. A new component is put in one of these lists, or in neither.
 
 /** Components everyone may be shown. */
-const PUBLIC: Component[] = ['pos', 'motion', 'flight', 'stack', 'cannonball', 'bullet'];
+const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'stack', 'cannonball', 'bullet', 'creature'];
 /** Components shown only to the player the entity belongs to. */
 const OWNER: Component[] = [];
 // A component in neither list is the server's own, and is never sent.
@@ -132,7 +127,6 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     players: game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, character: p.character })),
     ships: game.ships.map(({ hold: _hold, ...s }) => ({ ...s, cls: s.cls.name })),
     entities: [...each(game)].map((e) => shown(e, who)),
-    monsters: game.monsters.map((m) => ({ ...m, kind: m.kind.name })),
     structures: withStructures ? game.structures : undefined,
     holds: Object.fromEntries(game.ships.filter((s) => s.owner === who.id).map((s) => [s.id, s.hold])),
     events,
@@ -161,7 +155,6 @@ export function decode(snap: Snapshot, structures: Structure[], harbors: Harbor[
     players,
     ships,
     entities: snap.entities,
-    monsters: snap.monsters.map((m) => ({ ...m, kind: MONSTERS[m.kind] ?? CRAB })),
     structures,
     harbors,
   };
@@ -176,7 +169,6 @@ const turn = (a: number, b: number, t: number) => a + wrapAngle(b - a) * t;
  */
 export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Snapshot {
   const shipsA = new Map(a.ships.map((s) => [s.id, s]));
-  const monstersA = new Map(a.monsters.map((m) => [m.id, m]));
   const entitiesA = new Map(a.entities.map((e) => [e.id, e]));
   const playersA = new Map(a.players.map((p) => [p.id, p]));
   return {
@@ -187,17 +179,18 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
       if (!p || Math.hypot(p.x - s.x, p.y - s.y) > 30) return s;
       return { ...s, x: mix(p.x, s.x, t), y: mix(p.y, s.y, t), heading: turn(p.heading, s.heading, t), rudder: mix(p.rudder, s.rudder, t), sail: mix(p.sail, s.sail, t) };
     }),
-    monsters: b.monsters.map((m) => {
-      const p = monstersA.get(m.id);
-      return p ? { ...m, x: mix(p.x, m.x, t), y: mix(p.y, m.y, t), facing: turn(p.facing, m.facing, t) } : m;
-    }),
     // Any entity with a place, seen in both, is drawn between the two. One in flight that has
     // appeared since the earlier picture is carried back along its path, but no further back
     // than where it set out.
     entities: b.entities.map((e) => {
       if (!e.pos) return e;
       const p = entitiesA.get(e.id);
-      if (p?.pos) return { ...e, pos: { x: mix(p.pos.x, e.pos.x, t), y: mix(p.pos.y, e.pos.y, t) }, ...(p.flight && e.flight ? { flight: { ...e.flight, age: mix(p.flight.age, e.flight.age, t) } } : {}) };
+      if (p?.pos) {
+        const out = { ...e, pos: { x: mix(p.pos.x, e.pos.x, t), y: mix(p.pos.y, e.pos.y, t) } };
+        if (p.heading !== undefined && e.heading !== undefined) out.heading = turn(p.heading, e.heading, t);
+        if (p.flight && e.flight) out.flight = { ...e.flight, age: mix(p.flight.age, e.flight.age, t) };
+        return out;
+      }
       if (!e.motion || !e.flight) return e;
       const back = Math.max(sinceB, -e.flight.age);
       return { ...e, pos: { x: e.pos.x + e.motion.vx * back, y: e.pos.y + e.motion.vy * back }, flight: { ...e.flight, age: e.flight.age + back } };

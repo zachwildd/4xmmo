@@ -1,6 +1,9 @@
 import type { Bullet } from './components/bullet.ts';
 import type { Cannonball } from './components/cannonball.ts';
+import type { Creature } from './components/creature.ts';
 import type { Flight } from './components/flight.ts';
+import type { Heading } from './components/heading.ts';
+import type { Health } from './components/health.ts';
 import type { Motion } from './components/motion.ts';
 import type { Pos } from './components/pos.ts';
 import type { Stack } from './components/stack.ts';
@@ -28,7 +31,10 @@ export interface Entity {
   // One optional field for each component that has state. Each is described in its own file in components/.
   bullet?: Bullet;
   cannonball?: Cannonball;
+  creature?: Creature;
   flight?: Flight;
+  heading?: Heading;
+  health?: Health;
   motion?: Motion;
   pos?: Pos;
   stack?: Stack;

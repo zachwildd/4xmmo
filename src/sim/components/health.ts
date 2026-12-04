@@ -1,0 +1,37 @@
+import { each } from '../entities.ts';
+import type { World } from '../game.ts';
+
+// Health: how much hurt an entity can take, and how much it has left.
+
+export interface HealthDef {
+  /** What it has when unhurt. */
+  max: number;
+}
+
+export interface Health {
+  hp: number;
+  /** Seconds since it was last hurt, for showing that it has just been hit. */
+  sinceHurt: number;
+}
+
+/** Health for something new and unhurt. */
+export function unhurt(def: HealthDef): Health {
+  return { hp: def.max, sinceHurt: 99 };
+}
+
+/** Take this much off. True if that is the end of it. */
+export function hurt(health: Health, amount: number): boolean {
+  health.hp -= amount;
+  health.sinceHurt = 0;
+  return health.hp <= 0;
+}
+
+/** Make it whole again. */
+export function mend(health: Health, def: HealthDef): void {
+  health.hp = def.max;
+}
+
+/** Time passes since each was last hurt. */
+export function stepHealth(world: World, dt: number): void {
+  for (const e of each(world, 'health')) e.health.sinceHurt += dt;
+}

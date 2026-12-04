@@ -3,7 +3,9 @@ import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
 import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
 import { action, addShip, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, playerById, removePlayer, SINK_TIME, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageStacks, storageUsed, transfer } from '../src/sim/items.ts';
-import { BOAR, CRAB, GULL, spawnMonster } from '../src/sim/monsters.ts';
+import { creatures, spawnCreature } from '../src/sim/components/creature.ts';
+import type { CreatureEntity } from '../src/sim/components/creature.ts';
+import { remove } from '../src/sim/entities.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
 import { counterpart, nearContainer, sources, STOREHOUSE_RANGE } from '../src/sim/structures.ts';
 import { demolishBlock } from '../src/sim/structures.ts';
@@ -15,7 +17,7 @@ import { seenBy, soloGame } from './solo.ts';
 import { dropItems } from '../src/sim/components/stack.ts';
 import { each } from '../src/sim/entities.ts';
 import type { Entity } from '../src/sim/entities.ts';
-import { checkKinds } from '../src/sim/kinds.ts';
+import { checkKinds, kindDef } from '../src/sim/kinds.ts';
 import type { World } from '../src/sim/game.ts';
 import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
@@ -27,6 +29,41 @@ import { collideShip, getHarbor, HOME, islandInCell, islandRadius, nearIsland, o
 const STEP = 1 / 60;
 /** The harbours of a world where nothing has been built, for checks that sail a ship with no world round it. */
 const HOME_ONLY = [HOME.harbor];
+
+/** A kind of creature laid out flat, as the checks read one. */
+function flatKind(id: 'crab' | 'boar' | 'gull') {
+  const k = kindDef(id);
+  return { id, name: k.name, maxHp: k.health!.max, radius: k.body!.radius, flies: k.body!.flies, ...k.creature! };
+}
+const CRAB = flatKind('crab');
+const BOAR = flatKind('boar');
+const GULL = flatKind('gull');
+const FLAT_KINDS: Record<string, ReturnType<typeof flatKind>> = { crab: CRAB, boar: BOAR, gull: GULL };
+
+/** A creature as the checks read and move one: laid out flat, over the entity itself. */
+class CreatureView {
+  e: CreatureEntity;
+  constructor(e: CreatureEntity) { this.e = e; }
+  get id() { return this.e.id; }
+  get kind() { return FLAT_KINDS[this.e.kind]; }
+  get x() { return this.e.pos.x; }
+  set x(v: number) { this.e.pos.x = v; }
+  get y() { return this.e.pos.y; }
+  set y(v: number) { this.e.pos.y = v; }
+  get hp() { return this.e.health.hp; }
+  get state() { return this.e.creature.state; }
+  get homeX() { return this.e.creature.homeX; }
+  set homeX(v: number) { this.e.creature.homeX = v; }
+  get homeY() { return this.e.creature.homeY; }
+  set homeY(v: number) { this.e.creature.homeY = v; }
+}
+const viewOf = (e: CreatureEntity) => new CreatureView(e);
+/** Every creature in a world. */
+const monstersOf = (g: World) => [...creatures(g)].map(viewOf);
+/** Is it still in the world? */
+const alive = (m: CreatureView) => !m.e.removed;
+/** Take every creature out of a world. */
+const clearCreatures = (g: World) => { for (const e of creatures(g)) remove(e); };
 
 /** The bullets in flight in a world or a snapshot, laid out flat for the checks to read. */
 function shotsIn(world: { entities: Entity[] }) {
@@ -467,28 +504,28 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   /** Clear the island, then put one monster of a kind right in front of the player, who faces it. */
   const duel = (kind: typeof CRAB, gap = 1.2) => {
     const g = home();
-    g.monsters.length = 0;
-    for (const s of g.monsterSpawns) s.respawn = 0;
-    g.monsterSpawns.push({ kind, x: g.character.x, y: g.character.y - gap - kind.radius, respawn: 0 });
-    const m = spawnMonster(g, g.monsterSpawns.length - 1);
+    clearCreatures(g);
+    for (const s of g.creatureSpawns) s.respawn = 0;
+    g.creatureSpawns.push({ kind: kind.id, x: g.character.x, y: g.character.y - gap - kind.radius, respawn: 0 });
+    const m = viewOf(spawnCreature(g, g.creatureSpawns.length - 1));
     g.character.facing = -Math.PI / 2;
     return { g, m };
   };
 
   let g = home();
   const c0 = g.character;
-  const crabs = g.monsters.filter((m) => m.kind === CRAB).length;
-  const boars = g.monsters.filter((m) => m.kind === BOAR).length;
-  const gulls = g.monsters.filter((m) => m.kind === GULL).length;
-  const nearest = Math.min(...g.monsters.map((m) => Math.hypot(m.x - c0.x, m.y - c0.y)));
-  check('the home island is populated, with none on top of the player', crabs >= 5 && boars >= 3 && gulls >= 2 && g.monsters.every((m) => !!m.kind.flies !== nearIsland(m.x, m.y, 0)) && nearest > 25, `${crabs} crabs, ${boars} boars, ${gulls} gulls off the beach, nearest ${nearest.toFixed(0)} m away`);
+  const crabs = monstersOf(g).filter((m) => m.kind === CRAB).length;
+  const boars = monstersOf(g).filter((m) => m.kind === BOAR).length;
+  const gulls = monstersOf(g).filter((m) => m.kind === GULL).length;
+  const nearest = Math.min(...monstersOf(g).map((m) => Math.hypot(m.x - c0.x, m.y - c0.y)));
+  check('the home island is populated, with none on top of the player', crabs >= 5 && boars >= 3 && gulls >= 2 && monstersOf(g).every((m) => !!m.kind.flies !== nearIsland(m.x, m.y, 0)) && nearest > 25, `${crabs} crabs, ${boars} boars, ${gulls} gulls off the beach, nearest ${nearest.toFixed(0)} m away`);
 
   // Left alone, they amble about near home and never bother a player who keeps away. Those on foot never leave dry land.
   let wet = 0, strayed = 0;
   for (let i = 0; i < 120 / STEP; i++) {
     tick(g, { turn: 0 }, STEP);
     if (i % 30) continue;
-    for (const m of g.monsters) {
+    for (const m of monstersOf(g)) {
       if (!m.kind.flies && !nearIsland(m.x, m.y, 0)) wet++;
       if (Math.hypot(m.x - m.homeX, m.y - m.homeY) > 8) strayed++;
     }
@@ -524,7 +561,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     addItem(k.g.character.pack, 'cutlass', 1);
     run(k.g, 0.1, { turn: 0, attack: true });
     const feathers = drops(k.g).filter((x) => x.item === 'feather').reduce((n, x) => n + x.qty, 0);
-    check('one cutlass blow kills a seagull, which drops feathers', !k.g.monsters.includes(k.m) && feathers >= 1 && feathers <= 3, `gull ${k.g.monsters.includes(k.m) ? 'alive' : 'dead'}, ${feathers} feathers`);
+    check('one cutlass blow kills a seagull, which drops feathers', !alive(k.m) && feathers >= 1 && feathers <= 3, `gull ${alive(k.m) ? 'alive' : 'dead'}, ${feathers} feathers`);
   }
 
   // Fists versus a crab: several blows. A cutlass: one.
@@ -532,7 +569,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const d = duel(CRAB);
     if (armed) addItem(d.g.character.pack, 'cutlass', 1);
     run(d.g, 6, { turn: 0, attack: true });
-    return { swings: d.g.events.filter((e) => e.type === 'swing').length, dead: !d.g.monsters.includes(d.m), kills: d.g.events.filter((e) => e.type === 'monster-die').length, g: d.g };
+    return { swings: d.g.events.filter((e) => e.type === 'swing').length, dead: !alive(d.m), kills: d.g.events.filter((e) => e.type === 'monster-die').length, g: d.g };
   };
   const fists = swingsToKill(false);
   const blade = swingsToKill(true);
@@ -545,7 +582,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       const d = duel(BOAR);
       addItem(d.g.character.pack, weapon, 1);
       let t = 0;
-      while (d.g.monsters.includes(d.m) && t < 10) { tick(d.g, { turn: 0, attack: true }, STEP); t += STEP; }
+      while (alive(d.m) && t < 10) { tick(d.g, { turn: 0, attack: true }, STEP); t += STEP; }
       return { t, hits: hitsOf(d.g), hp: d.g.character.hp };
     };
     const blade = fight('cutlass');
@@ -554,7 +591,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
     const pace = (weapon: 'cutlass' | 'mace') => {
       const g = home();
-      g.monsters.length = 0;
+      clearCreatures(g);
       addItem(g.character.pack, weapon, 1);
       run(g, 2, { turn: 0, attack: true });
       return g.events.filter((e) => e.type === 'swing').length;
@@ -607,7 +644,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const fight = (gap: number) => {
       const d = armed(BOAR, gap);
       let t = 0;
-      while (d.g.monsters.includes(d.m) && t < 20) { tick(d.g, { turn: 0, attack: true }, STEP); t += STEP; }
+      while (alive(d.m) && t < 20) { tick(d.g, { turn: 0, attack: true }, STEP); t += STEP; }
       return { t, shots: shotsOf(d.g), hp: d.g.character.hp };
     };
     const long = fight(14);
@@ -615,7 +652,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     check('two pistol balls kill a boar three seconds apart; up close it gets a blow in between them', long.shots === 2 && close.shots === 2 && long.t > 3 && close.hp < long.hp && long.hp <= 100, `from 14 m: ${long.shots} shots, ${long.t.toFixed(2)} s, player on ${long.hp}; from 3 m: ${close.shots} shots, ${close.t.toFixed(2)} s, player on ${close.hp}`);
 
     const pace = home();
-    pace.monsters.length = 0;
+    clearCreatures(pace);
     addItem(pace.character.pack, 'pistol', 1);
     run(pace, 6.5, { turn: 0, attack: true });
     check('a pistol takes three seconds to reload, and a ball that meets nothing is spent at 16 m', shotsOf(pace) === 3 && spent(pace) === 3, `${shotsOf(pace)} shots in 6.5 s, ${spent(pace)} spent`);
@@ -626,10 +663,10 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
     // Two crabs in a line: the ball stops in the first.
     const line = armed(CRAB, 5);
-    line.g.monsterSpawns.push({ kind: CRAB, x: line.m.x, y: line.m.y - 3, respawn: 0 });
-    const behind = spawnMonster(line.g, line.g.monsterSpawns.length - 1);
+    line.g.creatureSpawns.push({ kind: 'crab', x: line.m.x, y: line.m.y - 3, respawn: 0 });
+    const behind = viewOf(spawnCreature(line.g, line.g.creatureSpawns.length - 1));
     run(line.g, 0.5, { turn: 0, attack: true, aim: -Math.PI / 2 });
-    check('a ball stops in the first creature it meets', !line.g.monsters.includes(line.m) && behind.hp === CRAB.maxHp && spent(line.g) === 0, `near crab ${line.g.monsters.includes(line.m) ? 'alive' : 'dead'}, the one behind on ${behind.hp}/${CRAB.maxHp}`);
+    check('a ball stops in the first creature it meets', !alive(line.m) && behind.hp === CRAB.maxHp && spent(line.g) === 0, `near crab ${alive(line.m) ? 'alive' : 'dead'}, the one behind on ${behind.hp}/${CRAB.maxHp}`);
 
     // A pistol is no club: something beside you, not in the line of fire, is untouched.
     const beside = armed(CRAB, 1.2);
@@ -640,7 +677,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const auto = armed(CRAB, 9);
     auto.g.character.facing = 1;
     run(auto.g, 0.5, { turn: 0, attack: true });
-    check('an unaimed shot turns to the nearest creature in range', !auto.g.monsters.includes(auto.m), `crab 9 m off, shooter facing away: ${auto.g.monsters.includes(auto.m) ? 'missed' : 'killed'}`);
+    check('an unaimed shot turns to the nearest creature in range', !alive(auto.m), `crab 9 m off, shooter facing away: ${alive(auto.m) ? 'missed' : 'killed'}`);
 
     // Online, a ball is drawn between the two latest pictures of it, and one just loosed never appears behind the muzzle.
     const net = armed(CRAB, 15);
@@ -661,8 +698,8 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       const d = duel(BOAR, gap);
       addItem(d.g.character.pack, weapon, 1);
       let t = 0;
-      while (d.g.monsters.includes(d.m) && t < 30) { tick(d.g, { turn: 0, attack: true, aim: -Math.PI / 2 }, STEP); t += STEP; }
-      return { t, shots: shotsOf(d.g), hits: hitsOf(d.g), hp: d.g.character.hp, dead: !d.g.monsters.includes(d.m) };
+      while (alive(d.m) && t < 30) { tick(d.g, { turn: 0, attack: true, aim: -Math.PI / 2 }, STEP); t += STEP; }
+      return { t, shots: shotsOf(d.g), hits: hitsOf(d.g), hp: d.g.character.hp, dead: !alive(d.m) };
     };
 
     const musket = fight('musket', 28);
@@ -670,7 +707,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     check('a musket fells a boar with one ball from 28 m, where a pistol cannot reach', musket.dead && musket.shots === 1 && musket.hp === 100 && !pistolFar.dead && pistolFar.hits === 0, `musket: ${musket.shots} shot, ${musket.t.toFixed(2)} s; pistol: ${pistolFar.shots} shots in ${pistolFar.t.toFixed(0)} s, ${pistolFar.hits} hits`);
 
     const reload = home();
-    reload.monsters.length = 0;
+    clearCreatures(reload);
     addItem(reload.character.pack, 'musket', 1);
     run(reload, 9, { turn: 0, attack: true });
     check('a musket takes five seconds to reload', shotsOf(reload) === 2, `${shotsOf(reload)} shots in 9 s`);
@@ -682,7 +719,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       run(d.g, 0.02, { turn: 0, attack: true, aim: -Math.PI / 2 });
       const loosed = shotsIn(d.g).length + hitsOf(d.g);
       run(d.g, 0.5);
-      return { loosed, hits: hitsOf(d.g), dead: !d.g.monsters.includes(d.m) };
+      return { loosed, hits: hitsOf(d.g), dead: !alive(d.m) };
     };
     const near = volley(1.2);
     const mid = volley(5.5);
@@ -694,22 +731,22 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       for (let seed = 1; seed <= 20; seed++) {
         const g = soloGame(seed);
         g.maxEnemies = 0; g.ships = [g.player]; g.ai.clear();
-        g.monsters.length = 0;
+        clearCreatures(g);
         const c = g.character;
         addItem(c.pack, 'blunderbuss', 1);
         const crabs = [0, -1.4, 1.4].map((dx) => {
-          g.monsterSpawns.push({ kind: CRAB, x: c.x + dx, y: c.y - 4.5 - CRAB.radius, respawn: 0 });
-          return spawnMonster(g, g.monsterSpawns.length - 1);
+          g.creatureSpawns.push({ kind: 'crab', x: c.x + dx, y: c.y - 4.5 - CRAB.radius, respawn: 0 });
+          return viewOf(spawnCreature(g, g.creatureSpawns.length - 1));
         });
         run(g, 0.5, { turn: 0, attack: true, aim: -Math.PI / 2 });
-        if (crabs.filter((m) => m.hp < CRAB.maxHp || !g.monsters.includes(m)).length >= 2) several++;
+        if (crabs.filter((m) => m.hp < CRAB.maxHp || !alive(m)).length >= 2) several++;
       }
       check('a blunderbuss blast usually hurts more than one creature', several >= 15, `${several} of 20 blasts at three crabs standing abreast hit at least two`);
     }
 
     const bow = fight('bow', 18);
     const bowPace = home();
-    bowPace.monsters.length = 0;
+    clearCreatures(bowPace);
     addItem(bowPace.character.pack, 'bow', 1);
     run(bowPace, 4.1, { turn: 0, attack: true });
     check('a bow looses an arrow every 0.8 s and takes five to kill a boar', shotsOf(bowPace) === 6 && bow.dead && bow.hits === 5, `${shotsOf(bowPace)} arrows in 4.1 s; boar from 18 m: ${bow.hits} hits, ${bow.t.toFixed(2)} s, player on ${bow.hp}`);
@@ -824,10 +861,10 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     addItem(d.g.character.pack, 'cutlass', 1);
     run(d.g, 1, { turn: 0, attack: true });
     run(d.g, 60);
-    const whileNear = d.g.monsters.length;
+    const whileNear = monstersOf(d.g).length;
     d.g.character.x += 60;
     run(d.g, 8);
-    check('monsters respawn once the player has moved away', whileNear === 0 && d.g.monsters.length === 1, `${whileNear} while camping the spot, ${d.g.monsters.length} after leaving`);
+    check('monsters respawn once the player has moved away', whileNear === 0 && monstersOf(d.g).length === 1, `${whileNear} while camping the spot, ${monstersOf(d.g).length} after leaving`);
   }
 }
 
@@ -1109,7 +1146,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 {
   const g = soloGame();
   const c = g.character;
-  const m = g.monsters[0];
+  const m = monstersOf(g)[0];
   const enemy = g.ships.find((s) => s.owner === null)!;
   dropItems(g, c.x + 3, c.y - 3, 'tusk', 1, 0);
   const d = drops(g)[drops(g).length - 1];
@@ -1359,9 +1396,10 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const s1 = structuredClone(encode(g, g.local, 1, 0, [], false));
   for (let i = 0; i < 3; i++) tick(g, { turn: 0 }, STEP);
   const s2 = structuredClone(encode(g, g.local, 2, 0, [], false));
-  const [e1, e2] = [s1.entities[0], s2.entities[0]];
-  const mid = between(s1, s2, 0.5, -0.025).entities[0];
-  const seen = decode(s2, []).entities;
+  const drop = (snap: { entities: Entity[] }) => snap.entities.filter((e) => e.kind === 'drop');
+  const [e1, e2] = [drop(s1)[0], drop(s2)[0]];
+  const mid = drop(between(s1, s2, 0.5, -0.025))[0];
+  const seen = drop(decode(s2, []));
   const moved = Math.hypot(e2.pos!.x - e1.pos!.x, e2.pos!.y - e1.pos!.y);
   const halfway = Math.abs(mid.pos!.x - (e1.pos!.x + e2.pos!.x) / 2) < 1e-9 && Math.abs(mid.pos!.y - (e1.pos!.y + e2.pos!.y) / 2) < 1e-9;
   check('loose goods reach the client as an entity, and are drawn half-way between two snapshots', seen.length === 1 && seen[0].kind === 'drop' && seen[0].stack?.qty === 3 && moved > 0 && halfway, `client sees ${seen.length} ${seen[0]?.kind} of ${seen[0]?.stack?.qty} ${seen[0]?.stack?.item}; it drifted ${moved.toFixed(3)} m between the two`);

@@ -2,7 +2,9 @@ import { create, each, remove } from '../entities.ts';
 import type { Game } from '../game.ts';
 import { ITEMS } from '../items.ts';
 import type { ItemId } from '../items.ts';
-import { strike } from '../monsters.ts';
+import { creatures, strike } from './creature.ts';
+import type { CreatureEntity } from './creature.ts';
+import { def } from '../kinds.ts';
 import { older, spent } from './flight.ts';
 import { shift } from './pos.ts';
 
@@ -28,18 +30,17 @@ export function stepBullets(game: Game, dt: number): void {
     const len2 = dx * dx + dy * dy || 1e-9;
     // A bullet covers most of a creature's width in one step, so test the whole
     // stretch it crossed, not just where it ended up. The first one along it is hit.
-    let hit = -1;
+    let hit: CreatureEntity | null = null;
     let hitAt = Infinity;
-    for (let j = 0; j < game.monsters.length; j++) {
-      const m = game.monsters[j];
-      const along = Math.max(0, Math.min(1, ((m.x - e.pos.x) * dx + (m.y - e.pos.y) * dy) / len2));
-      if (Math.hypot(e.pos.x + dx * along - m.x, e.pos.y + dy * along - m.y) > m.kind.radius) continue;
+    for (const m of creatures(game)) {
+      const along = Math.max(0, Math.min(1, ((m.pos.x - e.pos.x) * dx + (m.pos.y - e.pos.y) * dy) / len2));
+      if (Math.hypot(e.pos.x + dx * along - m.pos.x, e.pos.y + dy * along - m.pos.y) > def(m, 'body').radius) continue;
       if (along < hitAt) {
         hitAt = along;
-        hit = j;
+        hit = m;
       }
     }
-    if (hit >= 0) {
+    if (hit) {
       strike(game, hit, ITEMS[e.bullet.item].weapon!, e.motion.vx, e.motion.vy);
       remove(e);
       continue;

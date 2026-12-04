@@ -1,14 +1,21 @@
 import { TAU } from '../../sim/math.ts';
-import { BOAR, GULL } from '../../sim/monsters.ts';
-import type { Monster } from '../../sim/monsters.ts';
+import type { CreatureEntity } from '../../sim/components/creature.ts';
+import { def } from '../../sim/kinds.ts';
 import type { Frame } from '../frame.ts';
 
+/** A creature laid out flat for the painters: where it is, how it is, and its kind's numbers. */
+function flat(e: CreatureEntity) {
+  const kind = { ...def(e, 'body'), ...def(e, 'creature'), maxHp: def(e, 'health').max };
+  return { id: e.id, x: e.pos.x, y: e.pos.y, facing: e.heading, ...e.health, ...e.creature, kind };
+}
+
 /** A land creature, seen from above, with a health bar once it has been hurt. */
-export function drawMonster(f: Frame, m: Monster): void {
+export function drawMonster(f: Frame, e: CreatureEntity): void {
   const { ctx, t } = f;
+  const m = flat(e);
   const r = m.kind.radius;
-  const boar = m.kind === BOAR;
-  if (m.kind === GULL) return drawGull(f, m);
+  const boar = e.kind === 'boar';
+  if (e.kind === 'gull') return drawGull(f, m);
   const hurt = m.sinceHurt < 0.12;
   // Rearing back before it strikes: it swells and reddens so you can see it coming.
   const windup = m.state === 'windup' ? 1 - m.timer / m.kind.windup : 0;
@@ -120,7 +127,7 @@ export function drawMonster(f: Frame, m: Monster): void {
 }
 
 /** A seagull on the wing: its shadow falls well away from it, and it beats its wings as it goes. */
-function drawGull(f: Frame, m: Monster): void {
+function drawGull(f: Frame, m: ReturnType<typeof flat>): void {
   const { ctx, t } = f;
   const r = m.kind.radius;
   const hurt = m.sinceHurt < 0.12;

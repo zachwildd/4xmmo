@@ -1,6 +1,6 @@
 # Entities, components and systems: implementation plan
 
-Written 2026-12-04. Changes 1 to 9 are done. Nothing else has been started.
+Written 2026-12-04. Changes 1 to 10 are done. Nothing else has been started.
 
 ## Goal
 
@@ -341,7 +341,7 @@ After each of these the old array for that family is gone, and all checks pass.
 7. **Entities, with drops.** Done. `entities.ts`, `kinds.ts` with its start-up check, and the first components: `pos`, `motion`, `drift` and `stack`. Drops are the first entities. `server-check.ts` prints how long a tick takes. Drops still cross the wire in their old flat form until change 8.
 8. **Entities on the wire.** Done. The snapshot carries `entities`, and `PUBLIC` and `OWNER` in `wire.ts` say which components a player is shown. Drops are sent and drawn between snapshots through it. The other families keep their arrays until their change.
 9. **Projectiles and the weapons table.** Cannonballs, shots and grenades are entities with `flight`, each with a component of its own for what it does: `cannonball`, `bullet` and `burst`. Each keeps its own system, at the place in the tick it had before, so nothing about a fight changes. Hand weapons are a table of their own, `WEAPONS` in `kinds/weapons.ts`, and an item that is a weapon names its row. A ship's guns will name one too when ships become entities (change 12); until then the cannon's numbers stay in `game.ts`.
-10. **Creatures.** `MonsterKind` becomes rows in `kinds/creatures.ts`. The creature states become the `ai` component.
+10. **Creatures.** Done. The crab, boar and gull are rows in `kinds/creatures.ts`, built from `health`, `body`, `creature` and `loot`. The states a creature goes through are the `creature` component, not `ai`: what a ship on patrol does is different enough to be its own. `monsters.ts` is now `fighting.ts`, and holds only a person fighting on foot.
 11. **Buildings.** `StructureDef` becomes rows in `kinds/buildings.ts`. A ghost is an entity with `site`. This is also where construction stops being one queue for the whole world.
 12. **Ships.** `ShipClass` becomes rows in `kinds/ships.ts`. `ship.ts` splits into `hull.ts` and `sails.ts`; gunnery leaves `game.ts` for `guns.ts`; `ai.ts` becomes the `ai` component.
 13. **Bodies.** A player's character becomes an entity, with `place` as one component. Saved players are read from both the old and new form.

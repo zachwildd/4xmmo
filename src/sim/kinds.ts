@@ -1,11 +1,17 @@
+import type { BodyDef } from './components/body.ts';
 import type { BurstDef } from './components/burst.ts';
 import type { CannonballDef } from './components/cannonball.ts';
+import type { CreatureDef } from './components/creature.ts';
 import type { DriftDef } from './components/drift.ts';
+import type { HealthDef } from './components/health.ts';
+import type { LootDef } from './components/loot.ts';
 import type { StackDef } from './components/stack.ts';
 import type { Entity } from './entities.ts';
 import { each } from './entities.ts';
 import type { Component, With } from './entities.ts';
 import type { World } from './game.ts';
+import { ITEMS } from './items.ts';
+import { CREATURES } from './kinds/creatures.ts';
 import { DROPS } from './kinds/drops.ts';
 import { PROJECTILES } from './kinds/projectiles.ts';
 
@@ -14,7 +20,7 @@ import { PROJECTILES } from './kinds/projectiles.ts';
 // A new kind is a new row in one of the tables in kinds/; no rule needs to change for it.
 
 /** Which painter draws it, on the client. Nothing else about how a kind looks is kept here. */
-export type Family = 'drop' | 'cannonball' | 'shot' | 'grenade';
+export type Family = 'drop' | 'cannonball' | 'shot' | 'grenade' | 'creature';
 
 export interface KindDef {
   /** What to call one of them. */
@@ -22,15 +28,24 @@ export interface KindDef {
   family: Family;
 
   // One optional field for each component that has numbers. Each is described in its own file in components/.
+  body?: BodyDef;
   burst?: BurstDef;
   cannonball?: CannonballDef;
+  creature?: CreatureDef;
   drift?: DriftDef;
+  health?: HealthDef;
+  loot?: LootDef;
   stack?: StackDef;
 }
 
 /** Every kind there is, by id. */
-export const KINDS = { ...DROPS, ...PROJECTILES } satisfies Record<string, KindDef>;
+export const KINDS = { ...DROPS, ...PROJECTILES, ...CREATURES } satisfies Record<string, KindDef>;
 export type KindId = keyof typeof KINDS;
+
+/** A kind, by id, as any kind: every component it might have is there to ask for. */
+export function kindDef(kind: KindId): KindDef {
+  return KINDS[kind];
+}
 
 /**
  * A component's numbers for this entity's kind. For a system that has asked for entities with
@@ -61,6 +76,19 @@ export function checkKinds(): string[] {
   for (const [id, kind] of Object.entries(KINDS) as [string, KindDef][]) {
     const say = (what: string) => wrong.push(`${id}: ${what}`);
     if (!kind.name) say('has no name');
+    if (kind.body && !(kind.body.radius > 0)) say('body.radius must be more than 0');
+    if (kind.health && !(kind.health.max > 0)) say('health.max must be more than 0');
+    if (kind.creature) {
+      if (!kind.health) say('a creature needs health');
+      if (!kind.body) say('a creature needs a body');
+      const { speed, damage, reach, windup, cooldown, aggro, leash } = kind.creature;
+      if (![speed, damage, reach, windup, cooldown, aggro, leash].every((n) => n > 0)) say('every number of a creature must be more than 0');
+    }
+    for (const roll of kind.loot?.rolls ?? []) {
+      if (!(roll.item in ITEMS)) say(`loot names an item that does not exist: ${roll.item}`);
+      if (!(roll.chance > 0 && roll.chance <= 1)) say(`loot of ${roll.item}: chance must be more than 0 and at most 1`);
+      if (!(Number.isInteger(roll.min) && Number.isInteger(roll.max) && roll.min >= 1 && roll.max >= roll.min)) say(`loot of ${roll.item}: min and max must be whole numbers, 1 or more, min no more than max`);
+    }
     if (kind.burst && !(kind.burst.radius > 0 && kind.burst.damage > 0)) say('burst.radius and burst.damage must be more than 0');
     if (kind.cannonball && !(kind.cannonball.damage > 0)) say('cannonball.damage must be more than 0');
     if (kind.drift && !(kind.drift.drag >= 0)) say('drift.drag must be 0 or more');

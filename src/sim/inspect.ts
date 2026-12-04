@@ -5,7 +5,9 @@ import type { With } from './entities.ts';
 import type { Game, Player, World } from './game.ts';
 import { dockCheck, freeBerths } from './harbor.ts';
 import { ITEMS, storageStacks, storageUsed } from './items.ts';
-import type { Monster } from './monsters.ts';
+import { creatures } from './components/creature.ts';
+import type { CreatureEntity, CreatureState } from './components/creature.ts';
+import { def as componentDef, kindDef } from './kinds.ts';
 import { shipSpeed } from './ship.ts';
 import type { Ship } from './ship.ts';
 import {
@@ -83,7 +85,7 @@ function costText(cost: Cost): string {
 
 // --- Monsters --------------------------------------------------------------------------
 
-const MONSTER_STATE: Record<Monster['state'], [string, Tone?]> = {
+const MONSTER_STATE: Record<CreatureState, [string, Tone?]> = {
   idle: ['Wandering'],
   chase: ['Coming for you', 'warn'],
   windup: ['About to strike', 'bad'],
@@ -91,23 +93,26 @@ const MONSTER_STATE: Record<Monster['state'], [string, Tone?]> = {
   return: ['Going home'],
 };
 
-const monster: Inspectable<Monster> = {
-  all: (world) => world.monsters,
-  hit: (_g, m, x, y, slop) => Math.hypot(m.x - x, m.y - y) < m.kind.radius + 0.4 + slop,
-  bounds: (_g, m) => ({ x: m.x, y: m.y, r: m.kind.radius + 0.9 }),
+const monster: Inspectable<CreatureEntity> = {
+  all: (world) => [...creatures(world)],
+  hit: (_g, m, x, y, slop) => Math.hypot(m.pos.x - x, m.pos.y - y) < componentDef(m, 'body').radius + 0.4 + slop,
+  bounds: (_g, m) => ({ x: m.pos.x, y: m.pos.y, r: componentDef(m, 'body').radius + 0.9 }),
   describe: (_g, m) => {
-    const [state, tone] = MONSTER_STATE[m.state];
+    const [state, tone] = MONSTER_STATE[m.creature.state];
+    const { hp } = m.health;
+    const { max } = componentDef(m, 'health');
+    const { damage, speed } = componentDef(m, 'creature');
     return {
-      title: m.kind.name,
+      title: kindDef(m.kind).name,
       lines: [
         { t: 'text', left: 'Doing', right: state, tone },
         { t: 'head', text: 'HEALTH' },
-        { t: 'bar', frac: m.hp / m.kind.maxHp, tone: m.hp / m.kind.maxHp < 0.35 ? 'bad' : 'good' },
-        { t: 'text', left: 'Health', right: `${Math.max(0, Math.ceil(m.hp))} / ${m.kind.maxHp}` },
-        { t: 'text', left: 'Hits for', right: String(m.kind.damage) },
-        { t: 'text', left: 'Speed', right: `${m.kind.speed.toFixed(1)} m/s` },
+        { t: 'bar', frac: hp / max, tone: hp / max < 0.35 ? 'bad' : 'good' },
+        { t: 'text', left: 'Health', right: `${Math.max(0, Math.ceil(hp))} / ${max}` },
+        { t: 'text', left: 'Hits for', right: String(damage) },
+        { t: 'text', left: 'Speed', right: `${speed.toFixed(1)} m/s` },
         { t: 'head', text: 'CAN DROP' },
-        ...m.kind.drops.map((d): Line => ({ t: 'text', left: ITEMS[d.item].name, right: d.chance >= 1 ? 'always' : `${Math.round(d.chance * 100)}%` })),
+        ...componentDef(m, 'loot').rolls.map((d): Line => ({ t: 'text', left: ITEMS[d.item].name, right: d.chance >= 1 ? 'always' : `${Math.round(d.chance * 100)}%` })),
       ],
     };
   },
