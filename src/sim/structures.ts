@@ -1,4 +1,4 @@
-import { dropItems } from './game.ts';
+import { dropItems } from './components/stack.ts';
 import type { Game, Player, World } from './game.ts';
 import { addItem, createStorage, removeItem, storageStacks } from './items.ts';
 import type { ItemId, Storage } from './items.ts';

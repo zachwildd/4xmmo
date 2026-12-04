@@ -5,7 +5,7 @@ import { decode, MAX_PLAYERS, PROTOCOL_VERSION } from '../src/net/wire.ts';
 import type { ServerMessage, Snapshot, Welcome } from '../src/net/wire.ts';
 import type { Command } from '../src/sim/commands.ts';
 import type { World } from '../src/sim/game.ts';
-import { addShip, playerById } from '../src/sim/game.ts';
+import { addShip, playerById, stepGame } from '../src/sim/game.ts';
 import { seenBy } from './solo.ts';
 import type { Viewpoint } from './solo.ts';
 import { SLOOP } from '../src/sim/classes.ts';
@@ -227,6 +227,12 @@ const b = await connect('Bart');
   check(`${MAX_PLAYERS} players fit, each ship in its own place, and the next is turned away`, server.game.players.length === MAX_PLAYERS && g.players.length === MAX_PLAYERS && apart && extra.errors.includes('server full'), `${g.players.length} players; ${g.players.filter((p) => p.ship.mooring).length} in berths, the rest at anchor; latecomer: "${extra.errors[0]}"`);
   const bytes = JSON.stringify(crowd[0].snaps[crowd[0].snaps.length - 1]).length;
   console.log(`     (a snapshot with ${MAX_PLAYERS} players is ${(bytes / 1024).toFixed(1)} KB: about ${((bytes * 20 * 8) / 1e6).toFixed(1)} Mbit/s per client, uncompressed)`);
+  // How long the rules take over one step, with everyone in: the budget is 16.7 ms.
+  const steps = 600;
+  const began = performance.now();
+  for (let i = 0; i < steps; i++) stepGame(server.game, 1 / 60);
+  const each = (performance.now() - began) / steps;
+  console.log(`     (a step of the world with ${MAX_PLAYERS} players and ${server.game.entities.length} entities takes ${each.toFixed(3)} ms of the 16.7 it has)`);
   for (const c of [extra, ...crowd]) c.ws.close();
 }
 

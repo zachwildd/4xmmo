@@ -1,6 +1,8 @@
 import { canBoard } from './character.ts';
 import { board, holdAction, holdInteract, ownerOf } from './game.ts';
-import type { Drop, Game, Player, World } from './game.ts';
+import { each } from './entities.ts';
+import type { With } from './entities.ts';
+import type { Game, Player, World } from './game.ts';
 import { dockCheck, freeBerths } from './harbor.ts';
 import { ITEMS, storageStacks, storageUsed } from './items.ts';
 import type { Monster } from './monsters.ts';
@@ -115,17 +117,17 @@ const monster: Inspectable<Monster> = {
 
 // --- Floating loot ------------------------------------------------------------------------
 
-const drop: Inspectable<Drop> = {
-  all: (world) => world.drops,
-  hit: (_g, d, x, y, slop) => Math.hypot(d.x - x, d.y - y) < 1.2 + slop,
-  bounds: (_g, d) => ({ x: d.x, y: d.y, r: 1.6 }),
+const drop: Inspectable<With<'pos' | 'stack'>> = {
+  all: (world) => [...each(world, 'pos', 'stack')],
+  hit: (_g, d, x, y, slop) => Math.hypot(d.pos.x - x, d.pos.y - y) < 1.2 + slop,
+  bounds: (_g, d) => ({ x: d.pos.x, y: d.pos.y, r: 1.6 }),
   describe: (_g, d) => {
-    const def = ITEMS[d.item];
+    const def = ITEMS[d.stack.item];
     return {
       title: def.name,
       lines: [
         { t: 'text', left: 'Loot lying loose', tone: 'dim' },
-        { t: 'text', left: 'Quantity', right: String(d.qty) },
+        { t: 'text', left: 'Quantity', right: String(d.stack.qty) },
         { t: 'text', left: 'Space each', right: String(def.volume) },
         { t: 'text', left: def.bulk ? 'Too big to carry: sail over it to collect' : 'Walk, swim or sail over it to collect', tone: 'dim' },
       ],

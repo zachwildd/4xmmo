@@ -1,4 +1,5 @@
 import type { State } from '../state.ts';
+import { each } from '../sim/entities.ts';
 import { onLand } from '../sim/islands.ts';
 import { buildView, selectionRing, throwView } from '../view.ts';
 import { drawCharacter } from './draw/character.ts';
@@ -51,7 +52,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   if (selected) drawSelection(f, selected);
   if (thrown) drawThrow(f, thrown);
   if (build) drawSupplyRanges(f, world, me.ship, build);
-  for (const d of world.drops) if (visible(f, d.x, d.y, 5)) drawDrop(f, d, !onLand(world.harbors, d.x, d.y));
+  for (const e of each(world, 'pos', 'stack')) if (visible(f, e.pos.x, e.pos.y, 5)) drawDrop(f, e, !onLand(world.harbors, e.pos.x, e.pos.y));
   if (me.character.atHelm) drawFiringArcs(f, me.ship);
   for (const ship of world.ships) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== null ? 'other' : 'enemy');
   for (const m of world.monsters) if (visible(f, m.x, m.y, 3)) drawMonster(f, m);

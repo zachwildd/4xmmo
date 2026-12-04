@@ -4,8 +4,10 @@ import type { Character } from '../sim/character.ts';
 import { ENEMY_CLASSES } from '../sim/classes.ts';
 import type { ShipClass } from '../sim/classes.ts';
 import type { Command } from '../sim/commands.ts';
-import type { Ball, Drop, Game, GameEvent, Player, World } from '../sim/game.ts';
-import type { Storage } from '../sim/items.ts';
+import { each } from '../sim/entities.ts';
+import type { Entity } from '../sim/entities.ts';
+import type { Ball, Game, GameEvent, Player, World } from '../sim/game.ts';
+import type { ItemId, Storage } from '../sim/items.ts';
 import { wrapAngle } from '../sim/math.ts';
 import { CRAB, MONSTER_KINDS } from '../sim/monsters.ts';
 import type { Monster, MonsterKind, Shot } from '../sim/monsters.ts';
@@ -59,6 +61,18 @@ export interface Welcome {
   snapshotHz: number;
 }
 
+/** Loose goods as they are sent, flat. */
+interface WireDrop {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  item: ItemId;
+  qty: number;
+  age: number;
+  refusedAt: number;
+}
 type WireShip = Omit<Ship, 'cls' | 'hold'> & { cls: string };
 type WireMonster = Omit<Monster, 'kind'> & { kind: string };
 interface WirePlayer {
@@ -82,7 +96,7 @@ export interface Snapshot {
   balls: Ball[];
   shots: Shot[];
   grenades: Grenade[];
-  drops: Drop[];
+  drops: WireDrop[];
   monsters: WireMonster[];
   /** Sent only when something built or planned has changed; otherwise keep what you have. */
   structures?: Structure[];
@@ -115,7 +129,7 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     balls: game.balls,
     shots: game.shots,
     grenades: game.grenades,
-    drops: game.drops,
+    drops: [...each(game, 'pos', 'motion', 'stack')].map((e) => ({ id: e.id, ...e.pos, ...e.motion, ...e.stack })),
     monsters: game.monsters.map((m) => ({ ...m, kind: m.kind.name })),
     structures: withStructures ? game.structures : undefined,
     holds: Object.fromEntries(game.ships.filter((s) => s.owner === who.id).map((s) => [s.id, s.hold])),
@@ -147,7 +161,7 @@ export function decode(snap: Snapshot, structures: Structure[], harbors: Harbor[
     balls: snap.balls,
     shots: snap.shots,
     grenades: snap.grenades,
-    drops: snap.drops,
+    entities: snap.drops.map((d): Entity => ({ id: d.id, kind: 'drop', pos: { x: d.x, y: d.y }, motion: { vx: d.vx, vy: d.vy }, stack: { item: d.item, qty: d.qty, age: d.age, refusedAt: d.refusedAt } })),
     monsters: snap.monsters.map((m) => ({ ...m, kind: MONSTERS[m.kind] ?? CRAB })),
     structures,
     harbors,

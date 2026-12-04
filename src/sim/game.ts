@@ -11,6 +11,10 @@ import { availableAction, canBoard, createCharacter, goOverboard, interact as ch
 import type { Action, Character } from './character.ts';
 import { BRIG, ENEMY_CLASSES } from './classes.ts';
 import { applyCommands } from './commands.ts';
+import { stepDrift } from './components/drift.ts';
+import { dropItems, stepStacks } from './components/stack.ts';
+import { sweep } from './entities.ts';
+import type { Entity } from './entities.ts';
 import type { ShipClass } from './classes.ts';
 import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
 import type { Ship } from './ship.ts';
@@ -75,28 +79,6 @@ type Happening =
 /** `to` names the one player an event concerns; without it, everyone in sight hears of it. */
 export type GameEvent = Happening & { to?: number };
 
-/** Items floating in the sea (or lying on the ground), waiting to be picked up. */
-export interface Drop {
-  id: number;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  item: ItemId;
-  qty: number;
-  age: number;
-  /** Game time we last told the player this wouldn't fit, so we don't nag every step. */
-  refusedAt: number;
-}
-
-/** How long a drop floats before it sinks for good. */
-export const DROP_LIFE = 300;
-/** Most units in one floating bundle; bigger stacks spill as several. */
-const DROP_STACK = 6;
-/** A fresh drop can't be collected until it has had a moment to scatter. */
-const DROP_SETTLE = 0.8;
-const CHARACTER_REACH = 1.6;
-
 /** Someone playing: their ship, their body, and what they are currently asking for. */
 export interface Player {
   id: number;
@@ -127,7 +109,8 @@ export interface World {
   shots: Shot[];
   /** Grenades in the air. */
   grenades: Grenade[];
-  drops: Drop[];
+  /** Everything else in the world, of whatever kind (see entities.ts). The lists above are to move into it. */
+  entities: Entity[];
   monsters: Monster[];
   /** Everything built or planned: structures and their ghosts, oldest first. */
   structures: Structure[];
@@ -179,7 +162,7 @@ export function createWorld(seed = 1): Game {
     respawn: 0,
     maxEnemies: ENEMY_CLASSES.length,
     nextId: 1,
-    drops: [],
+    entities: [],
     monsters: [],
     structures: [homeStructure()],
     harbors: harborsOf([]),
@@ -207,28 +190,6 @@ function loadCargo(game: Game, s: Ship): void {
   if (game.rng() < 0.25) addItem(s.hold, 'pistol', 1);
   const rarer = game.rng();
   if (rarer < 0.5) addItem(s.hold, rarer < 0.15 ? 'musket' : rarer < 0.3 ? 'blunderbuss' : 'bow', 1);
-}
-
-/** Put items into the world at a point, scattering outward. */
-export function dropItems(game: Game, x: number, y: number, item: ItemId, qty: number, scatter = 6): void {
-  while (qty > 0) {
-    const n = Math.min(qty, DROP_STACK);
-    qty -= n;
-    const a = game.rng() * TAU;
-    const r = game.rng() * scatter;
-    const v = scatter > 0 ? 1 + game.rng() * 3 : 0;
-    game.drops.push({
-      id: game.nextId++,
-      x: x + Math.cos(a) * r,
-      y: y + Math.sin(a) * r,
-      vx: Math.cos(a) * v,
-      vy: Math.sin(a) * v,
-      item,
-      qty: n,
-      age: 0,
-      refusedAt: -99,
-    });
-  }
 }
 
 /** Everything in a container goes into the world. Called when its owner dies. */
@@ -551,53 +512,6 @@ function stepBalls(game: Game, dt: number): void {
   }
 }
 
-/**
- * Floating items drift to a stop, and are collected by whoever passes over them:
- * a ship with the player aboard takes them into its hold; a player on their own
- * takes them into their pack. Whatever doesn't fit stays in the water.
- */
-function stepDrops(game: Game, dt: number): void {
-  const drag = Math.max(0, 1 - 0.8 * dt);
-  for (let i = game.drops.length - 1; i >= 0; i--) {
-    const d = game.drops[i];
-    d.age += dt;
-    d.x += d.vx * dt;
-    d.y += d.vy * dt;
-    d.vx *= drag;
-    d.vy *= drag;
-    if (d.age > DROP_LIFE) {
-      game.drops.splice(i, 1);
-      continue;
-    }
-    if (d.age < DROP_SETTLE) continue;
-
-    // Whoever is over it takes what they can; the rest stays for the next.
-    for (const p of game.players) {
-      const c = p.character;
-      const ship = p.ship;
-      let into: 'hold' | 'pack' | null = null;
-      if (c.aboard) {
-        if (ship.sinking === 0 && pointInHull(ship, d.x, d.y, 1.5)) into = 'hold';
-      } else if (Math.hypot(c.x - d.x, c.y - d.y) < CHARACTER_REACH) {
-        into = 'pack';
-      }
-      if (!into) continue;
-
-      const took = addItem(into === 'hold' ? ship.hold : c.pack, d.item, d.qty);
-      if (took > 0) {
-        d.qty -= took;
-        game.events.push({ type: 'pickup', item: d.item, qty: took, into, to: p.id });
-      }
-      if (d.qty <= 0) break;
-      if (game.time - d.refusedAt > 4) {
-        d.refusedAt = game.time;
-        game.events.push({ type: 'no-room', item: d.item, into, to: p.id });
-      }
-    }
-    if (d.qty <= 0) game.drops.splice(i, 1);
-  }
-}
-
 /** Crude hull-vs-hull: keep ships from sailing through each other. */
 function separateShips(game: Game): void {
   for (let i = 0; i < game.ships.length; i++) {
@@ -743,9 +657,11 @@ export function stepGame(game: Game, dt: number): void {
   stepBalls(game, dt);
   stepThrowers(game, dt);
   stepGrenades(game, dt);
-  stepDrops(game, dt);
+  stepDrift(game, dt);
+  stepStacks(game, dt);
   removeSunk(game);
   respawnEnemies(game, dt);
+  sweep(game);
 
   game.time += dt;
 }

@@ -1,15 +1,16 @@
-import { DROP_LIFE } from '../../sim/game.ts';
-import type { Drop } from '../../sim/game.ts';
+import type { With } from '../../sim/entities.ts';
+import { def as kindDef } from '../../sim/kinds.ts';
 import { ITEMS } from '../../sim/items.ts';
 import { TAU } from '../../sim/math.ts';
 import type { Frame } from '../frame.ts';
 import { drawBow, drawGun, GUNS } from './weapons.ts';
 
 /** Floating loot: a crate banded in the cargo's colour, or the object itself on a bit of wreckage. */
-export function drawDrop(f: Frame, d: Drop, afloat: boolean): void {
+export function drawDrop(f: Frame, e: With<'pos' | 'stack'>, afloat: boolean): void {
   const { ctx, t, zoom } = f;
+  const d = { id: e.id, ...e.pos, ...e.stack };
   const def = ITEMS[d.item];
-  const fade = Math.min(1, (DROP_LIFE - d.age) / 10, d.age / 0.4);
+  const fade = Math.min(1, (kindDef(e, 'stack').life - d.age) / 10, d.age / 0.4);
   const bob = Math.sin(t * 2 + d.id) * 0.12;
   // Crates grow a little with what's in them, and never get too small to spot from the helm.
   const size = Math.max(def.bulk ? 1.5 + 0.12 * d.qty : 1.3, 7 / zoom);

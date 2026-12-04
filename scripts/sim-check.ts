@@ -1,7 +1,7 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
 import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
 import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
-import { action, addShip, dropItems, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, playerById, removePlayer, SINK_TIME, stepGame } from '../src/sim/game.ts';
+import { action, addShip, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, playerById, removePlayer, SINK_TIME, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageStacks, storageUsed, transfer } from '../src/sim/items.ts';
 import { BOAR, CRAB, GULL, spawnMonster } from '../src/sim/monsters.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
@@ -12,6 +12,10 @@ import { applyCommand, queueCommand } from '../src/sim/commands.ts';
 import { BLAST_RADIUS, STARTING_GRENADES, THROW_RANGE, THROW_TIME, throwGrenade } from '../src/sim/grenades.ts';
 import { pointInHull } from '../src/sim/game.ts';
 import { seenBy, soloGame } from './solo.ts';
+import { dropItems } from '../src/sim/components/stack.ts';
+import { each } from '../src/sim/entities.ts';
+import { checkKinds } from '../src/sim/kinds.ts';
+import type { World } from '../src/sim/game.ts';
 import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
@@ -22,6 +26,11 @@ import { collideShip, getHarbor, HOME, islandInCell, islandRadius, nearIsland, o
 const STEP = 1 / 60;
 /** The harbours of a world where nothing has been built, for checks that sail a ship with no world round it. */
 const HOME_ONLY = [HOME.harbor];
+
+/** The loose goods in a world, laid out flat for the checks to read. */
+function drops(world: World) {
+  return [...each(world, 'pos', 'motion', 'stack')].map((e) => ({ id: e.id, ...e.pos, ...e.motion, ...e.stack }));
+}
 
 /** One step of the world with the player's controls held as given. */
 function tick(g: Game, input: PlayerInput, dt: number): void {
@@ -380,11 +389,11 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   addItem(hulk.hold, 'cutlass', 1);
   let t = 0;
   while (hulk.hp > 0 && t < 120) { orderFire(g.player, 1); tick(g, { turn: 0 }, STEP); t += STEP; }
-  const floating = (id: string) => g.drops.filter((d) => d.item === id).reduce((n, d) => n + d.qty, 0);
-  check('a sunk ship spills its cargo', floating('timber') === 10 && floating('rum') === 3 && floating('cutlass') === 1 && storageUsed(hulk.hold) === 0, `${g.drops.length} floating bundles: timber ${floating('timber')}, rum ${floating('rum')}, cutlass ${floating('cutlass')}`);
-  const nearWreck = g.drops.every((d) => Math.hypot(d.x - hulk.x, d.y - hulk.y) < 40);
+  const floating = (id: string) => drops(g).filter((d) => d.item === id).reduce((n, d) => n + d.qty, 0);
+  check('a sunk ship spills its cargo', floating('timber') === 10 && floating('rum') === 3 && floating('cutlass') === 1 && storageUsed(hulk.hold) === 0, `${drops(g).length} floating bundles: timber ${floating('timber')}, rum ${floating('rum')}, cutlass ${floating('cutlass')}`);
+  const nearWreck = drops(g).every((d) => Math.hypot(d.x - hulk.x, d.y - hulk.y) < 40);
   for (let i = 0; i < 20 / STEP; i++) tick(g, { turn: 0 }, STEP);
-  const stillThere = floating('timber') === 10 && g.drops.every((d) => Math.hypot(d.vx, d.vy) < 0.1);
+  const stillThere = floating('timber') === 10 && drops(g).every((d) => Math.hypot(d.vx, d.vy) < 0.1);
   check('loot stays near the wreck and waits', nearWreck && stillThere, 'all within 40 m, at rest after 20 s');
 }
 {
@@ -400,7 +409,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   dropItems(g, g.player.x, g.player.y, 'timber', 3, 0);
   dropItems(g, g.player.x + 200, g.player.y, 'iron', 3, 0);
   run(g, 2);
-  check('a crewed ship collects what it sails over', g.player.hold.items.timber === 3 && g.drops.length === 1 && g.drops[0].item === 'iron', `hold timber ${g.player.hold.items.timber}, ${g.drops.length} bundle left out of reach`);
+  check('a crewed ship collects what it sails over', g.player.hold.items.timber === 3 && drops(g).length === 1 && drops(g)[0].item === 'iron', `hold timber ${g.player.hold.items.timber}, ${drops(g).length} bundle left out of reach`);
 
   // Nearly full hold: take what fits, leave the rest, say so once.
   g = fresh();
@@ -408,21 +417,21 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   dropItems(g, g.player.x, g.player.y, 'timber', 3, 0);
   run(g, 3);
   const refusals = g.events.filter((e) => e.type === 'no-room').length;
-  check('a full hold leaves the rest floating', g.player.hold.items.timber === 1 && g.drops.length === 1 && g.drops[0].qty === 2 && refusals === 1, `took ${g.player.hold.items.timber} of 3, ${g.drops[0]?.qty} left, told the player ${refusals} time(s)`);
+  check('a full hold leaves the rest floating', g.player.hold.items.timber === 1 && drops(g).length === 1 && drops(g)[0].qty === 2 && refusals === 1, `took ${g.player.hold.items.timber} of 3, ${drops(g)[0]?.qty} left, told the player ${refusals} time(s)`);
 
   // Nobody aboard: the ship collects nothing.
   g = fresh();
   goOverboard(g.character, g.player, g.harbors);
   dropItems(g, g.player.x, g.player.y, 'timber', 3, 0);
   run(g, 3);
-  check('an empty ship collects nothing', storageUsed(g.player.hold) === 0 && g.drops.length === 1, `hold ${storageUsed(g.player.hold)} used`);
+  check('an empty ship collects nothing', storageUsed(g.player.hold) === 0 && drops(g).length === 1, `hold ${storageUsed(g.player.hold)} used`);
 
   // Swimming: a cutlass fits in the pack, a crate does not, and a second cutlass does not either.
   const c = g.character;
   dropItems(g, c.x, c.y, 'cutlass', 2, 0);
   dropItems(g, c.x, c.y, 'timber', 1, 0);
   run(g, 3);
-  const left = (id: string) => g.drops.filter((d) => d.item === id && Math.hypot(d.x - c.x, d.y - c.y) < 2).reduce((n, d) => n + d.qty, 0);
+  const left = (id: string) => drops(g).filter((d) => d.item === id && Math.hypot(d.x - c.x, d.y - c.y) < 2).reduce((n, d) => n + d.qty, 0);
   check('a swimmer can carry one cutlass and no cargo', c.swimming && c.pack.items.cutlass === 1 && !c.pack.items.timber && left('cutlass') === 1 && left('timber') === 1 && storageUsed(g.player.hold) === 0, `pack: ${c.pack.items.cutlass} cutlass; left floating: ${left('cutlass')} cutlass, ${left('timber')} timber`);
 }
 
@@ -503,7 +512,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const k = duel(GULL, 1);
     addItem(k.g.character.pack, 'cutlass', 1);
     run(k.g, 0.1, { turn: 0, attack: true });
-    const feathers = k.g.drops.filter((x) => x.item === 'feather').reduce((n, x) => n + x.qty, 0);
+    const feathers = drops(k.g).filter((x) => x.item === 'feather').reduce((n, x) => n + x.qty, 0);
     check('one cutlass blow kills a seagull, which drops feathers', !k.g.monsters.includes(k.m) && feathers >= 1 && feathers <= 3, `gull ${k.g.monsters.includes(k.m) ? 'alive' : 'dead'}, ${feathers} feathers`);
   }
 
@@ -706,15 +715,15 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   {
     const g = blade.g;
     const c = g.character;
-    const dropped = g.drops.reduce((n, d) => n + d.qty, 0);
-    const meat = g.drops.filter((d) => d.item === 'crabmeat').reduce((n, d) => n + d.qty, 0);
+    const dropped = drops(g).reduce((n, d) => n + d.qty, 0);
+    const meat = drops(g).filter((d) => d.item === 'crabmeat').reduce((n, d) => n + d.qty, 0);
     let t = 0;
-    while (g.drops.length && t < 10) {
-      const d = g.drops[0];
+    while (drops(g).length && t < 10) {
+      const d = drops(g)[0];
       tick(g, { turn: 0, moveX: d.x - c.x, moveY: d.y - c.y }, STEP);
       t += STEP;
     }
-    check('a dead monster drops loot the player can pick up on foot', meat >= 1 && g.drops.length === 0 && (c.pack.items.crabmeat ?? 0) === meat && c.pack.items.cutlass === 1, `dropped ${dropped} item(s); pack now holds ${storageUsed(c.pack)}/${c.pack.capacity}`);
+    check('a dead monster drops loot the player can pick up on foot', meat >= 1 && drops(g).length === 0 && (c.pack.items.crabmeat ?? 0) === meat && c.pack.items.cutlass === 1, `dropped ${dropped} item(s); pack now holds ${storageUsed(c.pack)}/${c.pack.capacity}`);
 
     // Carry it down the pier and aboard: the loot goes into the hold, the sword stays on you.
     // Step onto the line of the pier first: the loot may have lain to one side of it, and a
@@ -766,8 +775,8 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       if (firstHit < 0 && c.hp < c.maxHp) firstHit = t;
     }
     const hits = d.g.events.filter((e) => e.type === 'player-hit').length;
-    const dropped = d.g.drops.filter((x) => x.item === 'tusk').reduce((n, x) => n + x.qty, 0);
-    const dropNear = d.g.drops.every((x) => Math.hypot(x.x - where.x, x.y - where.y) < 12);
+    const dropped = drops(d.g).filter((x) => x.item === 'tusk').reduce((n, x) => n + x.qty, 0);
+    const dropNear = drops(d.g).every((x) => Math.hypot(x.x - where.x, x.y - where.y) < 12);
     check('a monster telegraphs, then hurts', firstHit > BOAR.windup - 0.05 && firstHit < 2, `first blow landed after ${firstHit.toFixed(2)} s`);
     check('dying drops what you carry and returns you home at full health', hits === Math.ceil(100 / BOAR.damage) && dropped === 2 && dropNear && storageUsed(c.pack) === 0 && c.hp === c.maxHp && Math.hypot(c.x - HOME.spawn.x, c.y - HOME.spawn.y) < 0.01, `killed by ${hits} blows in ${t.toFixed(0)} s; ${dropped} tusks left where they fell`);
   }
@@ -1092,7 +1101,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const m = g.monsters[0];
   const enemy = g.ships.find((s) => s.owner === null)!;
   dropItems(g, c.x + 3, c.y - 3, 'tusk', 1, 0);
-  const d = g.drops[g.drops.length - 1];
+  const d = drops(g)[drops(g).length - 1];
   const chest = placeGhost(g, 'chest', 340, 460)!;
   const home = g.structures[0];
 
@@ -1324,6 +1333,9 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const b = atSea();
   check('grenades stay on you aboard', b.c.aboard && b.c.pack.items.grenade === STARTING_GRENADES, `aboard with ${b.c.pack.items.grenade}`);
 }
+
+// --- Kinds -------------------------------------------------------------------------
+check('every kind is well formed', checkKinds().length === 0, checkKinds().join('; ') || 'nothing wrong');
 
 // --- Commands wait for the next step -------------------------------------------------
 {

@@ -1,5 +1,5 @@
 import type { Character } from './character.ts';
-import { dropItems } from './game.ts';
+import { dropItems } from './components/stack.ts';
 import type { Game } from './game.ts';
 import { FISTS, storageStacks, wieldedItem } from './items.ts';
 import { ITEMS } from './items.ts';

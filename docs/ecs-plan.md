@@ -1,6 +1,6 @@
 # Entities, components and systems: implementation plan
 
-Written 2026-12-04. Changes 1 to 6 are done: everything under "Before the entities". Nothing else has been started.
+Written 2026-12-04. Changes 1 to 7 are done. Nothing else has been started.
 
 ## Goal
 
@@ -84,7 +84,7 @@ OpenRA's repository carries a notice that automated agents are not authorised to
 
 ### Kinds
 
-One file per family in a new `src/sim/kinds/`: `ships.ts`, `creatures.ts`, `buildings.ts`, `projectiles.ts`, `people.ts`, `weapons.ts`. `items.ts` stays as it is: items are already a table, and are counted, not placed in the world.
+`KindDef`, `KINDS` and the start-up check are in `src/sim/kinds.ts`. One file per family in `src/sim/kinds/`: `ships.ts`, `creatures.ts`, `buildings.ts`, `projectiles.ts`, `people.ts`, `weapons.ts`. `items.ts` stays as it is: items are already a table, and are counted, not placed in the world.
 
 A kind is built by spreading its parents and adding what differs:
 
@@ -120,7 +120,7 @@ export interface Entity {
   /** The player it belongs to, if anyone's. */
   owner?: number;
 
-  pos?: Pos;              // x, y, heading
+  pos?: Pos;              // x, y (a heading joins it with the first kind that turns)
   motion?: Motion;        // vx, vy, turning
   health?: Health;        // hp, sinceHurt
   storage?: Storage;
@@ -151,13 +151,13 @@ In `src/sim/entities.ts`:
 export type With<K extends keyof Entity> = Entity & Required<Pick<Entity, K>>;
 
 create(game, kind, components): Entity   // gives it the next id
-remove(game, entity): void               // marks it; it stays until the sweep
+remove(entity): void                     // marks it; it stays until the sweep
 sweep(game): void                        // one line near the end of the tick
 byId(game, id): Entity | undefined
 each(game, 'pos', 'motion'): Iterable<With<'pos' | 'motion'>>
 ```
 
-`each` scans `game.entities` and yields those that have every component named. Nothing is indexed, so assigning to a component directly can never leave an index stale. If the scan is ever too slow, `each` can keep a list per set of names without any system changing.
+`each` scans `game.entities` and yields those that have every component named. A component that is only numbers, such as `drift`, leaves nothing on the entity; a system asks the kind for it with `has(entity, 'drift')`, and reads any component's numbers with `def(entity, 'stack')`, both in `kinds.ts`. Nothing is indexed, so assigning to a component directly can never leave an index stale. If the scan is ever too slow, `each` can keep a list per set of names without any system changing.
 
 ### One file per component
 
@@ -338,7 +338,7 @@ These make the later changes smaller, and each is worth having on its own.
 
 After each of these the old array for that family is gone, and all checks pass.
 
-7. **Entities, with drops.** Add `entities.ts`, `KindDef`, and the start-up check. Drops are the first entities. Time a tick in `server-check.ts` and print it, as it prints the snapshot's size today.
+7. **Entities, with drops.** Done. `entities.ts`, `kinds.ts` with its start-up check, and the first components: `pos`, `motion`, `drift` and `stack`. Drops are the first entities. `server-check.ts` prints how long a tick takes. Drops still cross the wire in their old flat form until change 8.
 8. **Entities on the wire.** The snapshot carries `entities` and the three lists. Drops are sent, drawn between snapshots and painted through it. The other families keep their arrays until their change.
 9. **Projectiles and the weapons table.** Balls, shots and grenades become entities with `flight`. `WeaponDef` moves to `kinds/weapons.ts`.
 10. **Creatures.** `MonsterKind` becomes rows in `kinds/creatures.ts`. The creature states become the `ai` component.

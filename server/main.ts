@@ -7,6 +7,7 @@ import { queueCommand } from '../src/sim/commands.ts';
 import { addPlayer, addShip, createWorld, fleet, removePlayer, stepGame } from '../src/sim/game.ts';
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { berthPose, moor } from '../src/sim/harbor.ts';
+import { checkKinds } from '../src/sim/kinds.ts';
 import { harborsOf } from '../src/sim/structures.ts';
 import { getHarbor } from '../src/sim/islands.ts';
 import { MemoryStore, PostgresStore } from './store.ts';
@@ -89,6 +90,8 @@ function restore(game: Game, p: Player, saved: SavedPlayer): void {
  * by default, stop the process so that whatever runs the server can start it again.
  */
 export async function startServer(port: number, store: Store, onCrash: () => void = () => process.exit(1)): Promise<Server> {
+  const wrong = checkKinds();
+  if (wrong.length) throw new Error(`the kinds are not well formed:\n  ${wrong.join('\n  ')}`);
   await store.init();
   const game = createWorld(Date.now() % 2 ** 31);
   const world = await store.loadWorld();
