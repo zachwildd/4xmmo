@@ -202,7 +202,7 @@ export async function startServer(port: number, store: Store): Promise<Server> {
     last = now;
     while (owed >= dt) {
       owed -= dt;
-      stepGame(game, null, dt);
+      stepGame(game, dt);
       tick++;
       // Hand out what happened: to the one it concerns, or to everyone.
       for (const e of game.events) for (const s of sessions.values()) if (e.to === undefined || e.to === s.player.id) s.events.push(e);

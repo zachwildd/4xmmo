@@ -1,7 +1,7 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
 import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
 import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
-import { action, addShip, createGame, dropItems, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, SINK_TIME, stepGame } from '../src/sim/game.ts';
+import { action, addShip, dropItems, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, SINK_TIME, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageStacks, storageUsed, transfer } from '../src/sim/items.ts';
 import { BOAR, CRAB, GULL, spawnMonster } from '../src/sim/monsters.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
@@ -11,6 +11,8 @@ import { act, inspect, pickAt } from '../src/sim/inspect.ts';
 import { applyCommand } from '../src/sim/commands.ts';
 import { BLAST_RADIUS, STARTING_GRENADES, THROW_RANGE, THROW_TIME, throwGrenade } from '../src/sim/grenades.ts';
 import { pointInHull } from '../src/sim/game.ts';
+import { soloGame } from './solo.ts';
+import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/world.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { BUILD_REACH, cancelJob, checkPlacement, jobProgress, markDemolish, markUpgrade, placeGhost, STRUCTURES, SUPPLY_RANGE, supplier, upgradeBlock } from '../src/sim/structures.ts';
@@ -18,6 +20,12 @@ import { createShip, shipSpeed, stepShip, topSpeed } from '../src/sim/ship.ts';
 import { collideShip, getHarbor, HARBORS, HOME, islandInCell, islandRadius, nearIsland, onLand } from '../src/sim/world.ts';
 
 const STEP = 1 / 60;
+
+/** One step of the world with the player's controls held as given. */
+function tick(g: Game, input: PlayerInput, dt: number): void {
+  g.local.input = input;
+  stepGame(g, dt);
+}
 
 // Open water for the sailing and gunnery checks: the first cell centre with no island within 450 m.
 let SPAWN = { x: 0, y: 0 };
@@ -115,8 +123,8 @@ if (target) {
 // --- Gunnery -------------------------------------------------------------------
 // A motionless hulk `dist` metres off the player's starboard beam.
 function gunnery(dist: number, side: 0 | 1) {
-  const g = createGame(1, SPAWN);
-  g.ships.length = 1;
+  const g = soloGame(1, SPAWN);
+  g.ships = [g.player];
   g.ai.clear();
   g.maxEnemies = 1;
   g.player.sailNotch = 0;
@@ -125,7 +133,7 @@ function gunnery(dist: number, side: 0 | 1) {
   g.ships.push(hulk);
   const fired = orderFire(g.player, side);
   const again = orderFire(g.player, side);
-  for (let i = 0; i < 4 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  for (let i = 0; i < 4 / STEP; i++) tick(g, { turn: 0 }, STEP);
   return { g, hulk, fired, again };
 }
 
@@ -141,9 +149,9 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 {
   const { g, hulk } = gunnery(60, 1);
   let t = 0;
-  while (hulk.hp > 0 && t < 120) { orderFire(g.player, 1); stepGame(g, { turn: 0 }, STEP); t += STEP; }
+  while (hulk.hp > 0 && t < 120) { orderFire(g.player, 1); tick(g, { turn: 0 }, STEP); t += STEP; }
   const sunkAt = t;
-  for (let i = 0; i < 12 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const fresh = g.ships.find((s) => s !== g.player);
   check('sustained fire sinks the target', hulk.hp === 0 && g.kills === 1, `after ${sunkAt.toFixed(0)} s`);
   check('a new enemy spawns afterwards', !!fresh && fresh.id !== 99 && fresh.hp === fresh.maxHp, `ships ${g.ships.length}`);
@@ -167,8 +175,8 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 // A sloop turns away when the player closes in; a brig does not care.
 {
   const closing = (cls: typeof SLOOP) => {
-    const g = createGame(1, SPAWN);
-    g.ships.length = 1;
+    const g = soloGame(1, SPAWN);
+    g.ships = [g.player];
     g.ai.clear();
     g.maxEnemies = 1;
     g.player.sailNotch = 0;
@@ -176,7 +184,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     e.heading = Math.PI; // pointing straight at the player
     g.ships.push(e);
     g.ai.set(e.id, { course: e.heading, timer: 30 });
-    for (let i = 0; i < 12 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+    for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
     return Math.hypot(e.x - g.player.x, e.y - g.player.y);
   };
   const sloop = closing(SLOOP);
@@ -186,20 +194,20 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
 // Starts with one of each class, and replaces losses to keep the count up.
 {
-  const g = createGame(1, SPAWN);
-  const names = g.ships.slice(1).map((s) => s.cls.name).sort().join(', ');
+  const g = soloGame(1, SPAWN);
+  const names = g.ships.filter((s) => s.owner === null).map((s) => s.cls.name).sort().join(', ');
   check('starts with one of each enemy class', g.ships.length === 1 + ENEMY_CLASSES.length, names);
-  g.ships[1].hp = 0;
-  g.ships[1].sinking = 1e-6;
-  for (let i = 0; i < 12 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  g.ships.find((s) => s.owner === null)!.hp = 0;
+  g.ships.find((s) => s.owner === null)!.sinking = 1e-6;
+  for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
   check('replaces a sunk enemy', g.ships.length === 1 + ENEMY_CLASSES.length && g.ships.every((s) => s.sinking === 0), `ships ${g.ships.length}`);
 }
 
 // More guns per side means more hits per broadside.
 {
   const hits = (cls: typeof SLOOP) => {
-    const g = createGame(1, SPAWN);
-    g.ships.length = 1;
+    const g = soloGame(1, SPAWN);
+    g.ships = [g.player];
     g.ai.clear();
     g.maxEnemies = 1;
     const shooter = createShip(SPAWN.x, SPAWN.y, 0, cls);
@@ -210,7 +218,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     hulk.sailNotch = 0;
     g.ships.push(hulk);
     orderFire(shooter, 1);
-    for (let i = 0; i < 3 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+    for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
     return (hulk.maxHp - hulk.hp) / 8;
   };
   const h = [SLOOP, BRIG, GALLEON].map(hits);
@@ -219,14 +227,14 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
 // Let the AI patrol for 10 minutes: every class should keep moving and stay in touch.
 {
-  const g = createGame(1, SPAWN);
+  const g = soloGame(1, SPAWN);
   g.player.sailNotch = 0;
-  const enemies = g.ships.slice(1);
+  const enemies = g.ships.filter((s) => s.owner === null);
   const aground = enemies.map(() => 0);
   const slow = enemies.map(() => 0);
   const n = 600 / STEP;
   for (let i = 0; i < n; i++) {
-    stepGame(g, { turn: 0 }, STEP);
+    tick(g, { turn: 0 }, STEP);
     enemies.forEach((e, k) => {
       if (e.aground) aground[k]++;
       if (shipSpeed(e) < 1) slow[k]++;
@@ -240,9 +248,9 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
 // --- Deck walking and going ashore -------------------------------------------------
 {
-  const g = createGame(1, SPAWN);
+  const g = soloGame(1, SPAWN);
   g.maxEnemies = 0;
-  g.ships.length = 1;
+  g.ships = [g.player];
   g.ai.clear();
   const ship = g.player;
   const c = g.character;
@@ -252,7 +260,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   };
   const hullK = () => { const p = local(); return Math.hypot(p.lx / (ship.cls.length / 2), p.ly / (ship.cls.beam / 2)); };
 
-  for (let i = 0; i < 5 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  for (let i = 0; i < 5 / STEP; i++) tick(g, { turn: 0 }, STEP);
   check('character rides at the helm', c.aboard && c.atHelm && hullK() < 1, `${Math.hypot(c.x - ship.x, c.y - ship.y).toFixed(1)} m from midships`);
 
   // Leave the wheel and walk about while the ship sails on, turning hard beforehand so the deck is moving under them.
@@ -261,7 +269,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   for (let i = 0; i < 20 / STEP; i++) {
     // Walk a square in screen directions: the ship is under way the whole time.
     const phase = Math.floor((i * STEP) / 5) % 4;
-    stepGame(g, { turn: 1, moveX: [0, 1, 0, -1][phase], moveY: [-1, 0, 1, 0][phase] }, STEP);
+    tick(g, { turn: 1, moveX: [0, 1, 0, -1][phase], moveY: [-1, 0, 1, 0][phase] }, STEP);
     maxK = Math.max(maxK, hullK());
     minSpeed = Math.min(minSpeed, shipSpeed(ship));
     reachedBow = Math.max(reachedBow, local().lx);
@@ -279,7 +287,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       const p = local();
       const dx = mast.x - p.lx, dy = -p.ly;
       const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
-      stepGame(g, { turn: 0, moveX: dx * fx - dy * fy, moveY: dx * fy + dy * fx }, STEP);
+      tick(g, { turn: 0, moveX: dx * fx - dy * fy, moveY: dx * fy + dy * fx }, STEP);
       const q = local();
       closest = Math.min(closest, Math.hypot(q.lx - mast.x, q.ly));
     }
@@ -293,11 +301,11 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       const p = local();
       const dx = -ship.cls.length * 0.3 - p.lx, dy = -p.ly;
       const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
-      stepGame(g, { turn: 0, moveX: dx * fx - dy * fy, moveY: dx * fy + dy * fx }, STEP);
+      tick(g, { turn: 0, moveX: dx * fx - dy * fy, moveY: dx * fy + dy * fx }, STEP);
       t += STEP;
     }
     const took = interact(g, g.local);
-    stepGame(g, { turn: 1 }, STEP);
+    tick(g, { turn: 1 }, STEP);
     check('walk back to the wheel and take it', took === 'take-helm' && c.atHelm && ship.rudder > 0, `after ${t.toFixed(1)} s`);
   }
 
@@ -305,34 +313,34 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   interact(g, g.local);
   for (let i = 0; i < 3 / STEP; i++) {
     const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
-    stepGame(g, { turn: 0, moveX: -fy, moveY: fx }, STEP);
+    tick(g, { turn: 0, moveX: -fy, moveY: fx }, STEP);
   }
   const sideBefore = local().ly;
   const r1 = interact(g, g.local);
   const beside = Math.hypot(c.x - ship.x, c.y - ship.y);
   check('jumping from the starboard rail lands in the water to starboard', r1 === 'overboard' && !c.aboard && c.swimming && sideBefore > 1 && local().ly > ship.cls.beam / 2, `${beside.toFixed(1)} m from midships`);
 
-  for (let i = 0; i < 6 / STEP; i++) stepGame(g, { turn: 1, moveX: 1, moveY: 0 }, STEP);
+  for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 1, moveX: 1, moveY: 0 }, STEP);
   const swim = Math.hypot(c.vx, c.vy);
   check('swims at swimming speed', Math.abs(swim - 2.2) < 0.05, `${swim.toFixed(2)} m/s`);
   check('abandoned ship furls and stops', shipSpeed(ship) < 0.1 && ship.sailNotch === 0 && Math.abs(ship.angVel) < 0.01, `${shipSpeed(ship).toFixed(2)} m/s`);
 
   // Swim far away: can't board. Swim back: can, and with the wheel free you take it straight away.
-  for (let i = 0; i < 10 / STEP; i++) stepGame(g, { turn: 0, moveX: 1, moveY: 0 }, STEP);
+  for (let i = 0; i < 10 / STEP; i++) tick(g, { turn: 0, moveX: 1, moveY: 0 }, STEP);
   const far = interact(g, g.local);
   let t = 0;
   while (interact(g, g.local) !== 'board' && t < 60) {
-    stepGame(g, { turn: 0, moveX: ship.x - c.x, moveY: ship.y - c.y }, STEP);
+    tick(g, { turn: 0, moveX: ship.x - c.x, moveY: ship.y - c.y }, STEP);
     t += STEP;
   }
-  stepGame(g, { turn: 1 }, STEP);
+  tick(g, { turn: 1 }, STEP);
   check('can only climb aboard when alongside, and take the empty helm', far === null && c.aboard && c.atHelm && ship.rudder > 0, `refused when far, boarded after swimming back ${t.toFixed(0)} s`);
 
   // Swimming straight at the hull must not pass through it.
   goOverboard(c, ship);
   let inside = 0;
   for (let i = 0; i < 8 / STEP; i++) {
-    stepGame(g, { turn: 0, moveX: ship.x - c.x, moveY: ship.y - c.y }, STEP);
+    tick(g, { turn: 0, moveX: ship.x - c.x, moveY: ship.y - c.y }, STEP);
     if (hullK() < 0.999) inside++;
   }
   check('cannot swim through a hull', inside === 0, `${inside} steps inside`);
@@ -346,7 +354,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     c.x = isl.x - isl.r * 2; c.y = isl.y; c.vx = c.vy = 0;
     let walked = false, topWalk = 0, swamAfter = false, wasSwimmingFirst = false;
     for (let i = 0; i < 400 / STEP && !swamAfter; i++) {
-      stepGame(g, { turn: 0, moveX: 1, moveY: 0 }, STEP);
+      tick(g, { turn: 0, moveX: 1, moveY: 0 }, STEP);
       if (!walked && c.swimming) wasSwimmingFirst = true;
       if (!c.swimming) { walked = true; topWalk = Math.max(topWalk, Math.hypot(c.vx, c.vy)); }
       else if (walked) swamAfter = true;
@@ -369,21 +377,21 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   addItem(hulk.hold, 'rum', 3);
   addItem(hulk.hold, 'cutlass', 1);
   let t = 0;
-  while (hulk.hp > 0 && t < 120) { orderFire(g.player, 1); stepGame(g, { turn: 0 }, STEP); t += STEP; }
+  while (hulk.hp > 0 && t < 120) { orderFire(g.player, 1); tick(g, { turn: 0 }, STEP); t += STEP; }
   const floating = (id: string) => g.drops.filter((d) => d.item === id).reduce((n, d) => n + d.qty, 0);
   check('a sunk ship spills its cargo', floating('timber') === 10 && floating('rum') === 3 && floating('cutlass') === 1 && storageUsed(hulk.hold) === 0, `${g.drops.length} floating bundles: timber ${floating('timber')}, rum ${floating('rum')}, cutlass ${floating('cutlass')}`);
   const nearWreck = g.drops.every((d) => Math.hypot(d.x - hulk.x, d.y - hulk.y) < 40);
-  for (let i = 0; i < 20 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  for (let i = 0; i < 20 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const stillThere = floating('timber') === 10 && g.drops.every((d) => Math.hypot(d.vx, d.vy) < 0.1);
   check('loot stays near the wreck and waits', nearWreck && stillThere, 'all within 40 m, at rest after 20 s');
 }
 {
   const fresh = () => {
-    const g = createGame(1, SPAWN);
-    g.maxEnemies = 0; g.ships.length = 1; g.ai.clear(); g.player.sailNotch = 0;
+    const g = soloGame(1, SPAWN);
+    g.maxEnemies = 0; g.ships = [g.player]; g.ai.clear(); g.player.sailNotch = 0;
     return g;
   };
-  const run = (g: ReturnType<typeof fresh>, sec: number) => { for (let i = 0; i < sec / STEP; i++) stepGame(g, { turn: 0 }, STEP); };
+  const run = (g: ReturnType<typeof fresh>, sec: number) => { for (let i = 0; i < sec / STEP; i++) tick(g, { turn: 0 }, STEP); };
 
   // Sail over loot: it goes into the hold.
   let g = fresh();
@@ -418,8 +426,8 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
 // Every enemy sails with cargo that fits its hold; bigger ships carry more.
 {
-  const g = createGame(1, SPAWN);
-  const loads = g.ships.slice(1).map((s) => ({ name: s.cls.name, used: storageUsed(s.hold), cap: s.hold.capacity }));
+  const g = soloGame(1, SPAWN);
+  const loads = g.ships.filter((s) => s.owner === null).map((s) => ({ name: s.cls.name, used: storageUsed(s.hold), cap: s.hold.capacity }));
   const by = (n: string) => loads.find((l) => l.name === n)!;
   check('enemies carry cargo in proportion to their size', loads.every((l) => l.used > 0 && l.used <= l.cap) && by('Sloop').used < by('Brig').used && by('Brig').used < by('Galleon').used, loads.map((l) => `${l.name} ${l.used}/${l.cap}`).join(', '));
 }
@@ -427,12 +435,12 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 // --- Land monsters and melee -----------------------------------------------------------
 {
   const home = () => {
-    const g = createGame();
-    g.maxEnemies = 0; g.ships.length = 1; g.ai.clear();
+    const g = soloGame();
+    g.maxEnemies = 0; g.ships = [g.player]; g.ai.clear();
     return g;
   };
   const run = (g: ReturnType<typeof home>, sec: number, input: Parameters<typeof stepGame>[1] = { turn: 0 }) => {
-    for (let i = 0; i < sec / STEP; i++) stepGame(g, input, STEP);
+    for (let i = 0; i < sec / STEP; i++) tick(g, input, STEP);
   };
   /** Clear the island, then put one monster of a kind right in front of the player, who faces it. */
   const duel = (kind: typeof CRAB, gap = 1.2) => {
@@ -456,7 +464,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   // Left alone, they amble about near home and never bother a player who keeps away. Those on foot never leave dry land.
   let wet = 0, strayed = 0;
   for (let i = 0; i < 120 / STEP; i++) {
-    stepGame(g, { turn: 0 }, STEP);
+    tick(g, { turn: 0 }, STEP);
     if (i % 30) continue;
     for (const m of g.monsters) {
       if (!m.kind.flies && !nearIsland(m.x, m.y, 0)) wet++;
@@ -472,7 +480,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     let pecks = 0, farthest = 0, t = 0, firstAt = 0;
     while (pecks < 2 && t < 12) {
       const before = c.hp;
-      stepGame(d.g, { turn: 0 }, STEP);
+      tick(d.g, { turn: 0 }, STEP);
       t += STEP;
       if (c.hp < before) { pecks++; firstAt ||= t; }
       else if (pecks === 1) farthest = Math.max(farthest, Math.hypot(d.m.x - c.x, d.m.y - c.y));
@@ -484,7 +492,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const wc = w.g.character;
     const out = Math.atan2(wc.y - HOME.island.y, wc.x - HOME.island.x);
     let wet = false;
-    for (let i = 0; i < 20 / STEP && !wet; i++) { stepGame(w.g, { turn: 0, moveX: Math.cos(out), moveY: Math.sin(out) }, STEP); wet = wc.swimming; }
+    for (let i = 0; i < 20 / STEP && !wet; i++) { tick(w.g, { turn: 0, moveX: Math.cos(out), moveY: Math.sin(out) }, STEP); wet = wc.swimming; }
     const hpWet = wc.hp;
     run(w.g, 8);
     check('a seagull leaves a swimmer alone', wet && wc.hp >= hpWet && w.m.state !== 'chase' && w.m.state !== 'windup', `swimming: ${wet}; hp ${hpWet.toFixed(0)} then ${wc.hp.toFixed(0)}; gull ${w.m.state}`);
@@ -515,7 +523,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       const d = duel(BOAR);
       addItem(d.g.character.pack, weapon, 1);
       let t = 0;
-      while (d.g.monsters.includes(d.m) && t < 10) { stepGame(d.g, { turn: 0, attack: true }, STEP); t += STEP; }
+      while (d.g.monsters.includes(d.m) && t < 10) { tick(d.g, { turn: 0, attack: true }, STEP); t += STEP; }
       return { t, hits: hitsOf(d.g), hp: d.g.character.hp };
     };
     const blade = fight('cutlass');
@@ -544,7 +552,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const d = duel(BOAR);
     addItem(d.g.character.pack, 'mace', 1);
     let t = 0;
-    while (d.m.state !== 'windup' && t < 5) { stepGame(d.g, { turn: 0 }, STEP); t += STEP; }
+    while (d.m.state !== 'windup' && t < 5) { tick(d.g, { turn: 0 }, STEP); t += STEP; }
     run(d.g, 0.2);
     const before = Math.hypot(d.m.x - d.g.character.x, d.m.y - d.g.character.y);
     run(d.g, STEP, { turn: 0, attack: true });
@@ -577,7 +585,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const fight = (gap: number) => {
       const d = armed(BOAR, gap);
       let t = 0;
-      while (d.g.monsters.includes(d.m) && t < 20) { stepGame(d.g, { turn: 0, attack: true }, STEP); t += STEP; }
+      while (d.g.monsters.includes(d.m) && t < 20) { tick(d.g, { turn: 0, attack: true }, STEP); t += STEP; }
       return { t, shots: shotsOf(d.g), hp: d.g.character.hp };
     };
     const long = fight(14);
@@ -631,7 +639,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       const d = duel(BOAR, gap);
       addItem(d.g.character.pack, weapon, 1);
       let t = 0;
-      while (d.g.monsters.includes(d.m) && t < 30) { stepGame(d.g, { turn: 0, attack: true, aim: -Math.PI / 2 }, STEP); t += STEP; }
+      while (d.g.monsters.includes(d.m) && t < 30) { tick(d.g, { turn: 0, attack: true, aim: -Math.PI / 2 }, STEP); t += STEP; }
       return { t, shots: shotsOf(d.g), hits: hitsOf(d.g), hp: d.g.character.hp, dead: !d.g.monsters.includes(d.m) };
     };
 
@@ -662,8 +670,8 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     {
       let several = 0;
       for (let seed = 1; seed <= 20; seed++) {
-        const g = createGame(seed);
-        g.maxEnemies = 0; g.ships.length = 1; g.ai.clear();
+        const g = soloGame(seed);
+        g.maxEnemies = 0; g.ships = [g.player]; g.ai.clear();
         g.monsters.length = 0;
         const c = g.character;
         addItem(c.pack, 'blunderbuss', 1);
@@ -701,7 +709,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     let t = 0;
     while (g.drops.length && t < 10) {
       const d = g.drops[0];
-      stepGame(g, { turn: 0, moveX: d.x - c.x, moveY: d.y - c.y }, STEP);
+      tick(g, { turn: 0, moveX: d.x - c.x, moveY: d.y - c.y }, STEP);
       t += STEP;
     }
     check('a dead monster drops loot the player can pick up on foot', meat >= 1 && g.drops.length === 0 && (c.pack.items.crabmeat ?? 0) === meat && c.pack.items.cutlass === 1, `dropped ${dropped} item(s); pack now holds ${storageUsed(c.pack)}/${c.pack.capacity}`);
@@ -711,7 +719,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     // straight line from there to the far end goes through the water on the wrong side.
     t = 0;
     while (availableAction(c, g.player) !== 'board' && t < 40) {
-      stepGame(g, { turn: 0, moveX: (HOME.pier.x1 - c.x) * 20, moveY: HOME.pier.y1 - c.y }, STEP);
+      tick(g, { turn: 0, moveX: (HOME.pier.x1 - c.x) * 20, moveY: HOME.pier.y1 - c.y }, STEP);
       t += STEP;
     }
     interact(g, g.local);
@@ -751,7 +759,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const where = { x: c.x, y: c.y };
     let firstHit = -1, t = 0;
     while (!d.g.events.some((e) => e.type === 'player-die') && t < 60) {
-      stepGame(d.g, { turn: 0 }, STEP);
+      tick(d.g, { turn: 0 }, STEP);
       t += STEP;
       if (firstHit < 0 && c.hp < c.maxHp) firstHit = t;
     }
@@ -767,7 +775,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const d = duel(CRAB);
     const c = d.g.character;
     let t = 0;
-    while (d.m.state !== 'windup' && t < 5) { stepGame(d.g, { turn: 0 }, STEP); t += STEP; }
+    while (d.m.state !== 'windup' && t < 5) { tick(d.g, { turn: 0 }, STEP); t += STEP; }
     run(d.g, CRAB.windup + 0.2, { turn: 0, moveX: 0, moveY: 1 });
     check('backing off during the wind-up dodges the blow', d.m.state !== 'windup' && c.hp === c.maxHp, `hp ${c.hp} after the crab struck at air`);
   }
@@ -781,7 +789,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     // Run for the sea (due south, past the pier) and float there.
     let t = 0, wetMonster = 0;
     while (t < 40) {
-      stepGame(d.g, { turn: 0, moveX: 0.3, moveY: c.swimming && nearIsland(c.x, c.y, 12) === null ? 0 : 1 }, STEP);
+      tick(d.g, { turn: 0, moveX: 0.3, moveY: c.swimming && nearIsland(c.x, c.y, 12) === null ? 0 : 1 }, STEP);
       if (!nearIsland(d.m.x, d.m.y, 0)) wetMonster++;
       t += STEP;
     }
@@ -804,16 +812,16 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 // --- Harbour -----------------------------------------------------------------------
 {
   const H = HOME.harbor;
-  const run = (g: ReturnType<typeof createGame>, sec: number) => { for (let i = 0; i < sec / STEP; i++) stepGame(g, { turn: 0 }, STEP); };
+  const run = (g: Game, sec: number) => { for (let i = 0; i < sec / STEP; i++) tick(g, { turn: 0 }, STEP); };
   /** A game with the player at the helm in open water just off the end of the harbour pier. */
   const approach = (cls = BRIG, dist = 30) => {
-    const g = createGame(1, { x: H.pier.x1 + dist, y: H.pier.y1 - 10 }, cls);
-    g.maxEnemies = 0; g.ships.length = 1; g.ai.clear();
+    const g = soloGame(1, { x: H.pier.x1 + dist, y: H.pier.y1 - 10 }, cls);
+    g.maxEnemies = 0; g.ships = [g.player]; g.ai.clear();
     g.player.sailNotch = 0;
     return g;
   };
   /** Tie a dummy ship up in a berth. */
-  const fill = (g: ReturnType<typeof createGame>, berth: number) => {
+  const fill = (g: Game, berth: number) => {
     const s = createShip(0, 0, g.nextId++, SLOOP);
     moor(s, H, berth, true);
     g.ships.push(s);
@@ -822,7 +830,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
   // A new game starts with the ship tied up, and a moored ship goes nowhere.
   {
-    const g = createGame();
+    const g = soloGame();
     const p = g.player;
     const at = { x: p.x, y: p.y };
     p.sailNotch = 3;
@@ -832,7 +840,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
   // Out at sea, holding F is still the jump overboard.
   {
-    const g = createGame(1, SPAWN);
+    const g = soloGame(1, SPAWN);
     check('away from a harbour, holding F jumps overboard', dockCheck(g.ships, g.player) === null && holdAction(g, g.local) === 'overboard', `hold action: ${holdAction(g, g.local)}`);
   }
 
@@ -889,19 +897,19 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
 // --- Construction ------------------------------------------------------------------
 {
-  const run = (g: ReturnType<typeof createGame>, sec: number) => { for (let i = 0; i < sec / STEP; i++) stepGame(g, { turn: 0 }, STEP); };
+  const run = (g: Game, sec: number) => { for (let i = 0; i < sec / STEP; i++) tick(g, { turn: 0 }, STEP); };
   /** A home game with the player at the helm of the moored ship. */
   const fresh = () => {
-    const g = createGame();
-    g.maxEnemies = 0; g.ships.length = 1; g.ai.clear();
+    const g = soloGame();
+    g.maxEnemies = 0; g.ships = [g.player]; g.ai.clear();
     g.character.aboard = true; g.character.atHelm = true;
     return g;
   };
-  const count = (g: ReturnType<typeof createGame>, item: 'timber' | 'iron') => g.player.hold.items[item] ?? 0;
+  const count = (g: Game, item: 'timber' | 'iron') => g.player.hold.items[item] ?? 0;
   const isl = HOME.island;
   const east = { x: isl.x + islandRadius(isl, 0) + 5, y: isl.y }; // just off the east shore
   /** Move the player's ship to lie stopped off the east shore. */
-  const shipEast = (g: ReturnType<typeof createGame>) => {
+  const shipEast = (g: Game) => {
     castOff(g.player);
     g.player.x = east.x + 45; g.player.y = east.y + 40; g.player.vx = g.player.vy = 0; g.player.sailNotch = 0; g.player.sail = 0;
   };
@@ -1018,16 +1026,16 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const inHold = count(g, 'timber') + count(g, 'iron');
     cancelJob(g, s);
     check('cancelling a ghost returns what was delivered', part > 0 && part < 1 && inHold < 32 && !g.structures.includes(s) && count(g, 'timber') === 24 && count(g, 'iron') === 8, `${Math.round(part * 100)}% supplied when cancelled; hold restored`);
-    const g2 = createGame();
+    const g2 = soloGame();
     check('a new game starts with only the home harbour', HARBORS.length === 1 && g2.structures.length === 1 && g2.structures[0].fixed === true && demolishBlock(g2, g2.structures[0]) !== '', `${HARBORS.length} harbour`);
   }
 }
 
 // --- Storehouses -------------------------------------------------------------------
 {
-  const run = (g: ReturnType<typeof createGame>, sec: number) => { for (let i = 0; i < sec / STEP; i++) stepGame(g, { turn: 0 }, STEP); };
-  const g = createGame();
-  g.maxEnemies = 0; g.ships.length = 1; g.ai.clear();
+  const run = (g: Game, sec: number) => { for (let i = 0; i < sec / STEP; i++) tick(g, { turn: 0 }, STEP); };
+  const g = soloGame();
+  g.maxEnemies = 0; g.ships = [g.player]; g.ai.clear();
   const hold = g.player.hold;
   const isl = HOME.island;
 
@@ -1077,10 +1085,10 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
 // --- Inspecting things --------------------------------------------------------------
 {
-  const g = createGame();
+  const g = soloGame();
   const c = g.character;
   const m = g.monsters[0];
-  const enemy = g.ships[1];
+  const enemy = g.ships.find((s) => s.owner === null)!;
   dropItems(g, c.x + 3, c.y - 3, 'tusk', 1, 0);
   const d = g.drops[g.drops.length - 1];
   const chest = placeGhost(g, 'chest', 340, 460)!;
@@ -1108,7 +1116,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
   // A storehouse offers to open only when you stand at it, and opening is handed back to the client.
   const house = placeGhost(g, 'storehouse', 350, 440)!;
-  for (let i = 0; i < 6 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const ref = { kind: 'structure' as const, id: house.id };
   const farOpen = inspect(g, ref, g.local)!.actions.find((a) => a.id === 'open');
   c.x = house.x; c.y = house.y + 5;
@@ -1118,23 +1126,23 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
 // --- Starting at home ----------------------------------------------------------------
 {
-  const g = createGame();
+  const g = soloGame();
   g.maxEnemies = 0;
-  g.ships.length = 1;
+  g.ships = [g.player];
   g.ai.clear();
   const ship = g.player;
   const c = g.character;
   const berth = { x: ship.x, y: ship.y };
   check('starts on the home beach, off the ship', !c.aboard && !c.atHelm && !!nearIsland(c.x, c.y, 0), `${Math.hypot(c.x - ship.x, c.y - ship.y).toFixed(0)} m from the ship`);
 
-  for (let i = 0; i < 20 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
+  for (let i = 0; i < 20 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const drift = Math.hypot(ship.x - berth.x, ship.y - berth.y);
   check('ship stays in its berth', drift < 0.5 && !ship.aground, `drifted ${drift.toFixed(2)} m`);
 
   // Walk down the pier: dry all the way, and able to board from it.
   let wet = 0, t = 0;
   while (availableAction(c, ship) !== 'board' && t < 30) {
-    stepGame(g, { turn: 0, moveX: HOME.pier.x1 - c.x, moveY: HOME.pier.y1 - c.y }, STEP);
+    tick(g, { turn: 0, moveX: HOME.pier.x1 - c.x, moveY: HOME.pier.y1 - c.y }, STEP);
     if (c.swimming) wet++;
     t += STEP;
   }
@@ -1162,7 +1170,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 // --- More than one ship ----------------------------------------------------------------
 {
   // Out at sea, at the helm of a brig; a sloop of hers lies stopped a little way off.
-  const g = createGame(1, { x: HOME.pier.x1 + 600, y: HOME.pier.y1 + 900 });
+  const g = soloGame(1, { x: HOME.pier.x1 + 600, y: HOME.pier.y1 + 900 });
   const me = g.local;
   const c = g.character;
   const brig = g.player;
@@ -1175,7 +1183,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   sloop.x = brig.x + 80; sloop.y = brig.y; sloop.heading = 0;
   addItem(sloop.hold, 'rum', 2);
   const beside = (s: typeof brig) => { c.x = s.x - Math.sin(s.heading) * (s.cls.beam / 2 + 1); c.y = s.y + Math.cos(s.heading) * (s.cls.beam / 2 + 1); };
-  const run = (seconds: number, turn = 0) => { for (let i = 0; i < seconds / STEP; i++) stepGame(g, { turn }, STEP); };
+  const run = (seconds: number, turn = 0) => { for (let i = 0; i < seconds / STEP; i++) tick(g, { turn }, STEP); };
 
   // Left alone, the sloop goes nowhere, and the world does not mistake her for an enemy.
   brig.sailNotch = 3;
@@ -1217,12 +1225,12 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
 // --- Grenades --------------------------------------------------------------------
 {
-  const run = (g: ReturnType<typeof createGame>, sec: number) => { for (let i = 0; i < sec / STEP; i++) stepGame(g, { turn: 0 }, STEP); };
-  const count = (g: ReturnType<typeof createGame>, type: string) => g.events.filter((e) => e.type === type).length;
+  const run = (g: Game, sec: number) => { for (let i = 0; i < sec / STEP; i++) tick(g, { turn: 0 }, STEP); };
+  const count = (g: Game, type: string) => g.events.filter((e) => e.type === type).length;
   /** The player walking the deck of their ship, stopped in open water, with a motionless hulk 16 m off the beam. */
   const atSea = () => {
-    const g = createGame(1, SPAWN);
-    g.ships.length = 1;
+    const g = soloGame(1, SPAWN);
+    g.ships = [g.player];
     g.ai.clear();
     g.maxEnemies = 0;
     Object.assign(g.player, { sailNotch: 0, sail: 0, vx: 0, vy: 0 });
@@ -1286,8 +1294,8 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   check('a grenade can sink a ship, to the thrower\'s credit', kill.hulk.sinking > 0 && kill.me.kills === 1, `hulk sinking: ${kill.hulk.sinking > 0}; kills ${kill.me.kills}`);
 
   // Ashore: thrown onto the pier beside a moored ship, it hurts her, even though she is the thrower's own.
-  const g = createGame();
-  g.maxEnemies = 0; g.ships.length = 1; g.ai.clear();
+  const g = soloGame();
+  g.maxEnemies = 0; g.ships = [g.player]; g.ai.clear();
   const spot = pierClosest(HOME.pier, g.player.x, g.player.y);
   const beside = onLand(spot.x, spot.y) && pointInHull(g.player, spot.x, spot.y, BLAST_RADIUS) && !pointInHull(g.player, spot.x, spot.y, 0);
   const far = Math.hypot(spot.x - g.character.x, spot.y - g.character.y);

@@ -7,7 +7,6 @@ import type { Press } from '../src/events.ts';
 import { handle } from '../src/handle.ts';
 import type { Order, Step } from '../src/orders.ts';
 import type { Command } from '../src/sim/commands.ts';
-import { createGame } from '../src/sim/game.ts';
 import type { Game, GameEvent } from '../src/sim/game.ts';
 import { placeGhost } from '../src/sim/structures.ts';
 import { nearIsland } from '../src/sim/world.ts';
@@ -16,6 +15,7 @@ import type { State } from '../src/state.ts';
 import { TOAST_MS } from '../src/toasts.ts';
 import { update } from '../src/update.ts';
 import { pointerWorld, readInput } from '../src/view.ts';
+import { soloGame } from './solo.ts';
 
 let failures = 0;
 function check(name: string, ok: boolean, detail: string): void {
@@ -35,7 +35,7 @@ function frozen(s: State): State {
 }
 
 /** A fresh client looking at a world, on foot on the home beach. */
-const ashore = (): State => frozen(defaults(createGame(), VIEW, 1000, false));
+const ashore = (): State => frozen(defaults(soloGame(), VIEW, 1000, false));
 
 // Open water, for a client at the helm: the first cell centre with no island within 450 m.
 let SEA = { x: 0, y: 0 };
@@ -45,7 +45,7 @@ search: for (let r = 1; r < 8; r++)
       const p = { x: (cx + 0.5) * 700, y: (cy + 0.5) * 700 };
       if (!nearIsland(p.x, p.y, 450)) { SEA = p; break search; }
     }
-const atHelm = (): State => frozen(defaults(createGame(1, SEA), VIEW, 1000, false));
+const atHelm = (): State => frozen(defaults(soloGame(1, SEA), VIEW, 1000, false));
 
 /** Do several things one after another, freezing the state between them, and gather the orders. */
 function play(s: State, presses: Press[], buttons: Button[] = []): Step {

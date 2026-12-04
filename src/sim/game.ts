@@ -158,31 +158,18 @@ export interface PlayerInput {
   aim?: number;
 }
 
-/**
- * `start` is where the player begins: 'home' puts them on the beach of the home
- * island with their ship berthed at the pier; a point puts them at the helm of
- * their ship at that spot, under sail (used by tests and debugging).
- */
-export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 'home', cls: ShipClass = BRIG): Game {
-  const atHome = start === 'home';
-  const berth = atHome ? berthPose(HOME.harbor.berths[0], cls) : start;
-  const player = createShip(berth.x, berth.y, 0, cls);
-  player.owner = 0;
-  if (atHome) {
-    // The ship starts tied up in the home harbour (if it fits the berth).
-    player.heading = HOME.harbor.berths[0].heading;
-    player.sailNotch = 0;
-    if (cls.length <= HOME.harbor.berths[0].maxLength) moor(player, HOME.harbor, 0, true);
-  }
+/** A world with nobody in it yet. Players arrive through `addPlayer`. */
+export function createWorld(seed = 1): Game {
+  // Until the viewpoint leaves `Game` (docs/ecs-plan.md, change 4), it is somebody who is not in the world.
+  const player = createShip(0, 0, 0, BRIG);
   const character = createCharacter(player);
-  addItem(character.pack, 'grenade', STARTING_GRENADES);
-  const local: Player = { id: 0, name: 'You', ship: player, character, input: { turn: 0 }, kills: 0 };
+  const local: Player = { id: 0, name: 'Nobody', ship: player, character, input: { turn: 0 }, kills: 0 };
   const game: Game = {
     time: 0,
-    players: [local],
+    players: [],
     local,
     player,
-    ships: [player],
+    ships: [],
     balls: [],
     shots: [],
     grenades: [],
@@ -201,22 +188,7 @@ export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 
     character,
   };
   syncWorld(game);
-  // Enough in the hold to try building: a few chests and a small harbour.
-  if (atHome) {
-    addItem(player.hold, 'timber', 24);
-    addItem(player.hold, 'iron', 8);
-  }
   for (let i = 0; i < game.monsterSpawns.length; i++) spawnMonster(game, i);
-  if (atHome) {
-    const c = game.character;
-    c.aboard = false;
-    c.atHelm = false;
-    c.x = HOME.spawn.x;
-    c.y = HOME.spawn.y;
-    c.vx = 0;
-    c.vy = 0;
-    c.facing = HOME.spawn.facing;
-  }
   // Start with one of each so every class is on show.
   for (const cls of ENEMY_CLASSES) spawnEnemy(game, cls);
   return game;
@@ -462,13 +434,6 @@ export function addShip(game: Game, who: Player, cls: ShipClass = BRIG): Ship {
 export function removePlayer(game: Game, who: Player): void {
   game.players = game.players.filter((p) => p !== who);
   game.ships = game.ships.filter((s) => s.owner !== who.id);
-}
-
-/** A world with nobody in it yet, for a server. Players arrive through `addPlayer`. */
-export function createWorld(seed = 1): Game {
-  const game = createGame(seed);
-  removePlayer(game, game.local);
-  return game;
 }
 
 /** A player's sunk ship comes back at home, empty. If they went down with her, they wash up on the beach. */
@@ -761,11 +726,9 @@ function respawnEnemies(game: Game, dt: number): void {
 
 /**
  * One step of the whole world: everything that happens in it, in the order it happens.
- * `input` is the local player's controls (a single-player client); a server passes
- * null and sets each `player.input`.
+ * Each player's controls are whatever was last put in their `input`.
  */
-export function stepGame(game: Game, input: PlayerInput | null, dt: number): void {
-  if (input) game.local.input = input;
+export function stepGame(game: Game, dt: number): void {
   game.player = game.local.ship;
 
   stepShips(game, dt);

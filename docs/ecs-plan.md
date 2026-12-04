@@ -1,6 +1,6 @@
 # Entities, components and systems: implementation plan
 
-Written 2026-12-04. Changes 1 and 2 are done. Nothing else has been started.
+Written 2026-12-04. Changes 1 to 3 are done. Nothing else has been started.
 
 ## Goal
 
@@ -329,7 +329,7 @@ These make the later changes smaller, and each is worth having on its own.
 
 1. **The tick as an honest list.** Done. Every system in a tick is a line in `stepGame`; `stepLand` is gone.
 2. **Name `who` everywhere.** Done. No rule function defaults to `game.local`; the client and `sim-check.ts` pass their player.
-3. **Checks build the world as the server does.** `sim-check.ts` uses `createWorld` and `addPlayer`. `createGame`'s single-player path and `stepGame`'s `input` argument go.
+3. **Checks build the world as the server does.** Done. The checks get their world from `soloGame` in `scripts/solo.ts`, which uses `createWorld` and `addPlayer`. `createGame` and `stepGame`'s `input` argument are gone.
 4. **Split `World` from `Game`.** The client keeps its player id in its state and reads through `view.ts`. `decode` returns a `World` and invents nothing.
 5. **Commands wait for the tick.** The server queues them; `applyCommands` is the first line of `stepGame`. One guard around the tick saves the world before the server stops on an error.
 6. **Harbours on the world.** `HARBORS`, `PIERS` and `syncWorld` go; `onLand`, `dockCheck` and `collideShip` are handed what they need. `world.ts` is moved to `islands.ts`.
