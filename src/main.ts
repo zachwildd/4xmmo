@@ -47,7 +47,7 @@ function run(order: Order): void {
 }
 
 /** Play what has just happened in the world, and the sea. You hear from your ship while aboard her, and from yourself otherwise. */
-function hear(game: Game, events: GameEvent[]): void {
+function playSounds(game: Game, events: GameEvent[]): void {
   const ears = game.character.aboard ? game.player : game.character;
   for (const e of events) sound.event(e, ears);
   sound.ambient(game);
@@ -73,7 +73,7 @@ function frame(now: number): void {
   // Out: the only place anything is sent, played or drawn.
   for (const order of orders) run(order);
   connection.input(readInput(state), now);
-  hear(world, input.events);
+  playSounds(world, input.events);
   updateScenery(scenery, world, input.events, state.dt);
   drawScene(ctx, state, scenery);
   buttons = drawHud(ctx, state);
