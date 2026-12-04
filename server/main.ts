@@ -84,7 +84,11 @@ function restore(game: Game, p: Player, saved: SavedPlayer): void {
   c.hp = Math.max(1, Math.min(c.maxHp, saved.character.hp));
 }
 
-export async function startServer(port: number, store: Store): Promise<Server> {
+/**
+ * `onCrash` is what to do once the rules have failed and the world has been saved:
+ * by default, stop the process so that whatever runs the server can start it again.
+ */
+export async function startServer(port: number, store: Store, onCrash: () => void = () => process.exit(1)): Promise<Server> {
   await store.init();
   const game = createWorld(Date.now() % 2 ** 31);
   const world = await store.loadWorld();
@@ -189,6 +193,18 @@ export async function startServer(port: number, store: Store): Promise<Server> {
     return saving;
   }
 
+  /** The rules have thrown part-way through a step. Step no further, keep what players have, and stop. */
+  async function crash(error: unknown): Promise<void> {
+    console.error('the world stopped on an error in the rules:', error);
+    clearInterval(timer);
+    try {
+      await save();
+    } catch (e) {
+      console.error('and could not be saved:', e);
+    }
+    onCrash();
+  }
+
   // Fixed-step loop: catch up on however many ticks are due; snapshots go out at their own rate.
   const dt = 1 / TICK_HZ;
   const every = TICK_HZ / SNAPSHOT_HZ;
@@ -202,7 +218,12 @@ export async function startServer(port: number, store: Store): Promise<Server> {
     last = now;
     while (owed >= dt) {
       owed -= dt;
-      stepGame(game, dt);
+      try {
+        stepGame(game, dt);
+      } catch (e) {
+        void crash(e);
+        return;
+      }
       tick++;
       // Hand out what happened: to the one it concerns, or to everyone.
       for (const e of game.events) for (const s of sessions.values()) if (e.to === undefined || e.to === s.player.id) s.events.push(e);

@@ -224,6 +224,27 @@ const b = await connect('Bart');
   for (const c of [extra, ...crowd]) c.ws.close();
 }
 
+// --- An error in the rules ---------------------------------------------------------
+{
+  const kept = new MemoryStore();
+  let stopped = false;
+  const doomed = await startServer(PORT + 1, kept, () => { stopped = true; });
+  doomed.game.nextId = 4242;
+  // Something the rules cannot step: the next tick throws.
+  (doomed.game.ships as unknown[]).push(null);
+  const said: unknown[] = [];
+  const error = console.error;
+  console.error = (...args) => said.push(args);
+  await sleep(200);
+  console.error = error;
+  const at = doomed.game.time;
+  await sleep(100);
+  const saved = await kept.loadWorld();
+  check('an error in the rules stops the world, saves it, and says so', stopped && doomed.game.time === at && saved?.nextId === 4242 && said.length === 1, `stopped: ${stopped}; the clock stood still: ${doomed.game.time === at}; saved: ${saved?.nextId === 4242}; ${said.length} error reported`);
+  doomed.game.ships.pop();
+  await doomed.close();
+}
+
 await sleep(200);
 await server.close();
 await store.close();
