@@ -103,7 +103,7 @@ const worldLayer: Layer = {
         // nothing to hold for, so it acts at once.
         if (game.character.aboard) return step(startHold(s, 'KeyF'));
         if (s.container) return step(closeContainer(s));
-        if (nearContainer(game) && !keyAction(game)) return step(openContainer(s), { play: 'open' });
+        if (nearContainer(game, game.local) && !keyAction(game, game.local)) return step(openContainer(s), { play: 'open' });
         return step(s, { send: { c: 'interact' } });
     }
     return step(s);

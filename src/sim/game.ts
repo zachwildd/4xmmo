@@ -304,7 +304,7 @@ function spawnEnemy(game: Game, cls: ShipClass = pickClass(game)): void {
 /** What holding F would do right now. */
 export type HoldAction = 'dock' | 'cast-off' | 'overboard' | 'refused';
 
-export function holdAction(game: Game, who: Player = game.local): HoldAction | null {
+export function holdAction(game: Game, who: Player): HoldAction | null {
   const c = who.character;
   if (!c.aboard) return null;
   if (!c.atHelm) return 'overboard';
@@ -315,7 +315,7 @@ export function holdAction(game: Game, who: Player = game.local): HoldAction | n
 }
 
 /** Carry out the hold-F action: dock, cast off, or jump overboard. */
-export function holdInteract(game: Game, who: Player = game.local): HoldAction | null {
+export function holdInteract(game: Game, who: Player): HoldAction | null {
   const action = holdAction(game, who);
   const ship = who.ship;
   if (action === 'overboard') goOverboard(who.character, ship);
@@ -352,7 +352,7 @@ export function crewed(game: Game, ship: Ship): boolean {
 }
 
 /** The ship of theirs a player in the water or ashore could climb aboard right now: the nearest in reach. */
-export function boardable(game: Game, who: Player = game.local): Ship | null {
+export function boardable(game: Game, who: Player): Ship | null {
   let best: Ship | null = null;
   let bestD = Infinity;
   for (const s of game.ships) {
@@ -367,7 +367,7 @@ export function boardable(game: Game, who: Player = game.local): Ship | null {
 }
 
 /** What pressing the interact key would do right now. */
-export function action(game: Game, who: Player = game.local): Action | null {
+export function action(game: Game, who: Player): Action | null {
   const c = who.character;
   if (c.aboard) return availableAction(c, who.ship);
   return boardable(game, who) ? 'board' : null;
@@ -382,7 +382,7 @@ export function board(game: Game, who: Player, ship: Ship): boolean {
   return true;
 }
 
-export function interact(game: Game, who: Player = game.local): Action | null {
+export function interact(game: Game, who: Player): Action | null {
   if (who.character.aboard) return characterInteract(who.character, who.ship);
   const ship = boardable(game, who);
   return ship && board(game, who, ship) ? 'board' : null;

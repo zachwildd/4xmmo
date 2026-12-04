@@ -319,7 +319,7 @@ function giveBack(game: Game, s: Structure, items: Cost): void {
 // --- Using storage ------------------------------------------------------------------
 
 /** The built chest or storehouse the player is standing at, if any. */
-export function nearContainer(game: Game, who: Player = game.local): Structure | null {
+export function nearContainer(game: Game, who: Player): Structure | null {
   const c = who.character;
   if (c.aboard || c.swimming) return null;
   let best: Structure | null = null;
@@ -340,7 +340,7 @@ export function nearContainer(game: Game, who: Player = game.local): Structure |
  * its whole area, so it loads and unloads the player's ship when she lies
  * stopped anywhere in it; otherwise, and for a chest, it is the player's pack.
  */
-export function counterpart(game: Game, s: Structure, who: Player = game.local): { storage: Storage; name: string } {
+export function counterpart(game: Game, s: Structure, who: Player): { storage: Storage; name: string } {
   const range = STRUCTURES[s.kind].supplyRange;
   // The ship they sail if she is in reach, otherwise any other of theirs that is.
   const theirs = [who.ship, ...game.ships.filter((o) => o.owner === who.id && o !== who.ship)];

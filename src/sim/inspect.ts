@@ -296,7 +296,7 @@ export function pickAt(game: Game, x: number, y: number, slop = 0): Ref | null {
 }
 
 /** Everything the detail view shows about a thing, or null if it no longer exists. */
-export function inspect(game: Game, ref: Ref, who: Player = game.local): { info: Info; actions: ActionDef[] } | null {
+export function inspect(game: Game, ref: Ref, who: Player): { info: Info; actions: ActionDef[] } | null {
   const r = resolve(game, ref);
   if (!r) return null;
   const b = r.kind.bounds(game, r.e);
@@ -315,7 +315,7 @@ export function inspect(game: Game, ref: Ref, who: Player = game.local): { info:
 }
 
 /** Carry out one of the actions `inspect` offered. */
-export function act(game: Game, ref: Ref, id: string, who: Player = game.local): ActResult {
+export function act(game: Game, ref: Ref, id: string, who: Player): ActResult {
   const r = resolve(game, ref);
   if (!r) return { deselect: true };
   if (!r.kind.actions(game, r.e, who).some((a) => a.id === id && a.enabled)) return {};

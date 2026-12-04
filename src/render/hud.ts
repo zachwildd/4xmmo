@@ -89,10 +89,10 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
     }
   }
   // Say what F will do, except at the helm where the help bar already covers it.
-  const action = keyAction(game);
+  const action = keyAction(game, game.local);
   // While F is being held, show the jump filling up instead.
   // Holding F does something different by a harbour: say what, or why it can't.
-  const holdDoes = holdAction(game);
+  const holdDoes = holdAction(game, game.local);
   const check = c.atHelm ? dockCheck(game.ships, ship) : null;
   let holdLabel = ACTION_LABEL.overboard;
   if (holdDoes === 'cast-off') holdLabel = `Cast off from ${getHarbor(ship.mooring!.harbor)?.name ?? 'harbour'}`;
@@ -104,7 +104,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   else if (holdDoes === 'dock' || holdDoes === 'cast-off') drawPrompt(ctx, w / 2, h - 72, 'F', `Hold to ${holdLabel[0].toLowerCase()}${holdLabel.slice(1)}`);
   else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
 
-  const box = !c.aboard ? nearContainer(game) : null;
+  const box = !c.aboard ? nearContainer(game, game.local) : null;
   if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 72, 'F', `Open ${STRUCTURES[box.kind].name.toLowerCase()}`);
   // The panels say where their buttons are as they draw them.
   const buttons: Button[] = [];
@@ -331,7 +331,7 @@ function drawFootPanel(
 // the whole stack, or use the buttons to move everything.
 
 function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game: Game, s: Structure, buttons: Button[]): void {
-  const other = counterpart(game, s);
+  const other = counterpart(game, s, game.local);
   const sides = [
     { name: other.name, storage: other.storage, to: s.storage! },
     { name: STRUCTURES[s.kind].name, storage: s.storage!, to: other.storage },

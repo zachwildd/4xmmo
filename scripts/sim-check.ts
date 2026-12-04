@@ -256,7 +256,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   check('character rides at the helm', c.aboard && c.atHelm && hullK() < 1, `${Math.hypot(c.x - ship.x, c.y - ship.y).toFixed(1)} m from midships`);
 
   // Leave the wheel and walk about while the ship sails on, turning hard beforehand so the deck is moving under them.
-  const left = interact(g);
+  const left = interact(g, g.local);
   let maxK = 0, minSpeed = 99, reachedBow = 0;
   for (let i = 0; i < 20 / STEP; i++) {
     // Walk a square in screen directions: the ship is under way the whole time.
@@ -296,19 +296,19 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       stepGame(g, { turn: 0, moveX: dx * fx - dy * fy, moveY: dx * fy + dy * fx }, STEP);
       t += STEP;
     }
-    const took = interact(g);
+    const took = interact(g, g.local);
     stepGame(g, { turn: 1 }, STEP);
     check('walk back to the wheel and take it', took === 'take-helm' && c.atHelm && ship.rudder > 0, `after ${t.toFixed(1)} s`);
   }
 
   // Leave again, walk to the starboard rail and jump.
-  interact(g);
+  interact(g, g.local);
   for (let i = 0; i < 3 / STEP; i++) {
     const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
     stepGame(g, { turn: 0, moveX: -fy, moveY: fx }, STEP);
   }
   const sideBefore = local().ly;
-  const r1 = interact(g);
+  const r1 = interact(g, g.local);
   const beside = Math.hypot(c.x - ship.x, c.y - ship.y);
   check('jumping from the starboard rail lands in the water to starboard', r1 === 'overboard' && !c.aboard && c.swimming && sideBefore > 1 && local().ly > ship.cls.beam / 2, `${beside.toFixed(1)} m from midships`);
 
@@ -319,9 +319,9 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
   // Swim far away: can't board. Swim back: can, and with the wheel free you take it straight away.
   for (let i = 0; i < 10 / STEP; i++) stepGame(g, { turn: 0, moveX: 1, moveY: 0 }, STEP);
-  const far = interact(g);
+  const far = interact(g, g.local);
   let t = 0;
-  while (interact(g) !== 'board' && t < 60) {
+  while (interact(g, g.local) !== 'board' && t < 60) {
     stepGame(g, { turn: 0, moveX: ship.x - c.x, moveY: ship.y - c.y }, STEP);
     t += STEP;
   }
@@ -714,7 +714,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       stepGame(g, { turn: 0, moveX: (HOME.pier.x1 - c.x) * 20, moveY: HOME.pier.y1 - c.y }, STEP);
       t += STEP;
     }
-    interact(g);
+    interact(g, g.local);
     check('boarding stows loot in the hold but keeps the weapon', c.atHelm && (g.player.hold.items.crabmeat ?? 0) === meat && !c.pack.items.crabmeat && c.pack.items.cutlass === 1, `hold ${storageUsed(g.player.hold)}, pack ${storageUsed(c.pack)}`);
   }
 
@@ -833,25 +833,25 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   // Out at sea, holding F is still the jump overboard.
   {
     const g = createGame(1, SPAWN);
-    check('away from a harbour, holding F jumps overboard', dockCheck(g.ships, g.player) === null && holdAction(g) === 'overboard', `hold action: ${holdAction(g)}`);
+    check('away from a harbour, holding F jumps overboard', dockCheck(g.ships, g.player) === null && holdAction(g, g.local) === 'overboard', `hold action: ${holdAction(g, g.local)}`);
   }
 
   // Close in, hold F: the ship is hauled into the nearest berth that fits and held there.
   {
     const far = approach(BRIG, DOCK_RANGE + 10);
     const g = approach();
-    const offered = holdAction(g);
-    holdInteract(g);
+    const offered = holdAction(g, g.local);
+    holdInteract(g, g.local);
     run(g, DOCK_TIME + 0.5);
     const p = g.player;
     const pose = berthPose(H.berths[p.mooring?.berth ?? 0], p.cls);
     const off = Math.hypot(p.x - pose.x, p.y - pose.y);
-    check('a ship in range docks with a hold of F and ends up lying in a berth', holdAction(far) === 'overboard' && offered === 'dock' && p.mooring?.berth === 2 && p.mooring.t === 1 && off < 1e-6 && g.character.atHelm && g.events.some((e) => e.type === 'docked'), `offered ${offered}; berth ${p.mooring?.berth}, ${off.toFixed(2)} m from its place; out of range offers ${holdAction(far)}`);
+    check('a ship in range docks with a hold of F and ends up lying in a berth', holdAction(far, far.local) === 'overboard' && offered === 'dock' && p.mooring?.berth === 2 && p.mooring.t === 1 && off < 1e-6 && g.character.atHelm && g.events.some((e) => e.type === 'docked'), `offered ${offered}; berth ${p.mooring?.berth}, ${off.toFixed(2)} m from its place; out of range offers ${holdAction(far, far.local)}`);
 
     // Cast off and sail away; the berth is free again.
     const before = freeBerths(g.ships, H);
-    const second = holdAction(g);
-    holdInteract(g);
+    const second = holdAction(g, g.local);
+    holdInteract(g, g.local);
     p.sailNotch = 3;
     run(g, 10);
     const gone = Math.hypot(p.x - pose.x, p.y - pose.y);
@@ -863,8 +863,8 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const sloop = approach(SLOOP);
     const galleon = approach(GALLEON);
     const gCheck = dockCheck(galleon.ships, galleon.player);
-    holdInteract(galleon);
-    holdInteract(sloop);
+    holdInteract(galleon, galleon.local);
+    holdInteract(sloop, sloop.local);
     const brig = approach();
     fill(brig, 0); fill(brig, 2); // both long berths taken, short ones free
     const bCheck = dockCheck(brig.ships, brig.player);
@@ -878,8 +878,8 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const g = approach(SLOOP);
     const hulks = H.berths.map((_, i) => fill(g, i));
     const full = dockCheck(g.ships, g.player);
-    const offered = holdAction(g);
-    holdInteract(g);
+    const offered = holdAction(g, g.local);
+    holdInteract(g, g.local);
     const refused = !g.player.mooring;
     hulks[3].sinking = 0.1; // one of them goes down at its berth
     const after = dockCheck(g.ships, g.player);
@@ -988,7 +988,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     check('a harbour is built once the ship lies off the site', waited && s.built && !!h && h.berths.length === 2 && HARBORS.length === 2 && afterBuild.timber === 16 && afterBuild.iron === 6, `hold after: ${afterBuild.timber} timber, ${afterBuild.iron} iron; ${HARBORS.length} harbours in the world`);
 
     const offer = dockCheck(g.ships, g.player);
-    holdInteract(g);
+    holdInteract(g, g.local);
     run(g, DOCK_TIME + 0.5);
     const berth = g.player.mooring?.berth;
     const lying = { x: g.player.x, y: g.player.y };
@@ -1038,7 +1038,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   check('a storehouse is built from the ship and starts empty', house.built && house.storage?.capacity === 2500 && storageUsed(house.storage) === 0 && plannedSupplies === 0 && (hold.items.timber ?? 0) === 14, `capacity ${house.storage?.capacity}; hold left with ${hold.items.timber} timber, ${hold.items.iron} iron`);
 
   // With the ship lying in its area, the storehouse trades with the hold; otherwise with the pack.
-  const other = counterpart(g, house);
+  const other = counterpart(g, house, g.local);
   for (const st of storageStacks(hold)) transfer(hold, house.storage!, st.id, st.qty);
   const stored = { timber: house.storage!.items.timber ?? 0, iron: house.storage!.items.iron ?? 0 };
   check('a storehouse unloads a ship lying anywhere in its area', other.storage === hold && storageUsed(hold) === 0 && stored.timber === 14 && stored.iron === 6, `took ${stored.timber} timber and ${stored.iron} iron from a ship ${Math.hypot(g.player.x - house.x, g.player.y - house.y).toFixed(0)} m away`);
@@ -1065,14 +1065,14 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
   // Opening it: only when standing at it, and with the pack when no ship lies in reach.
   const c = g.character;
-  const away = nearContainer(g);
+  const away = nearContainer(g, g.local);
   c.x = house.x; c.y = house.y + 5;
-  const at = nearContainer(g);
+  const at = nearContainer(g, g.local);
   g.character.aboard = true; g.character.atHelm = true;
   castOff(g.player); g.player.sailNotch = 3;
   run(g, 3);
   g.character.aboard = false; g.character.atHelm = false;
-  check('a container opens only when you stand at it, and trades with your pack when no ship is stopped in reach', away === null && at === house && counterpart(g, house).storage === c.pack, `counterpart with the ship under way: ${counterpart(g, house).name}`);
+  check('a container opens only when you stand at it, and trades with your pack when no ship is stopped in reach', away === null && at === house && counterpart(g, house, g.local).storage === c.pack, `counterpart with the ship under way: ${counterpart(g, house, g.local).name}`);
 }
 
 // --- Inspecting things --------------------------------------------------------------
@@ -1092,28 +1092,28 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   check('a click finds monsters, loot, ships, structures and the home harbour alike', kinds === 'monster, drop, ship, ship, structure, structure, nothing' && picks[0]?.id === m.id && picks[3]?.id === g.player.id && picks[5]?.id === home.id, kinds);
 
   // Every kind describes itself in the same shape, with its distance.
-  const all = picks.slice(0, 6).map((r) => inspect(g, r!)!);
+  const all = picks.slice(0, 6).map((r) => inspect(g, r!, g.local)!);
   const titled = all.every((v) => v.info.title.length > 0 && v.info.r > 0 && v.info.lines.some((l) => l.t === 'text' && l.left === 'Distance'));
-  const enemyInfo = inspect(g, { kind: 'ship', id: enemy.id })!;
+  const enemyInfo = inspect(g, { kind: 'ship', id: enemy.id }, g.local)!;
   const hidden = enemyInfo.info.lines.some((l) => l.t === 'text' && l.left.startsWith('Cargo unknown'));
   check('everything describes itself the same way, and strangers keep their secrets', titled && hidden && all[0].info.title === m.kind.name && all[5].info.title === 'Home Harbour', all.map((v) => v.info.title).join(' | '));
 
   // Actions are offered as data and carried out by id.
-  const ghostActs = inspect(g, picks[4]!)!.actions.map((a) => a.id).join(',');
-  const homeActs = inspect(g, picks[5]!)!.actions;
-  const result = act(g, picks[4]!, 'cancel');
-  const gone = inspect(g, picks[4]!) === null && !g.structures.includes(chest);
-  const refused = act(g, picks[5]!, 'remove');
+  const ghostActs = inspect(g, picks[4]!, g.local)!.actions.map((a) => a.id).join(',');
+  const homeActs = inspect(g, picks[5]!, g.local)!.actions;
+  const result = act(g, picks[4]!, 'cancel', g.local);
+  const gone = inspect(g, picks[4]!, g.local) === null && !g.structures.includes(chest);
+  const refused = act(g, picks[5]!, 'remove', g.local);
   check('actions come as data and are carried out by id; ones not on offer do nothing', ghostActs === 'cancel' && result.deselect === true && gone && homeActs.some((a) => a.id === 'remove' && !a.enabled) && refused.deselect === undefined && g.structures.includes(home) && !home.demolish, `ghost offers: ${ghostActs}; home harbour: "${homeActs.find((a) => a.id === 'remove')?.label}"`);
 
   // A storehouse offers to open only when you stand at it, and opening is handed back to the client.
   const house = placeGhost(g, 'storehouse', 350, 440)!;
   for (let i = 0; i < 6 / STEP; i++) stepGame(g, { turn: 0 }, STEP);
   const ref = { kind: 'structure' as const, id: house.id };
-  const farOpen = inspect(g, ref)!.actions.find((a) => a.id === 'open');
+  const farOpen = inspect(g, ref, g.local)!.actions.find((a) => a.id === 'open');
   c.x = house.x; c.y = house.y + 5;
-  const nearOpen = inspect(g, ref)!.actions.find((a) => a.id === 'open');
-  check('what is on offer depends on where you stand', farOpen?.enabled === false && nearOpen?.enabled === true && act(g, ref, 'open').open === house && inspect(g, ref)!.actions.some((a) => a.id === 'upgrade' && !!a.note), `far: "${farOpen?.label}"; near: "${nearOpen?.label}"`);
+  const nearOpen = inspect(g, ref, g.local)!.actions.find((a) => a.id === 'open');
+  check('what is on offer depends on where you stand', farOpen?.enabled === false && nearOpen?.enabled === true && act(g, ref, 'open', g.local).open === house && inspect(g, ref, g.local)!.actions.some((a) => a.id === 'upgrade' && !!a.note), `far: "${farOpen?.label}"; near: "${nearOpen?.label}"`);
 }
 
 // --- Starting at home ----------------------------------------------------------------
@@ -1140,7 +1140,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   }
   const onPier = !nearIsland(c.x, c.y, 0) && onLand(c.x, c.y);
   check('can walk down the pier without getting wet', wet === 0 && t < 30, `reached boarding range in ${t.toFixed(1)} s`);
-  const boarded = interact(g);
+  const boarded = interact(g, g.local);
   check('boards from the pier and takes the helm', onPier && boarded === 'board' && c.atHelm, `action ${boarded}`);
 
   // Jumping from the helm should land on the pier, not in the water on the far side.
@@ -1148,7 +1148,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   check('going overboard at the berth steps onto the pier', !c.swimming && onLand(c.x, c.y), c.swimming ? 'landed in the water' : 'landed dry');
 
   // Sail out, come back and ram the pier side-on: the ship must not pass through it.
-  interact(g);
+  interact(g, g.local);
   ship.x = HOME.pier.x1 + 60; ship.y = HOME.pier.y1 - 20; ship.heading = Math.PI; ship.sailNotch = 3;
   let minGap = 99;
   for (let i = 0; i < 30 / STEP; i++) {
@@ -1185,13 +1185,13 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   check('a ship with nobody aboard lies where she was left', Math.hypot(sloop.x - sloopAt.x, sloop.y - sloopAt.y) < 1 && shipSpeed(brig) > 3 && strangers === g.maxEnemies, `the sloop moved ${Math.hypot(sloop.x - sloopAt.x, sloop.y - sloopAt.y).toFixed(2)} m while the brig made ${shipSpeed(brig).toFixed(1)} m/s; ${strangers} enemy ships`);
 
   // Over the side, across to the sloop, and up: now the sloop answers the helm and the brig is the one left.
-  interact(g);
+  interact(g, g.local);
   goOverboard(c, brig);
   beside(g.ships.find((s) => s.owner === null)!);
-  const stranger = action(g);
+  const stranger = action(g, g.local);
   beside(sloop);
-  const offered = action(g);
-  interact(g);
+  const offered = action(g, g.local);
+  interact(g, g.local);
   const took = me.ship === sloop && g.player === sloop && c.aboard && c.atHelm;
   sloop.sailNotch = 3;
   run(15, 1);
@@ -1202,7 +1202,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
   // She is told what is in every hold of hers, and each ship says whose it is.
   const seen = decode(JSON.parse(JSON.stringify(encode(g, me, 1, 0, [], true))), g.structures);
-  const far = inspect(g, { kind: 'ship', id: brig.id })!;
+  const far = inspect(g, { kind: 'ship', id: brig.id }, g.local)!;
   check('both ships are hers on the wire and in the detail view, cargo and all', seen.local.ship.id === sloop.id && seen.ships.filter((s) => s.owner === me.id).length === 2 && seen.ships.find((s) => s.id === brig.id)!.hold.items.timber === 5 && seen.player.hold.items.rum === 2 && far.info.title.startsWith('Your ship') && far.info.lines.some((l) => l.t === 'text' && l.left === 'Timber') && far.info.lines.some((l) => l.t === 'text' && l.right === 'Nobody aboard'), `${far.info.title}; brig's timber as seen over the wire: ${seen.ships.find((s) => s.id === brig.id)!.hold.items.timber}`);
 
   // Losing the ship she is not aboard leaves her where she is. Losing the one under her puts her on the beach.

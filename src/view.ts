@@ -50,13 +50,13 @@ export interface DetailView {
 /** The detail view to draw, or none if nothing is selected. */
 export function drawDetailView(s: State): DetailView | null {
   const ref = s.selected;
-  const found = ref && inspect(s.game, ref);
+  const found = ref && inspect(s.game, ref, s.game.local);
   return ref && found ? { ref, ...found } : null;
 }
 
 /** Where to ring whatever has its detail view open: around it, and never too small to see. None if nothing is selected. */
 export function selectionRing(s: State): { x: number; y: number; r: number } | null {
-  const found = s.selected && inspect(s.game, s.selected);
+  const found = s.selected && inspect(s.game, s.selected, s.game.local);
   if (!found) return null;
   return { x: found.info.x, y: found.info.y, r: Math.max(found.info.r, 10 / s.cam.zoom) };
 }
