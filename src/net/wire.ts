@@ -1,3 +1,5 @@
+import { aged } from '../sim/grenades.ts';
+import type { Grenade } from '../sim/grenades.ts';
 import type { Character } from '../sim/character.ts';
 import { ENEMY_CLASSES } from '../sim/classes.ts';
 import type { ShipClass } from '../sim/classes.ts';
@@ -77,6 +79,7 @@ export interface Snapshot {
   ships: WireShip[];
   balls: Ball[];
   shots: Shot[];
+  grenades: Grenade[];
   drops: Drop[];
   monsters: WireMonster[];
   /** Sent only when something built or planned has changed; otherwise keep what you have. */
@@ -109,6 +112,7 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     ships: game.ships.map(({ hold: _hold, ...s }) => ({ ...s, cls: s.cls.name })),
     balls: game.balls,
     shots: game.shots,
+    grenades: game.grenades,
     drops: game.drops,
     monsters: game.monsters.map((m) => ({ ...m, kind: m.kind.name })),
     structures: withStructures ? game.structures : undefined,
@@ -141,8 +145,7 @@ export function decode(snap: Snapshot, structures: Structure[]): Game {
     ships,
     balls: snap.balls,
     shots: snap.shots,
-    // Not sent yet.
-    grenades: [],
+    grenades: snap.grenades,
     events: [],
     ai: new Map(),
     rng: Math.random,
@@ -171,6 +174,7 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
   const dropsA = new Map(a.drops.map((d) => [d.id, d]));
   const playersA = new Map(a.players.map((p) => [p.id, p]));
   const shotsA = new Map(a.shots.map((s) => [s.id, s]));
+  const grenadesA = new Map(a.grenades.map((g) => [g.id, g]));
   return {
     ...b,
     ships: b.ships.map((s) => {
@@ -200,6 +204,12 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
       if (p) return { ...s, x: mix(p.x, s.x, t), y: mix(p.y, s.y, t), age: mix(p.age, s.age, t) };
       const back = Math.max(sinceB, -s.age);
       return { ...s, x: s.x + s.vx * back, y: s.y + s.vy * back, age: s.age + back };
+    }),
+    // A grenade's place follows from how long it has been in the air, so only that is worked out:
+    // between the two pictures of it, or wound back from the later one, but not into the hand.
+    grenades: b.grenades.map((g) => {
+      const p = grenadesA.get(g.id);
+      return aged(g, p ? mix(p.age, g.age, t) : g.age + sinceB);
     }),
     // Cannon shot has no identity, so it is carried along its own path to the same moment.
     balls: b.balls.map((ball) => ({ ...ball, x: ball.x + ball.vx * sinceB, y: ball.y + ball.vy * sinceB })),

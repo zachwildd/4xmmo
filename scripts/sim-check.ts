@@ -1281,6 +1281,18 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   run(g, 1);
   check('a grenade that goes off on the pier hurts the ship moored beside it, the thrower\'s own included', beside && ashore && count(g, 'explode') === 1 && g.player.hp < g.player.maxHp, `pier spot ${beside ? 'beside' : 'NOT beside'} her hull; thrown: ${ashore}; ship on ${g.player.hp}/${g.player.maxHp}`);
 
+  // Online, a grenade is drawn between the two latest pictures of it, and one just thrown never appears behind the hand.
+  const net = atSea();
+  throwGrenade(net.g, net.me, net.hulk.x, net.hulk.y);
+  run(net.g, 0.2);
+  const s1 = structuredClone(encode(net.g, net.me, 1, 0, [], false));
+  run(net.g, 0.05);
+  const s2 = structuredClone(encode(net.g, net.me, 2, 0, [], false));
+  const mid = between(s1, s2, 0.5, -0.025).grenades[0];
+  const fresh = between({ ...s1, grenades: [] }, s1, 0, -5).grenades[0];
+  const seen = decode(s2, []).grenades.length;
+  check('a grenade in flight reaches the client and is drawn half-way between two snapshots', seen === 1 && Math.abs(mid.x - (s1.grenades[0].x + s2.grenades[0].x) / 2) < 1e-9 && fresh.age === 0 && fresh.x === fresh.x0, `client sees ${seen}; half-way at ${(mid.x - mid.x0).toFixed(2)} m out (snapshots at ${(s1.grenades[0].x - mid.x0).toFixed(2)} and ${(s2.grenades[0].x - mid.x0).toFixed(2)}); wound back too far: ${(fresh.x - fresh.x0).toFixed(2)} m out`);
+
   // Coming aboard, the grenades stay in your pockets.
   const b = atSea();
   check('grenades stay on you aboard', b.c.aboard && b.c.pack.items.grenade === STARTING_GRENADES, `aboard with ${b.c.pack.items.grenade}`);
