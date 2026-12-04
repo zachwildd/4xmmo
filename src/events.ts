@@ -1,4 +1,4 @@
-import { cancelGestures, closeContainer, completeHolds, endHold, enterBuild, keyDown, keyUp, leaveBuild, moveMouse, openContainer, pickTool, release, resize, say, select, startHold, zoomBy } from './actions.ts';
+import { cancelGestures, closeContainer, completeHolds, pickPiece, showMenu, endHold, enterBuild, keyDown, keyUp, leaveBuild, moveMouse, openContainer, pickTool, release, resize, say, select, startHold, zoomBy } from './actions.ts';
 import { buttonAt } from './buttons.ts';
 import { offer } from './layers.ts';
 import { hasJob, structureAt } from './sim/structures.ts';
@@ -42,8 +42,13 @@ export function bind(s: State): void {
   window.addEventListener('mousemove', (e) => moveMouse(s, e));
   s.dom.canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    if (!s.build) return;
     moveMouse(s, e);
+    // With the hammer in hand, a right click opens its list of pieces, or puts it away.
+    if (!s.build && s.hand === 'hammer') {
+      showMenu(s, !s.menu);
+      s.sound.play('click');
+    }
+    if (!s.build) return;
     // Right click calls off a plan; on nothing, it empties the hand.
     const { x, y } = pointerWorld(s);
     const there = structureAt(s.game, x, y);
@@ -55,7 +60,7 @@ export function bind(s: State): void {
     s.sound.unlock();
     if (e.button !== 0) return;
     // An open panel gets the click first if it lands on one of its buttons, whatever else is going on.
-    if ((s.selected || s.container) && pressButton(s, e.shiftKey)) {
+    if ((s.selected || s.container || s.menu) && pressButton(s, e.shiftKey)) {
       s.sound.play('click');
       return;
     }
@@ -117,6 +122,9 @@ function pressButton(s: State, shift: boolean): boolean {
   switch (press.do) {
     case 'deselect':
       select(s, null);
+      break;
+    case 'pick-piece':
+      pickPiece(s, press.piece);
       break;
     case 'act':
       // Opening a container is only a panel on this screen; everything else changes the world.

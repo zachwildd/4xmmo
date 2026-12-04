@@ -43,6 +43,7 @@ export function reconcile(s: State): void {
   if (!hasGrenade(s)) s.grenadeReady = false;
   // At the wheel or in the water there is nothing in hand, and a grenade is only in hand while there is one.
   if (!handsFree(s) || (s.hand === 'grenade' && !hasGrenade(s))) s.hand = 'weapon';
+  if (s.hand !== 'hammer') s.menu = false;
 }
 
 /**
@@ -172,11 +173,18 @@ export function attack(s: State): void {
 export function takeInHand(s: State, hand: Hand): void {
   s.hand = hand;
   s.attacking = false;
+  s.menu = false;
 }
 
-/** Choose what the hammer builds. */
+/** Choose what the hammer builds, which puts its list away. */
 export function pickPiece(s: State, piece: StructureKind): void {
   s.piece = piece;
+  s.menu = false;
+}
+
+/** Open the hammer's list of pieces, or put it away. It only opens with the hammer in hand. */
+export function showMenu(s: State, open: boolean): void {
+  s.menu = open && s.hand === 'hammer';
 }
 
 /** Take a grenade in hand, for the next click to throw. */

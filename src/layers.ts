@@ -1,4 +1,4 @@
-import { attack, closeContainer, takeInHand, leaveBuild, openContainer, pickTool, press, putAwayGrenade, readyGrenade, select, startHold } from './actions.ts';
+import { attack, closeContainer, showMenu, takeInHand, leaveBuild, openContainer, pickTool, press, putAwayGrenade, readyGrenade, select, startHold } from './actions.ts';
 import { TOOL_ORDER } from './render/hud.ts';
 import { action as keyAction } from './sim/game.ts';
 import { nearContainer } from './sim/structures.ts';
@@ -65,16 +65,24 @@ const buildLayer: Layer = {
   },
 };
 
-// With the hammer in hand, a click sets out the chosen piece where the mouse is. Escape puts the hammer away.
+// With the hammer in hand, a click sets out the chosen piece where the mouse is. A right click (see events.ts)
+// opens the list of pieces. Escape puts the hammer away.
 const hammerLayer: Layer = {
   active: (s) => s.hand === 'hammer',
   key(s, code) {
     if (code !== 'Escape') return false;
-    takeInHand(s, 'weapon');
+    // Escape puts the list away if it is open, and the hammer if not.
+    if (s.menu) showMenu(s, false);
+    else takeInHand(s, 'weapon');
     s.sound.play('click');
     return true;
   },
   click(s) {
+    // A click beside the open list only puts it away.
+    if (s.menu) {
+      showMenu(s, false);
+      return true;
+    }
     const { x, y } = pointerWorld(s);
     // The same test the rules will make, so the sound says whether it will take.
     s.sound.play(planAt(s.game, s.piece, x, y).ok ? 'place' : 'error');

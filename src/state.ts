@@ -64,6 +64,8 @@ export interface State {
   hand: Hand;
   /** What the hammer builds: the piece last chosen for it. */
   piece: StructureKind;
+  /** The hammer's list of pieces is open, to choose one from. */
+  menu: boolean;
 
   // What the player is in the middle of doing.
   /** When each held key went down. */
@@ -104,6 +106,7 @@ export function defaults(canvas: HTMLCanvasElement, help: HTMLElement, net: Conn
     press: null,
     hand: 'weapon',
     piece: 'chest',
+    menu: false,
     attacking: false,
     grenadeReady: false,
     keys: new Set(),

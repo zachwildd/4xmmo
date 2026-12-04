@@ -20,7 +20,8 @@ export function drawScene(s: State): void {
   const { cam, game, wakes, effects } = s;
   const { ctx } = s.dom;
   const { width: w, height: h, dpr } = s.viewport;
-  const build = buildView(s);
+  // No ghost under the hammer's open list of pieces.
+  const build = s.menu ? null : buildView(s);
   const selected = selectionRing(s);
   const thrown = throwView(s);
 

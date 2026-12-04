@@ -62,6 +62,9 @@ export function drawHud(
   /** The messages on screen, and the time on the clock they were stamped with. */
   toasts: Toast[] = [],
   now = 0,
+  /** With the hammer in hand: its piece where the cursor is, and whether its list of pieces is open. */
+  hammer: BuildView | null = null,
+  menu = false,
 ): Button[] {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = game.player;
@@ -122,6 +125,7 @@ export function drawHud(
   if (entering > 0.15) drawPrompt(ctx, w / 2, h - 72, 'B', 'Build mode', entering);
   drawJobs(ctx, w / 2, build ? 152 : 30, game);
   if (build) drawBuild(ctx, w, h, cam, game, build);
+  else if (hammer) drawHammer(ctx, w, h, cam, hammer, menu, buttons);
 
   drawCargo(ctx, w - 16 - 190, 204, ship.hold, c.pack);
   drawToasts(ctx, w / 2, h - 116, toasts, now);
@@ -579,21 +583,64 @@ function drawBuild(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Cam
     ctx.fillText(t.detail, x + 38, y + 34);
   });
 
-  // The note by the cursor.
-  if (build.note) {
-    const sx = (build.x - cam.x) * cam.zoom + w / 2;
-    const sy = (build.y - cam.y) * cam.zoom + h / 2;
-    ctx.font = `600 12px ${FONT}`;
-    const nw = ctx.measureText(build.note).width;
-    ctx.fillStyle = PANEL;
-    ctx.beginPath();
-    ctx.roundRect(sx + 16, sy + 14, nw + 16, 24, 6);
-    ctx.fill();
-    ctx.fillStyle = build.ok ? TEXT : BAD;
-    ctx.textAlign = 'left';
-    ctx.fillText(build.note, sx + 24, sy + 27);
-  }
+  drawCursorNote(ctx, w, h, cam, build);
   void game;
+}
+
+/** A note by the cursor saying why a click would do nothing, or what it would do. */
+function drawCursorNote(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Camera, build: BuildView): void {
+  if (!build.note) return;
+  const sx = (build.x - cam.x) * cam.zoom + w / 2;
+  const sy = (build.y - cam.y) * cam.zoom + h / 2;
+  ctx.font = `600 12px ${FONT}`;
+  ctx.textBaseline = 'middle';
+  const nw = ctx.measureText(build.note).width;
+  ctx.fillStyle = PANEL;
+  ctx.beginPath();
+  ctx.roundRect(sx + 16, sy + 14, nw + 16, 24, 6);
+  ctx.fill();
+  ctx.fillStyle = build.ok ? TEXT : BAD;
+  ctx.textAlign = 'left';
+  ctx.fillText(build.note, sx + 24, sy + 27);
+}
+
+/**
+ * The hammer in hand: a note by the cursor when the piece cannot go there, and, when its list
+ * is open, the pieces it can build with what each costs. A click on one chooses it.
+ */
+function drawHammer(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Camera, plan: BuildView, menu: boolean, buttons: Button[]): void {
+  if (!menu) return drawCursorNote(ctx, w, h, cam, plan);
+  const W = 280;
+  const ROW = 46;
+  const PAD = 10;
+  const H = 40 + BUILDABLE.length * ROW + PAD;
+  const x = w / 2 - W / 2;
+  const y = h / 2 - H / 2;
+  ctx.fillStyle = PANEL;
+  ctx.beginPath();
+  ctx.roundRect(x, y, W, H, 12);
+  ctx.fill();
+  buttons.push({ x, y, w: W, h: H, press: { do: 'nothing' } });
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = DIM;
+  ctx.font = `700 11px ${FONT}`;
+  ctx.fillText('BUILD WITH THE HAMMER', x + PAD + 4, y + 22);
+  BUILDABLE.forEach((kind, i) => {
+    const ry = y + 40 + i * ROW;
+    const on = plan.tool === kind;
+    ctx.fillStyle = on ? 'rgba(40, 110, 190, 0.95)' : 'rgba(255, 255, 255, 0.07)';
+    ctx.beginPath();
+    ctx.roundRect(x + PAD, ry, W - PAD * 2, ROW - 6, 8);
+    ctx.fill();
+    ctx.fillStyle = TEXT;
+    ctx.font = `700 13px ${FONT}`;
+    ctx.fillText(STRUCTURES[kind].name, x + PAD + 12, ry + 13);
+    ctx.fillStyle = on ? TEXT : DIM;
+    ctx.font = `11px ${FONT}`;
+    ctx.fillText(costText(STRUCTURES[kind].cost), x + PAD + 12, ry + 29);
+    buttons.push({ x: x + PAD, y: ry, w: W - PAD * 2, h: ROW - 6, press: { do: 'pick-piece', piece: kind } });
+  });
 }
 
 /** The harbour in range: its name and free berths, and in red why the ship can't dock, if it can't. */
