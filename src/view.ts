@@ -109,7 +109,7 @@ export interface ThrowView {
 
 /** The marks to draw for the grenade in hand, or none if there is not one. */
 export function throwView(s: State): ThrowView | null {
-  if (!s.grenadeReady) return null;
+  if (s.hand !== 'grenade') return null;
   const c = s.game.character;
   const mouse = pointerWorld(s);
   return { x: c.x, y: c.y, range: THROW_RANGE, at: landing(c, mouse.x, mouse.y), blast: BLAST_RADIUS };

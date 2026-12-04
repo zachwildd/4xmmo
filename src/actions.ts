@@ -33,14 +33,13 @@ export function takeWorld(s: State): boolean {
 
 /**
  * What is open has to still be there: walk away from a container, or lose it, and it closes,
- * and something that no longer exists deselects itself. A grenade in hand is put away
- * when there is none left to throw or nowhere to throw it from.
+ * and something that no longer exists deselects itself. What is in hand is put
+ * away when it can no longer be held.
  */
 export function reconcile(s: State): void {
   const at = nearContainer(s.game);
   s.container = s.container && at?.id === s.container.id ? at : null;
   if (s.selected && !inspect(s.game, s.selected)) s.selected = null;
-  if (!hasGrenade(s)) s.grenadeReady = false;
   // At the wheel or in the water there is nothing in hand, and a grenade is only in hand while there is one.
   if (!handsFree(s) || (s.hand === 'grenade' && !hasGrenade(s))) s.hand = 'weapon';
   if (s.hand !== 'hammer') s.menu = false;
@@ -108,7 +107,8 @@ export function enterBuild(s: State): void {
   s.build = { tool: null, panX: 0, panY: 0 };
   s.press = null;
   s.attacking = false;
-  s.grenadeReady = false;
+  s.hand = 'weapon';
+  s.menu = false;
 }
 
 export function leaveBuild(s: State): void {
@@ -185,17 +185,6 @@ export function pickPiece(s: State, piece: StructureKind): void {
 /** Open the hammer's list of pieces, or put it away. It only opens with the hammer in hand. */
 export function showMenu(s: State, open: boolean): void {
   s.menu = open && s.hand === 'hammer';
-}
-
-/** Take a grenade in hand, for the next click to throw. */
-export function readyGrenade(s: State): void {
-  s.grenadeReady = true;
-  s.attacking = false;
-}
-
-/** Put the grenade in hand away, thrown or not. */
-export function putAwayGrenade(s: State): void {
-  s.grenadeReady = false;
 }
 
 /** Forget everything half done, for when the keys and buttons can no longer be trusted to come back up. */

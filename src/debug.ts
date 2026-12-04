@@ -1,4 +1,4 @@
-import { enterBuild, fixZoom, openContainer, pickPiece, pickTool, pinPointer, readyGrenade, select, showMenu, takeInHand } from './actions.ts';
+import { enterBuild, fixZoom, openContainer, pickPiece, pickTool, pinPointer, select, showMenu, takeInHand } from './actions.ts';
 import { BUILDABLE } from './sim/structures.ts';
 import type { StructureKind } from './sim/structures.ts';
 import { soundCheck } from './audio/sound.ts';
@@ -52,7 +52,7 @@ export function debugJoin(s: State, params: URLSearchParams): void {
   // &menu=1 opens the hammer's list of pieces.
   if (params.has('menu')) showMenu(s, true);
   // &grenade=1 starts with a grenade in hand.
-  if (params.has('grenade')) readyGrenade(s);
+  if (params.has('grenade')) takeInHand(s, 'grenade');
   if (params.has('cursor') && (params.has('build') || params.has('grenade') || params.has('hammer'))) {
     const [x, y] = point(params.get('cursor'));
     pinPointer(s, x, y);

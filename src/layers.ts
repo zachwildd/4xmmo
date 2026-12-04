@@ -1,4 +1,4 @@
-import { attack, closeContainer, showMenu, takeInHand, leaveBuild, openContainer, pickTool, press, putAwayGrenade, readyGrenade, select, startHold } from './actions.ts';
+import { attack, closeContainer, showMenu, takeInHand, leaveBuild, openContainer, pickTool, press, select, startHold } from './actions.ts';
 import { TOOL_ORDER } from './render/hud.ts';
 import { action as keyAction } from './sim/game.ts';
 import { nearContainer } from './sim/structures.ts';
@@ -91,24 +91,24 @@ const hammerLayer: Layer = {
   },
 };
 
-// With a grenade in hand, a click throws it to where the mouse is. G again or Escape puts it away.
+// With a grenade in hand, a click throws it to where the mouse is, and the next one is in hand
+// until they run out. Escape puts it away.
 const grenadeLayer: Layer = {
-  active: (s) => s.grenadeReady,
+  active: (s) => s.hand === 'grenade',
   key(s, code) {
-    if (code !== 'KeyG' && code !== 'Escape') return false;
-    putAwayGrenade(s);
+    if (code !== 'Escape') return false;
+    takeInHand(s, 'weapon');
     s.sound.play('click');
     return true;
   },
   click(s) {
-    // The arm is still recovering from the last one: keep hold of this one.
+    // The arm is still recovering from the last one.
     if (s.game.character.throwCooldown > 0) {
       s.sound.play('error');
       return true;
     }
     const { x, y } = pointerWorld(s);
     s.net.command({ c: 'throw', x, y });
-    putAwayGrenade(s);
     return true;
   },
 };
@@ -150,12 +150,6 @@ const worldLayer: Layer = {
       case 'Space':
         net.command({ c: 'fire', side: 0 });
         net.command({ c: 'fire', side: 1 });
-        break;
-      case 'KeyG':
-        // Take a grenade in hand, if there is one and somewhere to throw it from. Not in build mode: the mouse is planning.
-        if (s.build) break;
-        if (hasGrenade(s)) readyGrenade(s);
-        sound.play(hasGrenade(s) ? 'click' : 'error');
         break;
       case 'KeyF':
         // Aboard, F waits to see if it is a tap or a hold. In the water there is
