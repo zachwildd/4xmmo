@@ -5,12 +5,13 @@ import type { ItemId, Storage } from './items.ts';
 import { STARTING_GRENADES, stepGrenades, stepThrowers } from './grenades.ts';
 import type { Grenade } from './grenades.ts';
 import { approach, makeRng, TAU } from './math.ts';
-import { homeSpawns, respawnMonsters, separateMonsters, spawnMonster, stepFighters, stepMonsters, stepShots } from './monsters.ts';
-import type { Monster, MonsterSpawn, Shot } from './monsters.ts';
+import { homeSpawns, respawnMonsters, separateMonsters, spawnMonster, stepFighters, stepMonsters } from './monsters.ts';
+import type { Monster, MonsterSpawn } from './monsters.ts';
 import { availableAction, canBoard, createCharacter, goOverboard, interact as characterInteract, stepCharacter } from './character.ts';
 import type { Action, Character } from './character.ts';
 import { BRIG, ENEMY_CLASSES } from './classes.ts';
 import { applyCommands } from './commands.ts';
+import { stepBullets } from './components/bullet.ts';
 import { fireCannonball, stepCannonballs } from './components/cannonball.ts';
 import { stepDrift } from './components/drift.ts';
 import { dropItems, stepStacks } from './components/stack.ts';
@@ -94,8 +95,6 @@ export interface World {
   players: Player[];
   /** All ships, whoever's they are. */
   ships: Ship[];
-  /** What ranged weapons have loosed and is still in flight. */
-  shots: Shot[];
   /** Grenades in the air. */
   grenades: Grenade[];
   /** Everything else in the world, of whatever kind (see entities.ts). The lists above are to move into it. */
@@ -141,7 +140,6 @@ export function createWorld(seed = 1): Game {
     time: 0,
     players: [],
     ships: [],
-    shots: [],
     grenades: [],
     events: [],
     pending: [],
@@ -601,7 +599,7 @@ export function stepGame(game: Game, dt: number): void {
   separateShips(game);
   stepCharacters(game, dt);
   stepFighters(game, dt);
-  stepShots(game, dt);
+  stepBullets(game, dt);
   stepMonsters(game, dt);
   separateMonsters(game);
   respawnMonsters(game, dt);

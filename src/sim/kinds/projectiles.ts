@@ -9,4 +9,9 @@ export const PROJECTILES = {
     family: 'cannonball',
     cannonball: { damage: 8 },
   },
+  /** What a hand weapon looses: a ball, a pellet or an arrow, according to the weapon. */
+  shot: {
+    name: 'Shot',
+    family: 'shot',
+  },
 } satisfies Record<string, KindDef>;

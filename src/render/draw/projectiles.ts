@@ -2,15 +2,15 @@ import type { With } from '../../sim/entities.ts';
 import type { Grenade } from '../../sim/grenades.ts';
 import { ITEMS } from '../../sim/items.ts';
 import { TAU } from '../../sim/math.ts';
-import type { Shot } from '../../sim/monsters.ts';
 import { visible } from '../frame.ts';
 import type { Frame } from '../frame.ts';
 
 /** Pistol balls and the like: a dark speck with a short streak behind it. */
-export function drawShots(f: Frame, shots: Shot[]): void {
+export function drawShots(f: Frame, shots: Iterable<With<'pos' | 'motion' | 'flight' | 'bullet'>>): void {
   const { ctx } = f;
   ctx.lineCap = 'round';
-  for (const s of shots) {
+  for (const e of shots) {
+    const s = { ...e.pos, ...e.motion, ...e.flight, item: e.bullet.item };
     if (ITEMS[s.item].weapon?.style === 'bow') {
       // An arrow: a pale shaft with a dark head, as long as it has had room to become.
       const v = Math.hypot(s.vx, s.vy) || 1;

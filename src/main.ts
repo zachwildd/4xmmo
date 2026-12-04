@@ -21,6 +21,7 @@ import { readInput } from './view.ts';
 // The client's shell: the only code that reads the clock, the server and the page, and the only
 // code that sends, plays or draws. Each frame it gathers what came in, has update.ts work out
 // the next state, and carries out what that asked for.
+//
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('game') as HTMLCanvasElement;

@@ -10,7 +10,7 @@ import type { Game, GameEvent, Player, World } from '../sim/game.ts';
 import type { Storage } from '../sim/items.ts';
 import { wrapAngle } from '../sim/math.ts';
 import { CRAB, MONSTER_KINDS } from '../sim/monsters.ts';
-import type { Monster, MonsterKind, Shot } from '../sim/monsters.ts';
+import type { Monster, MonsterKind } from '../sim/monsters.ts';
 import type { Ship } from '../sim/ship.ts';
 import { harborsOf } from '../sim/structures.ts';
 import type { Structure } from '../sim/structures.ts';
@@ -81,7 +81,6 @@ export interface Snapshot {
   ack: number;
   players: WirePlayer[];
   ships: WireShip[];
-  shots: Shot[];
   grenades: Grenade[];
   /** The entities, each with the components this player may be shown (see PUBLIC and OWNER). */
   entities: Entity[];
@@ -108,7 +107,7 @@ const MONSTERS: Record<string, MonsterKind> = Object.fromEntries(MONSTER_KINDS.m
 // A new kind needs nothing added. A new component is put in one of these lists, or in neither.
 
 /** Components everyone may be shown. */
-const PUBLIC: Component[] = ['pos', 'motion', 'flight', 'stack', 'cannonball'];
+const PUBLIC: Component[] = ['pos', 'motion', 'flight', 'stack', 'cannonball', 'bullet'];
 /** Components shown only to the player the entity belongs to. */
 const OWNER: Component[] = [];
 // A component in neither list is the server's own, and is never sent.
@@ -135,7 +134,6 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     ack,
     players: game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, character: p.character })),
     ships: game.ships.map(({ hold: _hold, ...s }) => ({ ...s, cls: s.cls.name })),
-    shots: game.shots,
     grenades: game.grenades,
     entities: [...each(game)].map((e) => shown(e, who)),
     monsters: game.monsters.map((m) => ({ ...m, kind: m.kind.name })),
@@ -166,7 +164,6 @@ export function decode(snap: Snapshot, structures: Structure[], harbors: Harbor[
     time: snap.time,
     players,
     ships,
-    shots: snap.shots,
     grenades: snap.grenades,
     entities: snap.entities,
     monsters: snap.monsters.map((m) => ({ ...m, kind: MONSTERS[m.kind] ?? CRAB })),
@@ -187,7 +184,6 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
   const monstersA = new Map(a.monsters.map((m) => [m.id, m]));
   const entitiesA = new Map(a.entities.map((e) => [e.id, e]));
   const playersA = new Map(a.players.map((p) => [p.id, p]));
-  const shotsA = new Map(a.shots.map((s) => [s.id, s]));
   const grenadesA = new Map(a.grenades.map((g) => [g.id, g]));
   return {
     ...b,
@@ -217,14 +213,6 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
       const c = pl.character;
       if (!p || Math.hypot(p.x - c.x, p.y - c.y) > 30) return pl;
       return { ...pl, character: { ...c, x: mix(p.x, c.x, t), y: mix(p.y, c.y, t), lx: mix(p.lx, c.lx, t), ly: mix(p.ly, c.ly, t), facing: turn(p.facing, c.facing, t) } };
-    }),
-    // A shot seen in both is drawn between the two. One loosed since the earlier picture
-    // is carried back along its path, but no further back than where it was loosed.
-    shots: b.shots.map((s) => {
-      const p = shotsA.get(s.id);
-      if (p) return { ...s, x: mix(p.x, s.x, t), y: mix(p.y, s.y, t), age: mix(p.age, s.age, t) };
-      const back = Math.max(sinceB, -s.age);
-      return { ...s, x: s.x + s.vx * back, y: s.y + s.vy * back, age: s.age + back };
     }),
     // A grenade's place follows from how long it has been in the air, so only that is worked out:
     // between the two pictures of it, or wound back from the later one, but not into the hand.

@@ -14,6 +14,7 @@ import { pointInHull } from '../src/sim/game.ts';
 import { seenBy, soloGame } from './solo.ts';
 import { dropItems } from '../src/sim/components/stack.ts';
 import { each } from '../src/sim/entities.ts';
+import type { Entity } from '../src/sim/entities.ts';
 import { checkKinds } from '../src/sim/kinds.ts';
 import type { World } from '../src/sim/game.ts';
 import type { Game, PlayerInput } from '../src/sim/game.ts';
@@ -26,6 +27,11 @@ import { collideShip, getHarbor, HOME, islandInCell, islandRadius, nearIsland, o
 const STEP = 1 / 60;
 /** The harbours of a world where nothing has been built, for checks that sail a ship with no world round it. */
 const HOME_ONLY = [HOME.harbor];
+
+/** The bullets in flight in a world or a snapshot, laid out flat for the checks to read. */
+function shotsIn(world: { entities: Entity[] }) {
+  return world.entities.filter((e) => e.bullet && !e.removed).map((e) => ({ id: e.id, ...e.pos!, ...e.motion!, ...e.flight!, item: e.bullet!.item }));
+}
 
 /** The loose goods in a world, laid out flat for the checks to read. */
 function drops(world: World) {
@@ -589,9 +595,9 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     // Well out of a cutlass's reach, and of the boar's notice.
     const far = armed(BOAR, 13);
     run(far.g, 0.1, { turn: 0, attack: true });
-    const inFlight = far.g.shots.length;
+    const inFlight = shotsIn(far.g).length;
     run(far.g, 0.4);
-    check('a pistol ball flies to a boar 13 m off and wounds it', inFlight === 1 && far.g.shots.length === 0 && hitsOf(far.g) === 1 && far.m.hp === BOAR.maxHp - 40 && far.m.state === 'chase', `${inFlight} ball in flight, then ${hitsOf(far.g)} hit; boar on ${far.m.hp}/${BOAR.maxHp} and gone to ${far.m.state}`);
+    check('a pistol ball flies to a boar 13 m off and wounds it', inFlight === 1 && shotsIn(far.g).length === 0 && hitsOf(far.g) === 1 && far.m.hp === BOAR.maxHp - 40 && far.m.state === 'chase', `${inFlight} ball in flight, then ${hitsOf(far.g)} hit; boar on ${far.m.hp}/${BOAR.maxHp} and gone to ${far.m.state}`);
 
     const fight = (gap: number) => {
       const d = armed(BOAR, gap);
@@ -638,9 +644,9 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const a = structuredClone(encode(net.g, net.g.local, 1, 0, [], false));
     run(net.g, 0.05);
     const b = structuredClone(encode(net.g, net.g.local, 2, 0, [], false));
-    const mid = between(a, b, 0.5, -0.025).shots[0];
-    const fresh = between({ ...a, shots: [] }, a, 0, -0.05).shots[0];
-    check('a ball in flight is drawn half-way between two snapshots, and never behind the muzzle', Math.abs(mid.y - (a.shots[0].y + b.shots[0].y) / 2) < 1e-9 && Math.abs(mid.age - (a.shots[0].age + b.shots[0].age) / 2) < 1e-9 && fresh.age >= 0 && cy - fresh.y >= 1.2 - 1e-9, `half-way: ${(cy - mid.y).toFixed(2)} m out (snapshots at ${(cy - a.shots[0].y).toFixed(2)} and ${(cy - b.shots[0].y).toFixed(2)}); newly loosed and wound back 50 ms: ${(cy - fresh.y).toFixed(2)} m out`);
+    const mid = shotsIn(between(a, b, 0.5, -0.025))[0];
+    const fresh = shotsIn(between({ ...a, entities: [] }, a, 0, -0.05))[0];
+    check('a ball in flight is drawn half-way between two snapshots, and never behind the muzzle', Math.abs(mid.y - (shotsIn(a)[0].y + shotsIn(b)[0].y) / 2) < 1e-9 && Math.abs(mid.age - (shotsIn(a)[0].age + shotsIn(b)[0].age) / 2) < 1e-9 && fresh.age >= 0 && cy - fresh.y >= 1.2 - 1e-9, `half-way: ${(cy - mid.y).toFixed(2)} m out (snapshots at ${(cy - shotsIn(a)[0].y).toFixed(2)} and ${(cy - shotsIn(b)[0].y).toFixed(2)}); newly loosed and wound back 50 ms: ${(cy - fresh.y).toFixed(2)} m out`);
   }
 
   // The other ranged weapons, each against a boar and each at what it is for.
@@ -669,7 +675,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
       const d = duel(BOAR, gap);
       addItem(d.g.character.pack, 'blunderbuss', 1);
       run(d.g, 0.02, { turn: 0, attack: true, aim: -Math.PI / 2 });
-      const loosed = d.g.shots.length + hitsOf(d.g);
+      const loosed = shotsIn(d.g).length + hitsOf(d.g);
       run(d.g, 0.5);
       return { loosed, hits: hitsOf(d.g), dead: !d.g.monsters.includes(d.m) };
     };

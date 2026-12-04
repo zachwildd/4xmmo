@@ -63,6 +63,6 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   drawNames(f, world, me);
   drawBalls(f, eachOf(world, 'cannonball', 'pos', 'motion', 'flight'));
   drawGrenades(f, world.grenades);
-  drawShots(f, world.shots);
+  drawShots(f, eachOf(world, 'shot', 'pos', 'motion', 'flight', 'bullet'));
   effects.draw(ctx);
 }

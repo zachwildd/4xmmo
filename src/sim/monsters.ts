@@ -1,4 +1,5 @@
 import type { Character } from './character.ts';
+import { looseBullet } from './components/bullet.ts';
 import { dropItems } from './components/stack.ts';
 import type { Game } from './game.ts';
 import { FISTS, storageStacks, wieldedItem } from './items.ts';
@@ -339,24 +340,11 @@ function killMonster(game: Game, index: number): void {
   game.monsters.splice(index, 1);
 }
 
-/** Something loosed from a ranged weapon, in flight. It flies straight and level until it hits a creature or is spent. */
-export interface Shot {
-  id: number;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  age: number;
-  life: number;
-  /** The weapon it came from, which says what it does when it lands. */
-  item: ItemId;
-}
-
 /** Where a shot leaves from: this far in front of the middle of whoever looses it. */
 const MUZZLE = 1.2;
 
 /** A blow has landed on a creature, from the direction (dx, dy). Returns true if it killed it. */
-function strike(game: Game, index: number, weapon: WeaponDef, dx: number, dy: number): boolean {
+export function strike(game: Game, index: number, weapon: WeaponDef, dx: number, dy: number): boolean {
   const m = game.monsters[index];
   m.hp -= weapon.damage;
   m.sinceHurt = 0;
@@ -379,42 +367,6 @@ function strike(game: Game, index: number, weapon: WeaponDef, dx: number, dy: nu
   return false;
 }
 
-/** Shots fly on, and each stops at the first creature it meets. */
-export function stepShots(game: Game, dt: number): void {
-  for (let i = game.shots.length - 1; i >= 0; i--) {
-    const s = game.shots[i];
-    const step = Math.min(dt, s.life - s.age);
-    const dx = s.vx * step;
-    const dy = s.vy * step;
-    const len2 = dx * dx + dy * dy || 1e-9;
-    // A shot covers most of a creature's width in one step, so test the whole
-    // stretch it crossed, not just where it ended up. The first one along it is hit.
-    let hit = -1;
-    let hitAt = Infinity;
-    for (let j = 0; j < game.monsters.length; j++) {
-      const m = game.monsters[j];
-      const along = Math.max(0, Math.min(1, ((m.x - s.x) * dx + (m.y - s.y) * dy) / len2));
-      if (Math.hypot(s.x + dx * along - m.x, s.y + dy * along - m.y) > m.kind.radius) continue;
-      if (along < hitAt) {
-        hitAt = along;
-        hit = j;
-      }
-    }
-    if (hit >= 0) {
-      strike(game, hit, ITEMS[s.item].weapon!, s.vx, s.vy);
-      game.shots.splice(i, 1);
-      continue;
-    }
-    s.x += dx;
-    s.y += dy;
-    s.age += dt;
-    if (s.age >= s.life) {
-      game.events.push({ type: 'shot-spent', x: s.x, y: s.y });
-      game.shots.splice(i, 1);
-    }
-  }
-}
-
 /** Loose a shot, or a fan of them, the way the character faces. */
 function shoot(game: Game, c: Character, item: ItemId, weapon: WeaponDef): void {
   const { speed, spread, count = 1 } = weapon.projectile!;
@@ -424,7 +376,7 @@ function shoot(game: Game, c: Character, item: ItemId, weapon: WeaponDef): void 
     const dir = c.facing + (game.rng() * 2 - 1) * spread;
     // Pellets fired together don't fly as one: some are quicker than others. Each still goes as far.
     const v = speed * (count > 1 ? 0.85 + game.rng() * 0.3 : 1);
-    game.shots.push({ id: game.nextId++, x, y, vx: Math.cos(dir) * v, vy: Math.sin(dir) * v, age: 0, life: (weapon.reach - MUZZLE) / v, item });
+    looseBullet(game, item, x, y, Math.cos(dir) * v, Math.sin(dir) * v, (weapon.reach - MUZZLE) / v);
   }
   game.events.push({ type: 'shoot', x, y, dir: c.facing, item });
 }
