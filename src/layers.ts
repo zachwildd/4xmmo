@@ -1,9 +1,9 @@
-import { attack, closeContainer, leaveBuild, openContainer, pickTool, press, select, startHold } from './actions.ts';
+import { attack, closeContainer, leaveBuild, openContainer, pickTool, press, putAwayGrenade, readyGrenade, select, startHold } from './actions.ts';
 import { TOOL_ORDER } from './render/hud.ts';
 import { action as keyAction } from './sim/game.ts';
 import { nearContainer } from './sim/structures.ts';
 import type { State } from './state.ts';
-import { pick, pointerWorld } from './view.ts';
+import { hasGrenade, pick, pointerWorld } from './view.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
 
@@ -65,6 +65,28 @@ const buildLayer: Layer = {
   },
 };
 
+// With a grenade in hand, a click throws it to where the mouse is. G again or Escape puts it away.
+const grenadeLayer: Layer = {
+  active: (s) => s.grenadeReady,
+  key(s, code) {
+    if (code !== 'KeyG' && code !== 'Escape') return false;
+    putAwayGrenade(s);
+    s.sound.play('click');
+    return true;
+  },
+  click(s) {
+    // The arm is still recovering from the last one: keep hold of this one.
+    if (s.game.character.throwCooldown > 0) {
+      s.sound.play('error');
+      return true;
+    }
+    const { x, y } = pointerWorld(s);
+    s.net.command({ c: 'throw', x, y });
+    putAwayGrenade(s);
+    return true;
+  },
+};
+
 // Tap F for the context action. Hold it at the helm to dock or cast off when a
 // harbour allows, and otherwise to jump overboard from anywhere aboard.
 const worldLayer: Layer = {
@@ -92,6 +114,12 @@ const worldLayer: Layer = {
         net.command({ c: 'fire', side: 0 });
         net.command({ c: 'fire', side: 1 });
         break;
+      case 'KeyG':
+        // Take a grenade in hand, if there is one and somewhere to throw it from. Not in build mode: the mouse is planning.
+        if (s.build) break;
+        if (hasGrenade(s)) readyGrenade(s);
+        sound.play(hasGrenade(s) ? 'click' : 'error');
+        break;
       case 'KeyF':
         // Aboard, F waits to see if it is a tap or a hold. In the water there is
         // nothing to hold for, so it acts at once.
@@ -117,4 +145,4 @@ const worldLayer: Layer = {
   },
 };
 
-const LAYERS = [containerLayer, detailLayer, buildLayer, worldLayer];
+const LAYERS = [containerLayer, detailLayer, buildLayer, grenadeLayer, worldLayer];

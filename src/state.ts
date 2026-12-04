@@ -63,6 +63,8 @@ export interface State {
   press: { x: number; y: number; dragged: boolean } | null;
   /** The left button is down on the world: keep swinging. */
   attacking: boolean;
+  /** A grenade is in hand: the next click on the world throws it. */
+  grenadeReady: boolean;
   /** Every key that is down. */
   keys: Set<string>;
 }
@@ -92,6 +94,7 @@ export function defaults(canvas: HTMLCanvasElement, help: HTMLElement, net: Conn
     holds: new Map(),
     press: null,
     attacking: false,
+    grenadeReady: false,
     keys: new Set(),
   };
 }

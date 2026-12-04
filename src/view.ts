@@ -1,5 +1,6 @@
 import type { BuildView, Tool } from './build.ts';
 import type { Game, PlayerInput } from './sim/game.ts';
+import { canThrow } from './sim/grenades.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
 import type { ActionDef, Info, Ref } from './sim/inspect.ts';
 import { checkPlacement, demolishBlock, hasJob, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
@@ -81,6 +82,12 @@ export function selectionRing(s: State): { x: number; y: number; r: number } | n
   const found = s.selected && inspect(s.game, s.selected);
   if (!found) return null;
   return { x: found.info.x, y: found.info.y, r: Math.max(found.info.r, 10 / s.cam.zoom) };
+}
+
+/** Could the player take a grenade in hand now? They need one, and to be somewhere they can throw from. */
+export function hasGrenade(s: State): boolean {
+  const c = s.game.character;
+  return canThrow(c) && (c.pack.items.grenade ?? 0) > 0;
 }
 
 /** How long a key must be held for its hold to count, in milliseconds. */

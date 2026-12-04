@@ -9,7 +9,7 @@ import { nearContainer } from './sim/structures.ts';
 import type { HoldKey, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
-import { HOLD_MS, mode } from './view.ts';
+import { hasGrenade, HOLD_MS, mode } from './view.ts';
 
 // Every change to the client's state is one of these. Whatever handles a key, a
 // click or a frame decides which to call; it does not set fields itself.
@@ -32,12 +32,14 @@ export function takeWorld(s: State): boolean {
 
 /**
  * What is open has to still be there: walk away from a container, or lose it, and it closes,
- * and something that no longer exists deselects itself.
+ * and something that no longer exists deselects itself. A grenade in hand is put away
+ * when there is none left to throw or nowhere to throw it from.
  */
 export function reconcile(s: State): void {
   const at = nearContainer(s.game);
   s.container = s.container && at?.id === s.container.id ? at : null;
   if (s.selected && !inspect(s.game, s.selected)) s.selected = null;
+  if (!hasGrenade(s)) s.grenadeReady = false;
 }
 
 /**
@@ -102,6 +104,7 @@ export function enterBuild(s: State): void {
   s.build = { tool: null, panX: 0, panY: 0 };
   s.press = null;
   s.attacking = false;
+  s.grenadeReady = false;
 }
 
 export function leaveBuild(s: State): void {
@@ -160,6 +163,17 @@ export function release(s: State): boolean {
 /** Start swinging, to keep on until the button comes up. */
 export function attack(s: State): void {
   s.attacking = true;
+}
+
+/** Take a grenade in hand, for the next click to throw. */
+export function readyGrenade(s: State): void {
+  s.grenadeReady = true;
+  s.attacking = false;
+}
+
+/** Put the grenade in hand away, thrown or not. */
+export function putAwayGrenade(s: State): void {
+  s.grenadeReady = false;
 }
 
 /** Forget everything half done, for when the keys and buttons can no longer be trusted to come back up. */
