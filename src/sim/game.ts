@@ -531,6 +531,21 @@ function pointInHull(s: Ship, x: number, y: number, grow = 0.5): boolean {
   return lx * lx + ly * ly < 1;
 }
 
+/**
+ * A ship takes damage. If that is the end of her she starts to sink and her cargo spills
+ * into the sea, and `by`, the player whose doing it was, if anyone's, is credited with her.
+ */
+export function damageShip(game: Game, s: Ship, damage: number, by: Player | null): void {
+  s.hp -= damage;
+  if (s.hp > 0) return;
+  s.hp = 0;
+  s.sinking = 1e-6;
+  game.events.push({ type: 'sunk', x: s.x, y: s.y });
+  spill(game, s.hold, s.x, s.y, s.cls.length * 0.35);
+  if (by) by.kills++;
+  if (by === game.local) game.kills++;
+}
+
 function stepBalls(game: Game, dt: number): void {
   for (let i = game.balls.length - 1; i >= 0; i--) {
     const b = game.balls[i];
@@ -541,18 +556,9 @@ function stepBalls(game: Game, dt: number): void {
     let done = false;
     for (const s of game.ships) {
       if (s.id === b.owner || s.sinking > 0 || !pointInHull(s, b.x, b.y)) continue;
-      s.hp -= BALL_DAMAGE;
       game.events.push({ type: 'hit', x: b.x, y: b.y });
-      if (s.hp <= 0) {
-        s.hp = 0;
-        s.sinking = 1e-6;
-        game.events.push({ type: 'sunk', x: s.x, y: s.y });
-        spill(game, s.hold, s.x, s.y, s.cls.length * 0.35);
-        const from = game.ships.find((o) => o.id === b.owner);
-        const killer = from ? ownerOf(game, from) : null;
-        if (killer) killer.kills++;
-        if (killer === game.local) game.kills++;
-      }
+      const from = game.ships.find((o) => o.id === b.owner);
+      damageShip(game, s, BALL_DAMAGE, from ? ownerOf(game, from) : null);
       done = true;
       break;
     }
