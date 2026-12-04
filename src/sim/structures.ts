@@ -151,7 +151,22 @@ export interface Placement {
   rot: number;
 }
 
-export function checkPlacement(game: Game, kind: StructureKind, x: number, y: number): Placement {
+/** How far from themselves a person can set something out to be built, in metres. */
+export const BUILD_REACH = 6;
+
+/**
+ * Where a structure would go if placed at a point, and whether it may. `by` is whoever is
+ * placing it: it has to go within their reach. Without one, only the ground is considered.
+ */
+export function checkPlacement(game: Game, kind: StructureKind, x: number, y: number, by?: { x: number; y: number }): Placement {
+  const p = fits(game, kind, x, y);
+  // For a harbour, where the pier meets the shore is what has to be in reach.
+  if (p.ok && by && Math.hypot(p.x - by.x, p.y - by.y) > BUILD_REACH) return { ...p, ok: false, reason: 'Too far away' };
+  return p;
+}
+
+/** Whether the ground will take a structure at a point, whoever is asking. */
+function fits(game: Game, kind: StructureKind, x: number, y: number): Placement {
   const def = STRUCTURES[kind];
   if (def.site === 'land') {
     // Whole-metre grid.
@@ -182,9 +197,9 @@ export function checkPlacement(game: Game, kind: StructureKind, x: number, y: nu
   return { ok: true, reason: '', ...p };
 }
 
-/** Leave a ghost. Costs nothing; it is built when materials arrive. */
-export function placeGhost(game: Game, kind: StructureKind, x: number, y: number): Structure | null {
-  const p = checkPlacement(game, kind, x, y);
+/** Leave a ghost. Costs nothing; it is built when materials arrive. `by` is whoever is placing it, who must be within reach. */
+export function placeGhost(game: Game, kind: StructureKind, x: number, y: number, by?: { x: number; y: number }): Structure | null {
+  const p = checkPlacement(game, kind, x, y, by);
   if (!p.ok) return null;
   const s: Structure = { id: game.nextId++, kind, x: p.x, y: p.y, rot: p.rot, built: false, delivered: {}, upgrade: null, demolish: false, missing: null, storage: null };
   game.structures.push(s);

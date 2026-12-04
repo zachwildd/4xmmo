@@ -160,8 +160,9 @@ const b = await connect('Bart');
 
 // --- Building is shared -------------------------------------------------------------------
 {
-  // Bart plans a chest on the beach; his own moored ship supplies it; Anne sees it rise.
-  b.cmd({ c: 'place', kind: 'chest', x: HOME.spawn.x - 8, y: HOME.spawn.y - 6 });
+  // Bart plans a chest on the beach, within his reach; his own moored ship supplies it; Anne sees it rise.
+  const bart = b.game().character;
+  b.cmd({ c: 'place', kind: 'chest', x: bart.x - 4, y: bart.y - 3 });
   await sleep(2500);
   const mine = b.game().structures.find((s) => s.kind === 'chest');
   const hers = a.game().structures.find((s) => s.kind === 'chest');

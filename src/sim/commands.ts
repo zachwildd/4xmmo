@@ -58,7 +58,7 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       if (num(cmd.x) && num(cmd.y)) throwGrenade(game, who, cmd.x, cmd.y);
       return;
     case 'place':
-      if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as StructureKind)) placeGhost(game, cmd.kind as StructureKind, cmd.x, cmd.y);
+      if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as StructureKind)) placeGhost(game, cmd.kind as StructureKind, cmd.x, cmd.y, who.character);
       return;
     case 'upgrade':
     case 'demolish':

@@ -35,7 +35,7 @@ export function isStructure(tool: Tool | null): tool is StructureKind {
 export function planAt(game: Game, tool: Tool | null, x: number, y: number): BuildView {
   const view: BuildView = { tool, x, y, placement: null, target: null, note: '', ok: true };
   if (isStructure(tool)) {
-    view.placement = checkPlacement(game, tool, x, y);
+    view.placement = checkPlacement(game, tool, x, y, game.character);
     view.ok = view.placement.ok;
     view.note = view.placement.reason;
     return view;

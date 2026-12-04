@@ -13,7 +13,7 @@ import { BLAST_RADIUS, STARTING_GRENADES, THROW_RANGE, THROW_TIME, throwGrenade 
 import { pointInHull } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/world.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
-import { cancelJob, checkPlacement, jobProgress, markDemolish, markUpgrade, placeGhost, STRUCTURES, SUPPLY_RANGE, supplier, upgradeBlock } from '../src/sim/structures.ts';
+import { BUILD_REACH, cancelJob, checkPlacement, jobProgress, markDemolish, markUpgrade, placeGhost, STRUCTURES, SUPPLY_RANGE, supplier, upgradeBlock } from '../src/sim/structures.ts';
 import { createShip, shipSpeed, stepShip, topSpeed } from '../src/sim/ship.ts';
 import { collideShip, getHarbor, HARBORS, HOME, islandInCell, islandRadius, nearIsland, onLand } from '../src/sim/world.ts';
 
@@ -917,6 +917,22 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const inland = checkPlacement(g, 'harbor-small', isl.x, isl.y);
     const crowded = checkPlacement(g, 'harbor-small', HOME.pier.x0 + 30, HOME.pier.y0);
     check('chests go on a land grid, harbours on a clear shoreline', land.ok && land.x === 340 && land.y === 460 && !sea.ok && !taken.ok && shore.ok && Math.abs(shore.rot) < 0.01 && !inland.ok && !crowded.ok, `sea: "${sea.reason}"; occupied: "${taken.reason}"; inland harbour: "${inland.reason}"; beside home harbour: "${crowded.reason}"`);
+  }
+
+  // A person sets things out where they stand, not from across the island.
+  {
+    const g = fresh();
+    const c = g.character;
+    const near = checkPlacement(g, 'chest', c.x - 3, c.y - 3, c);
+    const far = checkPlacement(g, 'chest', c.x - 3, c.y - 12, c);
+    const before = g.structures.length;
+    applyCommand(g, g.local, { c: 'place', kind: 'chest', x: c.x - 3, y: c.y - 12 });
+    const refused = g.structures.length === before;
+    applyCommand(g, g.local, { c: 'place', kind: 'chest', x: c.x - 3, y: c.y - 3 });
+    // The home pier's own shore is spoken for, so try the harbour's reach on the east shore: from here it is far off.
+    const harbour = checkPlacement(g, 'harbor-small', east.x, east.y, c);
+    const onTheSpot = checkPlacement(g, 'harbor-small', east.x, east.y, { x: east.x - 3, y: east.y });
+    check('a structure can only be set out within reach of whoever places it', near.ok && !far.ok && far.reason === 'Too far away' && refused && g.structures.length === before + 1 && !harbour.ok && onTheSpot.ok, `${BUILD_REACH} m reach: chest 4 m off ${near.ok ? 'allowed' : 'refused'}, 12 m off "${far.reason}"; harbour across the island "${harbour.reason}", from its own shore ${onTheSpot.ok ? 'allowed' : 'refused'}`);
   }
 
   // Placing is free and leaves a ghost; the moored ship's crew builds it from the hold.
