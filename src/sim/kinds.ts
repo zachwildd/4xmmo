@@ -1,3 +1,4 @@
+import type { BurstDef } from './components/burst.ts';
 import type { CannonballDef } from './components/cannonball.ts';
 import type { DriftDef } from './components/drift.ts';
 import type { StackDef } from './components/stack.ts';
@@ -13,7 +14,7 @@ import { PROJECTILES } from './kinds/projectiles.ts';
 // A new kind is a new row in one of the tables in kinds/; no rule needs to change for it.
 
 /** Which painter draws it, on the client. Nothing else about how a kind looks is kept here. */
-export type Family = 'drop' | 'cannonball' | 'shot';
+export type Family = 'drop' | 'cannonball' | 'shot' | 'grenade';
 
 export interface KindDef {
   /** What to call one of them. */
@@ -21,6 +22,7 @@ export interface KindDef {
   family: Family;
 
   // One optional field for each component that has numbers. Each is described in its own file in components/.
+  burst?: BurstDef;
   cannonball?: CannonballDef;
   drift?: DriftDef;
   stack?: StackDef;
@@ -59,6 +61,7 @@ export function checkKinds(): string[] {
   for (const [id, kind] of Object.entries(KINDS) as [string, KindDef][]) {
     const say = (what: string) => wrong.push(`${id}: ${what}`);
     if (!kind.name) say('has no name');
+    if (kind.burst && !(kind.burst.radius > 0 && kind.burst.damage > 0)) say('burst.radius and burst.damage must be more than 0');
     if (kind.cannonball && !(kind.cannonball.damage > 0)) say('cannonball.damage must be more than 0');
     if (kind.drift && !(kind.drift.drag >= 0)) say('drift.drag must be 0 or more');
     if (kind.stack) {

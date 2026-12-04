@@ -1,5 +1,4 @@
 import type { With } from '../../sim/entities.ts';
-import type { Grenade } from '../../sim/grenades.ts';
 import { ITEMS } from '../../sim/items.ts';
 import { TAU } from '../../sim/math.ts';
 import { visible } from '../frame.ts';
@@ -70,9 +69,10 @@ const FUSE = '#ffb347';
 const LOB = 2.5;
 
 /** Grenades in the air: a small dark ball with a lit fuse, lobbed over its own shadow on the ground. */
-export function drawGrenades(f: Frame, grenades: Grenade[]): void {
+export function drawGrenades(f: Frame, grenades: Iterable<With<'pos' | 'flight'>>): void {
   const { ctx } = f;
-  for (const g of grenades) {
+  for (const e of grenades) {
+    const g = { id: e.id, ...e.pos, ...e.flight };
     if (!visible(f, g.x, g.y, LOB + 1)) continue;
     // It rises and falls: bigger, and further from its shadow, at the top.
     const height = Math.sin((Math.PI * g.age) / g.life);

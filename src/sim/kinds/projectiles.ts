@@ -14,4 +14,10 @@ export const PROJECTILES = {
     name: 'Shot',
     family: 'shot',
   },
+  /** Thrown by hand. It does half of what a cannonball does, to every ship in reach of where it goes off. */
+  grenade: {
+    name: 'Grenade',
+    family: 'grenade',
+    burst: { radius: 4, damage: 4 },
+  },
 } satisfies Record<string, KindDef>;

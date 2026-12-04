@@ -1,5 +1,3 @@
-import { aged } from '../sim/grenades.ts';
-import type { Grenade } from '../sim/grenades.ts';
 import type { Character } from '../sim/character.ts';
 import { ENEMY_CLASSES } from '../sim/classes.ts';
 import type { ShipClass } from '../sim/classes.ts';
@@ -81,7 +79,6 @@ export interface Snapshot {
   ack: number;
   players: WirePlayer[];
   ships: WireShip[];
-  grenades: Grenade[];
   /** The entities, each with the components this player may be shown (see PUBLIC and OWNER). */
   entities: Entity[];
   monsters: WireMonster[];
@@ -134,7 +131,6 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     ack,
     players: game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, character: p.character })),
     ships: game.ships.map(({ hold: _hold, ...s }) => ({ ...s, cls: s.cls.name })),
-    grenades: game.grenades,
     entities: [...each(game)].map((e) => shown(e, who)),
     monsters: game.monsters.map((m) => ({ ...m, kind: m.kind.name })),
     structures: withStructures ? game.structures : undefined,
@@ -164,7 +160,6 @@ export function decode(snap: Snapshot, structures: Structure[], harbors: Harbor[
     time: snap.time,
     players,
     ships,
-    grenades: snap.grenades,
     entities: snap.entities,
     monsters: snap.monsters.map((m) => ({ ...m, kind: MONSTERS[m.kind] ?? CRAB })),
     structures,
@@ -184,7 +179,6 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
   const monstersA = new Map(a.monsters.map((m) => [m.id, m]));
   const entitiesA = new Map(a.entities.map((e) => [e.id, e]));
   const playersA = new Map(a.players.map((p) => [p.id, p]));
-  const grenadesA = new Map(a.grenades.map((g) => [g.id, g]));
   return {
     ...b,
     ships: b.ships.map((s) => {
@@ -213,12 +207,6 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
       const c = pl.character;
       if (!p || Math.hypot(p.x - c.x, p.y - c.y) > 30) return pl;
       return { ...pl, character: { ...c, x: mix(p.x, c.x, t), y: mix(p.y, c.y, t), lx: mix(p.lx, c.lx, t), ly: mix(p.ly, c.ly, t), facing: turn(p.facing, c.facing, t) } };
-    }),
-    // A grenade's place follows from how long it has been in the air, so only that is worked out:
-    // between the two pictures of it, or wound back from the later one, but not into the hand.
-    grenades: b.grenades.map((g) => {
-      const p = grenadesA.get(g.id);
-      return aged(g, p ? mix(p.age, g.age, t) : g.age + sinceB);
     }),
   };
 }

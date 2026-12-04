@@ -33,6 +33,11 @@ function shotsIn(world: { entities: Entity[] }) {
   return world.entities.filter((e) => e.bullet && !e.removed).map((e) => ({ id: e.id, ...e.pos!, ...e.motion!, ...e.flight!, item: e.bullet!.item }));
 }
 
+/** The grenades in the air in a world or a snapshot, laid out flat for the checks to read. */
+function grenadesIn(world: { entities: Entity[] }) {
+  return world.entities.filter((e) => e.kind === 'grenade' && !e.removed).map((e) => ({ id: e.id, ...e.pos!, ...e.motion!, ...e.flight! }));
+}
+
 /** The loose goods in a world, laid out flat for the checks to read. */
 function drops(world: World) {
   return [...each(world, 'pos', 'motion', 'stack')].map((e) => ({ id: e.id, ...e.pos, ...e.motion, ...e.stack }));
@@ -1265,10 +1270,10 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const had = deck.c.pack.items.grenade;
   const threw = throwGrenade(deck.g, deck.me, deck.hulk.x, deck.hulk.y);
   const again = throwGrenade(deck.g, deck.me, deck.hulk.x, deck.hulk.y);
-  const inAir = deck.g.grenades.length;
+  const inAir = grenadesIn(deck.g).length;
   run(deck.g, 1);
   check('everyone starts with a few grenades, and a throw uses one', had === STARTING_GRENADES && threw && deck.c.pack.items.grenade === had - 1, `started with ${had}, ${deck.c.pack.items.grenade} after a throw`);
-  check('a grenade thrown onto a deck goes off and hurts the ship', inAir === 1 && deck.g.grenades.length === 0 && count(deck.g, 'explode') === 1 && deck.hulk.hp < deck.hulk.maxHp && deck.g.player.hp === deck.g.player.maxHp, `${count(deck.g, 'explode')} explosion; hulk on ${deck.hulk.hp}/${deck.hulk.maxHp}, thrower's ship on ${deck.g.player.hp}/${deck.g.player.maxHp}`);
+  check('a grenade thrown onto a deck goes off and hurts the ship', inAir === 1 && grenadesIn(deck.g).length === 0 && count(deck.g, 'explode') === 1 && deck.hulk.hp < deck.hulk.maxHp && deck.g.player.hp === deck.g.player.maxHp, `${count(deck.g, 'explode')} explosion; hulk on ${deck.hulk.hp}/${deck.hulk.maxHp}, thrower's ship on ${deck.g.player.hp}/${deck.g.player.maxHp}`);
   check('a second grenade cannot follow straight after the first', !again, `second throw at once: ${again ? 'thrown' : 'refused'}`);
 
   const wet = atSea();
@@ -1299,7 +1304,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   let thrown = 0;
   for (let i = 0; i < STARTING_GRENADES + 2; i++) {
     applyCommand(who.g, who.me, { c: 'throw', x: who.hulk.x, y: who.hulk.y });
-    thrown += who.g.grenades.length;
+    thrown += grenadesIn(who.g).length;
     run(who.g, THROW_TIME + 0.1);
   }
   check('no throwing from the wheel or the water, and none once they are gone', !atHelm && !swimming && thrown === STARTING_GRENADES && !who.c.pack.items.grenade, `at the helm: ${atHelm}; swimming: ${swimming}; ${thrown} thrown by command out of ${STARTING_GRENADES + 2} tries`);
@@ -1330,10 +1335,14 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const s1 = structuredClone(encode(net.g, net.me, 1, 0, [], false));
   run(net.g, 0.05);
   const s2 = structuredClone(encode(net.g, net.me, 2, 0, [], false));
-  const mid = between(s1, s2, 0.5, -0.025).grenades[0];
-  const fresh = between({ ...s1, grenades: [] }, s1, 0, -5).grenades[0];
-  const seen = decode(s2, []).grenades.length;
-  check('a grenade in flight reaches the client and is drawn half-way between two snapshots', seen === 1 && Math.abs(mid.x - (s1.grenades[0].x + s2.grenades[0].x) / 2) < 1e-9 && fresh.age === 0 && fresh.x === fresh.x0, `client sees ${seen}; half-way at ${(mid.x - mid.x0).toFixed(2)} m out (snapshots at ${(s1.grenades[0].x - mid.x0).toFixed(2)} and ${(s2.grenades[0].x - mid.x0).toFixed(2)}); wound back too far: ${(fresh.x - fresh.x0).toFixed(2)} m out`);
+  const mid = grenadesIn(between(s1, s2, 0.5, -0.025))[0];
+  const fresh = grenadesIn(between({ ...s1, entities: [] }, s1, 0, -5))[0];
+  const [g1, g2] = [grenadesIn(s1)[0], grenadesIn(s2)[0]];
+  // Where it left the hand: back along its path by as long as it has been in the air.
+  const hand = { x: g1.x - g1.vx * g1.age, y: g1.y - g1.vy * g1.age };
+  const out = (g: { x: number; y: number }) => Math.hypot(g.x - hand.x, g.y - hand.y);
+  const seen = grenadesIn(decode(s2, [])).length;
+  check('a grenade in flight reaches the client and is drawn half-way between two snapshots', seen === 1 && Math.abs(mid.x - (g1.x + g2.x) / 2) < 1e-9 && Math.abs(fresh.age) < 1e-9 && out(fresh) < 1e-9, `client sees ${seen}; half-way at ${out(mid).toFixed(2)} m out (snapshots at ${out(g1).toFixed(2)} and ${out(g2).toFixed(2)}); wound back too far: ${out(fresh).toFixed(2)} m out`);
 
   // Coming aboard, the grenades stay in your pockets.
   const b = atSea();

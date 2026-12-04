@@ -2,8 +2,7 @@ import { aiTurn } from './ai.ts';
 import type { AiState } from './ai.ts';
 import { addItem, BULK_ITEMS, storageStacks } from './items.ts';
 import type { ItemId, Storage } from './items.ts';
-import { STARTING_GRENADES, stepGrenades, stepThrowers } from './grenades.ts';
-import type { Grenade } from './grenades.ts';
+import { STARTING_GRENADES, stepThrowers } from './grenades.ts';
 import { approach, makeRng, TAU } from './math.ts';
 import { homeSpawns, respawnMonsters, separateMonsters, spawnMonster, stepFighters, stepMonsters } from './monsters.ts';
 import type { Monster, MonsterSpawn } from './monsters.ts';
@@ -12,6 +11,7 @@ import type { Action, Character } from './character.ts';
 import { BRIG, ENEMY_CLASSES } from './classes.ts';
 import { applyCommands } from './commands.ts';
 import { stepBullets } from './components/bullet.ts';
+import { stepBursts } from './components/burst.ts';
 import { fireCannonball, stepCannonballs } from './components/cannonball.ts';
 import { stepDrift } from './components/drift.ts';
 import { dropItems, stepStacks } from './components/stack.ts';
@@ -95,8 +95,6 @@ export interface World {
   players: Player[];
   /** All ships, whoever's they are. */
   ships: Ship[];
-  /** Grenades in the air. */
-  grenades: Grenade[];
   /** Everything else in the world, of whatever kind (see entities.ts). The lists above are to move into it. */
   entities: Entity[];
   monsters: Monster[];
@@ -140,7 +138,6 @@ export function createWorld(seed = 1): Game {
     time: 0,
     players: [],
     ships: [],
-    grenades: [],
     events: [],
     pending: [],
     ai: new Map(),
@@ -606,7 +603,7 @@ export function stepGame(game: Game, dt: number): void {
   stepStructures(game, dt);
   stepCannonballs(game, dt);
   stepThrowers(game, dt);
-  stepGrenades(game, dt);
+  stepBursts(game, dt);
   stepDrift(game, dt);
   stepStacks(game, dt);
   removeSunk(game);
