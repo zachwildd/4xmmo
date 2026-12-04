@@ -3,7 +3,7 @@ import type { WebSocket } from 'ws';
 import { encode, MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, TICK_HZ, toText } from '../src/net/wire.ts';
 import type { ClientMessage, ServerMessage } from '../src/net/wire.ts';
 import { ENEMY_CLASSES } from '../src/sim/classes.ts';
-import { applyCommand } from '../src/sim/commands.ts';
+import { queueCommand } from '../src/sim/commands.ts';
 import { addPlayer, addShip, createWorld, fleet, removePlayer, stepGame } from '../src/sim/game.ts';
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { berthPose, moor } from '../src/sim/harbor.ts';
@@ -165,7 +165,7 @@ export async function startServer(port: number, store: Store): Promise<Server> {
         // The rules limit these to what a hand can do; here they only need to be the right shape.
         session.player.input = { turn: Number(msg.turn) || 0, moveX: Number(msg.moveX) || 0, moveY: Number(msg.moveY) || 0, attack: msg.attack === true, aim: typeof msg.aim === 'number' ? msg.aim : undefined };
       } else if (msg.t === 'cmd') {
-        applyCommand(game, session.player, msg.cmd);
+        queueCommand(game, session.player, msg.cmd);
       }
     });
     ws.on('close', () => {

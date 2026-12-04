@@ -1,14 +1,14 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
 import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
 import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
-import { action, addShip, dropItems, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, SINK_TIME, stepGame } from '../src/sim/game.ts';
+import { action, addShip, dropItems, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, removePlayer, SINK_TIME, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageStacks, storageUsed, transfer } from '../src/sim/items.ts';
 import { BOAR, CRAB, GULL, spawnMonster } from '../src/sim/monsters.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
 import { counterpart, nearContainer, sources, STOREHOUSE_RANGE } from '../src/sim/structures.ts';
 import { demolishBlock } from '../src/sim/structures.ts';
 import { act, inspect, pickAt } from '../src/sim/inspect.ts';
-import { applyCommand } from '../src/sim/commands.ts';
+import { applyCommand, queueCommand } from '../src/sim/commands.ts';
 import { BLAST_RADIUS, STARTING_GRENADES, THROW_RANGE, THROW_TIME, throwGrenade } from '../src/sim/grenades.ts';
 import { pointInHull } from '../src/sim/game.ts';
 import { soloGame } from './solo.ts';
@@ -1320,6 +1320,23 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   // Coming aboard, the grenades stay in your pockets.
   const b = atSea();
   check('grenades stay on you aboard', b.c.aboard && b.c.pack.items.grenade === STARTING_GRENADES, `aboard with ${b.c.pack.items.grenade}`);
+}
+
+// --- Commands wait for the next step -------------------------------------------------
+{
+  const g = soloGame(1, SPAWN);
+  const me = g.local;
+  const before = g.player.sailNotch;
+  queueCommand(g, me, { c: 'sail', d: -1 });
+  const waiting = g.player.sailNotch === before && g.pending.length === 1;
+  tick(g, { turn: 0 }, STEP);
+  const applied = g.player.sailNotch === before - 1 && g.pending.length === 0;
+  // A command from someone who has left by the time it would be carried out is dropped.
+  queueCommand(g, me, { c: 'sail', d: -1 });
+  removePlayer(g, me);
+  stepGame(g, STEP);
+  const dropped = me.ship.sailNotch === before - 1 && g.pending.length === 0;
+  check('a command changes nothing until the next step, and one from a player who has left is dropped', waiting && applied && dropped, `sail ${before} while waiting, ${before - 1} after the step; after leaving: ${me.ship.sailNotch}`);
 }
 
 process.exit(failures ? 1 : 0);

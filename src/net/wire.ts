@@ -147,6 +147,7 @@ export function decode(snap: Snapshot, structures: Structure[]): Game {
     shots: snap.shots,
     grenades: snap.grenades,
     events: [],
+    pending: [],
     ai: new Map(),
     rng: Math.random,
     respawn: 0,

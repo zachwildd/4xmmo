@@ -33,6 +33,21 @@ export type Command =
 const REF_KINDS = ['monster', 'drop', 'ship', 'structure'];
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+/**
+ * A command has arrived from a player. It waits here until the next step of the world,
+ * so that nothing changes the world between steps.
+ */
+export function queueCommand(game: Game, who: Player, command: unknown): void {
+  game.pending.push({ who, command });
+}
+
+/** Carry out every command that is waiting, in the order they came. One from a player who has since left is dropped. */
+export function applyCommands(game: Game): void {
+  for (const { who, command } of game.pending.splice(0)) {
+    if (game.players.includes(who)) applyCommand(game, who, command);
+  }
+}
+
 /** Carry out a command for a player. Anything malformed or not allowed is ignored. */
 export function applyCommand(game: Game, who: Player, raw: unknown): void {
   if (typeof raw !== 'object' || raw === null) return;

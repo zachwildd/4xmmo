@@ -10,6 +10,7 @@ import type { Monster, MonsterSpawn, Shot } from './monsters.ts';
 import { availableAction, canBoard, createCharacter, goOverboard, interact as characterInteract, stepCharacter } from './character.ts';
 import type { Action, Character } from './character.ts';
 import { BRIG, ENEMY_CLASSES } from './classes.ts';
+import { applyCommands } from './commands.ts';
 import type { ShipClass } from './classes.ts';
 import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
 import type { Ship } from './ship.ts';
@@ -128,6 +129,8 @@ export interface Game {
   /** Grenades in the air. */
   grenades: Grenade[];
   events: GameEvent[];
+  /** Commands that have arrived since the last step, in the order they came. The next step carries them out first. */
+  pending: { who: Player; command: unknown }[];
   ai: Map<number, AiState>;
   rng: () => number;
   respawn: number;
@@ -174,6 +177,7 @@ export function createWorld(seed = 1): Game {
     shots: [],
     grenades: [],
     events: [],
+    pending: [],
     ai: new Map(),
     rng: makeRng(seed),
     respawn: 0,
@@ -731,6 +735,7 @@ function respawnEnemies(game: Game, dt: number): void {
 export function stepGame(game: Game, dt: number): void {
   game.player = game.local.ship;
 
+  applyCommands(game);
   stepShips(game, dt);
   separateShips(game);
   stepCharacters(game, dt);
