@@ -1,7 +1,7 @@
 import { cancelGestures, closeContainer, completeHolds, pickPiece, showMenu, endHold, enterBuild, keyDown, keyUp, leaveBuild, moveMouse, openContainer, pickTool, release, resize, say, select, startHold, zoomBy } from './actions.ts';
 import { buttonAt } from './buttons.ts';
 import { offer } from './layers.ts';
-import { hasJob, structureAt } from './sim/structures.ts';
+import { demolishBlock, hasJob, structureAt } from './sim/structures.ts';
 import type { State } from './state.ts';
 import { isStructure, pick, planAt, pointerWorld } from './view.ts';
 
@@ -58,6 +58,16 @@ export function bind(s: State): void {
   s.dom.canvas.addEventListener('mousedown', (e) => {
     moveMouse(s, e);
     s.sound.unlock();
+    // With the hammer in hand, the middle button takes down what is under the cursor, or calls off a plan.
+    if (e.button === 1 && s.hand === 'hammer' && !s.build && !s.menu) {
+      e.preventDefault();
+      const { x, y } = pointerWorld(s);
+      const there = structureAt(s.game, x, y);
+      if (!there) return;
+      s.sound.play(demolishBlock(s.game, there) ? 'error' : 'place');
+      s.net.command({ c: 'demolish', id: there.id });
+      return;
+    }
     if (e.button !== 0) return;
     // An open panel gets the click first if it lands on one of its buttons, whatever else is going on.
     if ((s.selected || s.container || s.menu) && pressButton(s, e.shiftKey)) {

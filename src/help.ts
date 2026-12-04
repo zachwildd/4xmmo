@@ -12,7 +12,7 @@ const HELP = {
 };
 const BUILD_HELP =
   '<b>1–5</b> pick · <b>Left click</b> place / mark · <b>Drag</b> move the view · <b>Right click</b> cancel a plan · <b>Q</b> empty hand · <b>B / Esc</b> leave build mode · <b>W A S D</b> still move';
-const HAMMER_HELP = '<b>Left click</b> build the piece at the cursor · <b>Right click</b> choose a piece · <b>1</b> or <b>Esc</b> put the hammer away · <b>W A S D</b> still move';
+const HAMMER_HELP = '<b>Left click</b> build the piece at the cursor · <b>Right click</b> choose a piece · <b>Middle click</b> remove · <b>1</b> or <b>Esc</b> put the hammer away · <b>W A S D</b> still move';
 const GRENADE_HELP = '<b>Left click</b> throw the grenade to the cursor · <b>G / Esc</b> put it away · <b>W A S D</b> still move';
 
 /** Show the hints for what the player is doing now. The server decides when you have boarded or taken the helm, so they follow what it says. */
