@@ -6,6 +6,7 @@
 export type ItemId =
   | 'timber' | 'iron' | 'sailcloth' | 'gunpowder' | 'rum'
   | 'cutlass' | 'mace' | 'pistol' | 'musket' | 'blunderbuss' | 'bow'
+  | 'grenade'
   | 'crabmeat' | 'shell' | 'hide' | 'tusk' | 'feather';
 
 export interface ItemDef {
@@ -100,6 +101,8 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   blunderbuss: { id: 'blunderbuss', name: 'Blunderbuss', volume: 8, color: '176, 140, 70', bulk: false, weapon: BLUNDERBUSS },
   bow: { id: 'bow', name: 'Bow', volume: 6, color: '160, 116, 64', bulk: false, weapon: BOW },
   mace: { id: 'mace', name: 'Mace', volume: 7, color: '98, 104, 118', bulk: false, weapon: MACE },
+  // Thrown, not wielded, so it is not a weapon as the others are: see grenades.ts.
+  grenade: { id: 'grenade', name: 'Grenade', volume: SMALL / 3, color: '58, 62, 70', bulk: false },
   crabmeat: { id: 'crabmeat', name: 'Crab meat', volume: SMALL, color: '238, 150, 130', bulk: false },
   shell: { id: 'shell', name: 'Crab shell', volume: SMALL, color: '196, 84, 60', bulk: false },
   hide: { id: 'hide', name: 'Boar hide', volume: SMALL, color: '134, 98, 70', bulk: false },

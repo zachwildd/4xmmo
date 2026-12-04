@@ -51,6 +51,8 @@ export interface Character {
   /** How many swings so far. Fists alternate: even swings are the right hand, odd the left. */
   swings: number;
   sinceHurt: number;
+  /** Seconds until they can throw another grenade. */
+  throwCooldown: number;
 }
 
 export interface MoveInput {
@@ -68,7 +70,7 @@ export function createCharacter(ship: Ship): Character {
     x: 0, y: 0, vx: 0, vy: 0, facing: 0, swimming: false,
     aboard: true, atHelm: true, lx: 0, ly: 0, lvx: 0, lvy: 0,
     pack: createStorage(PACK_CAPACITY),
-    hp: 100, maxHp: 100, swingCooldown: 0, sinceSwing: 99, swings: 0, sinceHurt: 99,
+    hp: 100, maxHp: 100, swingCooldown: 0, sinceSwing: 99, swings: 0, sinceHurt: 99, throwCooldown: 0,
   };
   standAtHelm(c, ship);
   return c;
@@ -199,12 +201,12 @@ export function goOverboard(c: Character, ship: Ship): void {
 }
 
 /**
- * Coming aboard, empty your pockets into the hold: everything but weapons, as far
- * as it fits. This is how loot gathered on foot becomes cargo.
+ * Coming aboard, empty your pockets into the hold: everything but weapons and grenades
+ * (which can be thrown from the deck), as far as it fits. This is how loot gathered on foot becomes cargo.
  */
 function stowLoot(c: Character, ship: Ship): void {
   for (const { id, qty } of storageStacks(c.pack)) {
-    if (ITEMS[id].weapon) continue;
+    if (ITEMS[id].weapon || id === 'grenade') continue;
     removeItem(c.pack, id, addItem(ship.hold, id, qty));
   }
 }

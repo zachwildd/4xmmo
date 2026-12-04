@@ -2,6 +2,7 @@ import { transfer } from './items.ts';
 import type { ItemId } from './items.ts';
 import { ITEMS } from './items.ts';
 import { holdInteract, interact, orderFire } from './game.ts';
+import { throwGrenade } from './grenades.ts';
 import type { Game, Player } from './game.ts';
 import { act } from './inspect.ts';
 import type { Ref } from './inspect.ts';
@@ -20,6 +21,8 @@ export type Command =
   | { c: 'interact' }
   /** Hold F: dock, cast off, or jump overboard. */
   | { c: 'hold' }
+  /** Throw a grenade at a spot in the world. */
+  | { c: 'throw'; x: number; y: number }
   | { c: 'place'; kind: StructureKind; x: number; y: number }
   | { c: 'upgrade' | 'demolish' | 'cancel'; id: number }
   /** One of the actions the detail view offered on something. */
@@ -50,6 +53,9 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       return;
     case 'hold':
       holdInteract(game, who);
+      return;
+    case 'throw':
+      if (num(cmd.x) && num(cmd.y)) throwGrenade(game, who, cmd.x, cmd.y);
       return;
     case 'place':
       if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as StructureKind)) placeGhost(game, cmd.kind as StructureKind, cmd.x, cmd.y);

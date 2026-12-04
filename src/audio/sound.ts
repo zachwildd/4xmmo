@@ -128,6 +128,8 @@ const DEFS: Record<SoundId, Def> = {
 /** Which sound an event makes, and whether it happens at a place in the world. */
 const EVENT_SOUND: Record<GameEvent['type'], SoundId> = {
   shoot: 'gunshot', 'shot-spent': 'tick',
+  // Grenades borrow these until they have sounds of their own.
+  throw: 'swing', explode: 'hit',
   fire: 'cannon', splash: 'splash', hit: 'hit', thud: 'thud', sunk: 'sunk',
   swing: 'swing', 'monster-hit': 'punch', 'monster-die': 'monsterDie', 'player-hit': 'hurt', 'player-die': 'death',
   docked: 'docked', 'cast-off': 'castOff', 'dock-refused': 'refused',

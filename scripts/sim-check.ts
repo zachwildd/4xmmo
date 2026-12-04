@@ -8,6 +8,10 @@ import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor 
 import { counterpart, nearContainer, sources, STOREHOUSE_RANGE } from '../src/sim/structures.ts';
 import { demolishBlock } from '../src/sim/structures.ts';
 import { act, inspect, pickAt } from '../src/sim/inspect.ts';
+import { applyCommand } from '../src/sim/commands.ts';
+import { BLAST_RADIUS, STARTING_GRENADES, THROW_RANGE, THROW_TIME, throwGrenade } from '../src/sim/grenades.ts';
+import { pointInHull } from '../src/sim/game.ts';
+import { pierClosest } from '../src/sim/world.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
 import { cancelJob, checkPlacement, jobProgress, markDemolish, markUpgrade, placeGhost, STRUCTURES, SUPPLY_RANGE, supplier, upgradeBlock } from '../src/sim/structures.ts';
 import { createShip, shipSpeed, stepShip, topSpeed } from '../src/sim/ship.ts';
@@ -1193,6 +1197,93 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   sloop.sinking = 1e-6;
   run(SINK_TIME + 1);
   check('a sunk ship comes back at home whether or not she was aboard', brigHome && stillSailing && !c.aboard && onLand(c.x, c.y) && sloop.sinking === 0 && fleet(g, me).length === 2, `brig back at home: ${brigHome}; she sailed on in the sloop: ${stillSailing}; then ashore: ${!c.aboard}`);
+}
+
+// --- Grenades --------------------------------------------------------------------
+{
+  const run = (g: ReturnType<typeof createGame>, sec: number) => { for (let i = 0; i < sec / STEP; i++) stepGame(g, { turn: 0 }, STEP); };
+  const count = (g: ReturnType<typeof createGame>, type: string) => g.events.filter((e) => e.type === type).length;
+  /** The player walking the deck of their ship, stopped in open water, with a motionless hulk 16 m off the beam. */
+  const atSea = () => {
+    const g = createGame(1, SPAWN);
+    g.ships.length = 1;
+    g.ai.clear();
+    g.maxEnemies = 0;
+    Object.assign(g.player, { sailNotch: 0, sail: 0, vx: 0, vy: 0 });
+    g.character.atHelm = false;
+    const hulk = createShip(g.player.x + 16, g.player.y, 99);
+    hulk.sailNotch = 0;
+    g.ships.push(hulk);
+    run(g, STEP);
+    return { g, hulk, me: g.local, c: g.character };
+  };
+
+  // Onto a deck: it goes off and the ship is hurt. Into the sea beside her: nothing, however close.
+  const deck = atSea();
+  const had = deck.c.pack.items.grenade;
+  const threw = throwGrenade(deck.g, deck.me, deck.hulk.x, deck.hulk.y);
+  const again = throwGrenade(deck.g, deck.me, deck.hulk.x, deck.hulk.y);
+  const inAir = deck.g.grenades.length;
+  run(deck.g, 1);
+  check('everyone starts with a few grenades, and a throw uses one', had === STARTING_GRENADES && threw && deck.c.pack.items.grenade === had - 1, `started with ${had}, ${deck.c.pack.items.grenade} after a throw`);
+  check('a grenade thrown onto a deck goes off and hurts the ship', inAir === 1 && deck.g.grenades.length === 0 && count(deck.g, 'explode') === 1 && deck.hulk.hp < deck.hulk.maxHp && deck.g.player.hp === deck.g.player.maxHp, `${count(deck.g, 'explode')} explosion; hulk on ${deck.hulk.hp}/${deck.hulk.maxHp}, thrower's ship on ${deck.g.player.hp}/${deck.g.player.maxHp}`);
+  check('a second grenade cannot follow straight after the first', !again, `second throw at once: ${again ? 'thrown' : 'refused'}`);
+
+  const wet = atSea();
+  // A spot in the water a metre and a half off the hulk's side: well inside the blast, had it gone off.
+  const side = { x: wet.hulk.x - wet.hulk.cls.beam / 2 - 1.5, y: wet.hulk.y };
+  const close = pointInHull(wet.hulk, side.x, side.y, BLAST_RADIUS) && !pointInHull(wet.hulk, side.x, side.y, 0) && !pointInHull(wet.g.player, side.x, side.y, 0);
+  throwGrenade(wet.g, wet.me, side.x, side.y);
+  run(wet.g, 1);
+  check('a grenade that lands in the sea beside a ship only splashes', close && count(wet.g, 'splash') === 1 && count(wet.g, 'explode') === 0 && wet.hulk.hp === wet.hulk.maxHp, `landed ${close ? 'within' : 'NOT within'} the blast of her hull: ${count(wet.g, 'splash')} splash, ${count(wet.g, 'explode')} explosion, hulk on ${wet.hulk.hp}/${wet.hulk.maxHp}`);
+
+  // Too far: it comes down at the end of the throw, short of where it was aimed.
+  const long = atSea();
+  throwGrenade(long.g, long.me, long.c.x - 100, long.c.y);
+  const from = { x: long.c.x, y: long.c.y };
+  run(long.g, 1);
+  const fell = long.g.events.find((e) => e.type === 'splash') as { x: number; y: number } | undefined;
+  const went = fell ? Math.hypot(fell.x - from.x, fell.y - from.y) : NaN;
+  check('a grenade thrown at somewhere out of reach falls short', Math.abs(went - THROW_RANGE) < 0.01, `aimed 100 m off, came down ${went.toFixed(1)} m off`);
+
+  // Who may throw, and when.
+  const who = atSea();
+  who.c.atHelm = true;
+  const atHelm = throwGrenade(who.g, who.me, who.hulk.x, who.hulk.y);
+  who.c.atHelm = false;
+  who.c.swimming = true;
+  const swimming = throwGrenade(who.g, who.me, who.hulk.x, who.hulk.y);
+  who.c.swimming = false;
+  let thrown = 0;
+  for (let i = 0; i < STARTING_GRENADES + 2; i++) {
+    applyCommand(who.g, who.me, { c: 'throw', x: who.hulk.x, y: who.hulk.y });
+    thrown += who.g.grenades.length;
+    run(who.g, THROW_TIME + 0.1);
+  }
+  check('no throwing from the wheel or the water, and none once they are gone', !atHelm && !swimming && thrown === STARTING_GRENADES && !who.c.pack.items.grenade, `at the helm: ${atHelm}; swimming: ${swimming}; ${thrown} thrown by command out of ${STARTING_GRENADES + 2} tries`);
+
+  // The last of a ship's strength: she sinks, and the thrower is credited.
+  const kill = atSea();
+  kill.hulk.hp = 1;
+  throwGrenade(kill.g, kill.me, kill.hulk.x, kill.hulk.y);
+  run(kill.g, 1);
+  check('a grenade can sink a ship, to the thrower\'s credit', kill.hulk.sinking > 0 && kill.me.kills === 1, `hulk sinking: ${kill.hulk.sinking > 0}; kills ${kill.me.kills}`);
+
+  // Ashore: thrown onto the pier beside a moored ship, it hurts her, even though she is the thrower's own.
+  const g = createGame();
+  g.maxEnemies = 0; g.ships.length = 1; g.ai.clear();
+  const spot = pierClosest(HOME.pier, g.player.x, g.player.y);
+  const beside = onLand(spot.x, spot.y) && pointInHull(g.player, spot.x, spot.y, BLAST_RADIUS) && !pointInHull(g.player, spot.x, spot.y, 0);
+  const far = Math.hypot(spot.x - g.character.x, spot.y - g.character.y);
+  // Walk to within a throw of it, staying on the pier.
+  if (far > THROW_RANGE) { g.character.x = spot.x; g.character.y = spot.y; }
+  const ashore = !g.character.aboard && throwGrenade(g, g.local, spot.x, spot.y);
+  run(g, 1);
+  check('a grenade that goes off on the pier hurts the ship moored beside it, the thrower\'s own included', beside && ashore && count(g, 'explode') === 1 && g.player.hp < g.player.maxHp, `pier spot ${beside ? 'beside' : 'NOT beside'} her hull; thrown: ${ashore}; ship on ${g.player.hp}/${g.player.maxHp}`);
+
+  // Coming aboard, the grenades stay in your pockets.
+  const b = atSea();
+  check('grenades stay on you aboard', b.c.aboard && b.c.pack.items.grenade === STARTING_GRENADES, `aboard with ${b.c.pack.items.grenade}`);
 }
 
 process.exit(failures ? 1 : 0);

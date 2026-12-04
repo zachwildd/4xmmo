@@ -2,6 +2,8 @@ import { aiTurn } from './ai.ts';
 import type { AiState } from './ai.ts';
 import { addItem, BULK_ITEMS, storageStacks } from './items.ts';
 import type { ItemId, Storage } from './items.ts';
+import { STARTING_GRENADES, stepGrenades } from './grenades.ts';
+import type { Grenade } from './grenades.ts';
 import { approach, makeRng, TAU } from './math.ts';
 import { homeSpawns, spawnMonster, stepLand } from './monsters.ts';
 import type { Monster, MonsterSpawn, Shot } from './monsters.ts';
@@ -52,6 +54,9 @@ type Happening =
   | { type: 'swing'; x: number; y: number; dir: number; armed: boolean }
   | { type: 'shoot'; x: number; y: number; dir: number; item: ItemId }
   | { type: 'shot-spent'; x: number; y: number }
+  /** A grenade leaves a hand, and one goes off. One that lands in the sea is a `splash`. */
+  | { type: 'throw'; x: number; y: number }
+  | { type: 'explode'; x: number; y: number }
   | { type: 'monster-hit'; x: number; y: number }
   | { type: 'monster-die'; x: number; y: number }
   | { type: 'player-hit'; x: number; y: number }
@@ -120,6 +125,8 @@ export interface Game {
   balls: Ball[];
   /** What ranged weapons have loosed and is still in flight. */
   shots: Shot[];
+  /** Grenades in the air. */
+  grenades: Grenade[];
   events: GameEvent[];
   ai: Map<number, AiState>;
   rng: () => number;
@@ -168,6 +175,7 @@ export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 
     if (cls.length <= HOME.harbor.berths[0].maxLength) moor(player, HOME.harbor, 0, true);
   }
   const character = createCharacter(player);
+  addItem(character.pack, 'grenade', STARTING_GRENADES);
   const local: Player = { id: 0, name: 'You', ship: player, character, input: { turn: 0 }, kills: 0 };
   const game: Game = {
     time: 0,
@@ -177,6 +185,7 @@ export function createGame(seed = 1, start: 'home' | { x: number; y: number } = 
     ships: [player],
     balls: [],
     shots: [],
+    grenades: [],
     events: [],
     ai: new Map(),
     rng: makeRng(seed),
@@ -433,6 +442,7 @@ export function addPlayer(game: Game, name: string, cls: ShipClass = BRIG): Play
   addItem(ship.hold, 'iron', 8);
   game.ships.push(ship);
   const character = createCharacter(ship);
+  addItem(character.pack, 'grenade', STARTING_GRENADES);
   putAshore(character);
   const player: Player = { id, name, ship, character, input: { turn: 0 }, kills: 0 };
   game.players.push(player);
@@ -521,7 +531,8 @@ function fireGun(game: Game, ship: Ship, side: Side, gunX: number): void {
   game.events.push({ type: 'fire', x, y, dir });
 }
 
-function pointInHull(s: Ship, x: number, y: number, grow = 0.5): boolean {
+/** Is a point within a ship's hull, taken as an ellipse `grow` metres bigger all round than she is? */
+export function pointInHull(s: Ship, x: number, y: number, grow = 0.5): boolean {
   const fx = Math.cos(s.heading);
   const fy = Math.sin(s.heading);
   const dx = x - s.x;
@@ -724,6 +735,7 @@ export function stepGame(game: Game, input: PlayerInput | null, dt: number): voi
   stepLand(game, dt);
   stepStructures(game, dt);
   stepBalls(game, dt);
+  stepGrenades(game, dt);
   stepDrops(game, dt);
 
   for (let i = game.ships.length - 1; i >= 0; i--) {
