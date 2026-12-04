@@ -1,0 +1,78 @@
+import type { BuildView, Tool } from './build.ts';
+import type { Game, PlayerInput } from './sim/game.ts';
+import { pickAt } from './sim/inspect.ts';
+import type { Ref } from './sim/inspect.ts';
+import { checkPlacement, demolishBlock, hasJob, STRUCTURES, structureAt, upgradeBlock } from './sim/structures.ts';
+import type { StructureKind } from './sim/structures.ts';
+import type { State } from './state.ts';
+
+// Questions asked of the state. Nothing here changes anything.
+
+/** What the player is doing, as far as the view and the keys are concerned. */
+export function mode(game: Game): 'ship' | 'deck' | 'foot' {
+  const c = game.character;
+  return c.atHelm ? 'ship' : c.aboard ? 'deck' : 'foot';
+}
+
+/** The world point under the cursor. */
+export function pointerWorld(s: State): { x: number; y: number } {
+  if (s.pinned) return s.pinned;
+  const rect = s.dom.canvas.getBoundingClientRect();
+  return { x: s.cam.x + (s.mouse.x - rect.width / 2) / s.cam.zoom, y: s.cam.y + (s.mouse.y - rect.height / 2) / s.cam.zoom };
+}
+
+/** Whatever is under a world point. Small things get a few pixels of grace so they stay clickable zoomed out. */
+export function pick(s: State, x: number, y: number): Ref | null {
+  return pickAt(s.game, x, y, 4 / s.cam.zoom);
+}
+
+export function isStructure(tool: Tool | null): tool is StructureKind {
+  return tool !== null && tool !== 'upgrade' && tool !== 'demolish';
+}
+
+/** What a tool would do at a world point, and whether the rules will let it. The ghost and the click both go by this. */
+export function planAt(game: Game, tool: Tool | null, x: number, y: number): BuildView {
+  const view: BuildView = { tool, x, y, placement: null, target: null, note: '', ok: true };
+  if (isStructure(tool)) {
+    view.placement = checkPlacement(game, tool, x, y);
+    view.ok = view.placement.ok;
+    view.note = view.placement.reason;
+    return view;
+  }
+  view.target = structureAt(game, x, y);
+  if (tool === null) {
+    view.note = view.target && hasJob(view.target) ? 'Right click to cancel this plan' : '';
+    return view;
+  }
+  if (!view.target) return view;
+  const block = tool === 'upgrade' ? upgradeBlock(view.target) : demolishBlock(game, view.target);
+  view.ok = !block;
+  if (block) view.note = block;
+  else if (tool === 'upgrade') {
+    const to = STRUCTURES[STRUCTURES[view.target.kind].upgradeTo!];
+    view.note = `Upgrade to ${to.name}`;
+  } else view.note = view.target.built ? `Remove ${STRUCTURES[view.target.kind].name}` : 'Cancel this plan';
+  return view;
+}
+
+/** What build mode shows this frame: the ghost under the cursor, or what a tool would do. */
+export function buildView(s: State): BuildView | null {
+  if (!s.build) return null;
+  const { x, y } = pointerWorld(s);
+  return planAt(s.game, s.build.tool, x, y);
+}
+
+function axis(keys: Set<string>, neg: string[], pos: string[]): number {
+  return (pos.some((k) => keys.has(k)) ? 1 : 0) - (neg.some((k) => keys.has(k)) ? 1 : 0);
+}
+
+/** The controls as they are held right now. The same keys steer the ship at the helm and move the character off it. */
+export function readInput(s: State): PlayerInput {
+  const x = axis(s.keys, ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
+  const y = axis(s.keys, ['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
+  const c = s.game.character;
+  if (c.atHelm) return { turn: x };
+  // Aim from the character toward the cursor, in world terms.
+  const at = pointerWorld(s);
+  return { turn: 0, moveX: x, moveY: y, attack: s.attacking, aim: s.attacking ? Math.atan2(at.y - c.y, at.x - c.x) : undefined };
+}

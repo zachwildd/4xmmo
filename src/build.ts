@@ -1,13 +1,6 @@
-import type { ActionDef, Info } from './sim/inspect.ts';
 import type { Placement, Structure, StructureKind } from './sim/structures.ts';
 
-/** The detail view, as the HUD needs it: what to show, and what its buttons do. */
-export interface DetailView {
-  info: Info;
-  actions: ActionDef[];
-  act: (id: string) => void;
-  close: () => void;
-}
+// Build mode, as the things that draw it and plan with it need to see it.
 
 /** What the player holds in build mode: a structure to place, or a tool to mark existing ones. */
 export type Tool = StructureKind | 'upgrade' | 'demolish';

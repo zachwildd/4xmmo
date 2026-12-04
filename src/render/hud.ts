@@ -4,7 +4,9 @@ import type { Game, GameEvent } from '../sim/game.ts';
 import { ITEMS, storageStacks, storageUsed } from '../sim/items.ts';
 import type { ItemId, Storage } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
-import type { BuildView, DetailView, Tool } from '../build.ts';
+import type { BuildView, Tool } from '../build.ts';
+import type { DetailView } from '../events.ts';
+import type { Command } from '../sim/commands.ts';
 import { BUILDABLE, costEntries, hasJob, sources, STRUCTURES, SUPPLY_RANGE } from '../sim/structures.ts';
 import { counterpart, nearContainer } from '../sim/structures.ts';
 import type { Cost, Structure } from '../sim/structures.ts';
@@ -17,12 +19,8 @@ import { SAIL_NOTCHES, shipSpeed } from '../sim/ship.ts';
 import type { Ship } from '../sim/ship.ts';
 import type { Camera } from './frame.ts';
 
-/** Moves items between an open container and what it trades with, by asking the server. Set by whoever holds the connection. */
-type Mover = (container: Structure, dir: 'in' | 'out', item: ItemId, qty: number) => void;
-let move: Mover = () => {};
-export function setMover(m: Mover): void {
-  move = m;
-}
+/** How the HUD asks for something to be done in the world. */
+type Send = (cmd: Command) => void;
 
 const KNOTS = 1.944;
 const PANEL = 'rgba(8, 24, 36, 0.55)';
@@ -62,6 +60,8 @@ export function drawHud(
   container: Structure | null = null,
   /** The structure the player clicked on, for the detail view. */
   detail: DetailView | null = null,
+  /** Asks the server to do something, for the panels whose buttons change the world. */
+  send: Send = () => {},
 ): void {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = game.player;
@@ -116,7 +116,7 @@ export function drawHud(
   if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 72, 'F', `Open ${STRUCTURES[box.kind].name.toLowerCase()}`);
   regions.length = 0;
   if (detail) drawDetail(ctx, 16, build ? 146 : 60, detail, container === null);
-  if (container) drawTransfer(ctx, w, h, game, container);
+  if (container) drawTransfer(ctx, w, h, game, container, send);
 
   if (entering > 0.15) drawPrompt(ctx, w / 2, h - 72, 'B', 'Build mode', entering);
   drawJobs(ctx, w / 2, build ? 152 : 30, game);
@@ -406,7 +406,9 @@ export function hudClick(x: number, y: number, shift: boolean): boolean {
   return false;
 }
 
-function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game: Game, s: Structure): void {
+function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game: Game, s: Structure, send: Send): void {
+  // Moves items between the container and what it trades with: `in` puts them into the container.
+  const move = (dir: 'in' | 'out', item: ItemId, qty: number) => send({ c: 'transfer', structure: s.id, item, qty, dir });
   const other = counterpart(game, s);
   const sides = [
     { name: other.name, storage: other.storage, to: s.storage! },
@@ -466,7 +468,7 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game:
       ctx.fillText(ITEMS[st.id].name, x + 28, y + ROW / 2 - 1);
       ctx.textAlign = 'right';
       ctx.fillText(`${st.qty}  ${i === 0 ? '›' : '‹'}`, x + COL - 8, y + ROW / 2 - 1);
-      regions.push({ x, y, w: COL, h: ROW - 3, act: (all) => move(s, i === 0 ? 'in' : 'out', st.id, all ? st.qty : 1) });
+      regions.push({ x, y, w: COL, h: ROW - 3, act: (all) => move(i === 0 ? 'in' : 'out', st.id, all ? st.qty : 1) });
     });
 
     // Move everything across.
@@ -485,7 +487,7 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game:
       w: COL,
       h: 28,
       act: () => {
-        for (const st of storageStacks(side.storage)) move(s, i === 0 ? 'in' : 'out', st.id, st.qty);
+        for (const st of storageStacks(side.storage)) move(i === 0 ? 'in' : 'out', st.id, st.qty);
       },
     });
   });
