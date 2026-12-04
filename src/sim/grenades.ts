@@ -72,9 +72,13 @@ export function aged(g: Grenade, age: number): Grenade {
   return { ...g, age: t * g.life, x: g.x0 + (g.x1 - g.x0) * t, y: g.y0 + (g.y1 - g.y0) * t };
 }
 
-/** Grenades fly on, and each lands when its time is up. Arms that have thrown recover. */
-export function stepGrenades(game: Game, dt: number): void {
+/** Arms that have thrown recover. */
+export function stepThrowers(game: Game, dt: number): void {
   for (const p of game.players) p.character.throwCooldown = Math.max(0, p.character.throwCooldown - dt);
+}
+
+/** Grenades fly on, and each lands when its time is up. */
+export function stepGrenades(game: Game, dt: number): void {
   for (let i = game.grenades.length - 1; i >= 0; i--) {
     const g = game.grenades[i];
     Object.assign(g, aged(g, g.age + dt));

@@ -2,10 +2,10 @@ import { aiTurn } from './ai.ts';
 import type { AiState } from './ai.ts';
 import { addItem, BULK_ITEMS, storageStacks } from './items.ts';
 import type { ItemId, Storage } from './items.ts';
-import { STARTING_GRENADES, stepGrenades } from './grenades.ts';
+import { STARTING_GRENADES, stepGrenades, stepThrowers } from './grenades.ts';
 import type { Grenade } from './grenades.ts';
 import { approach, makeRng, TAU } from './math.ts';
-import { homeSpawns, spawnMonster, stepLand } from './monsters.ts';
+import { homeSpawns, respawnMonsters, separateMonsters, spawnMonster, stepFighters, stepMonsters, stepShots } from './monsters.ts';
 import type { Monster, MonsterSpawn, Shot } from './monsters.ts';
 import { availableAction, canBoard, createCharacter, goOverboard, interact as characterInteract, stepCharacter } from './character.ts';
 import type { Action, Character } from './character.ts';
@@ -676,12 +676,10 @@ function nearestPlayerShip(game: Game, s: Ship): Ship | null {
 }
 
 /**
- * One step of the whole world. `input` is the local player's controls (a
- * single-player client); a server passes null and sets each `player.input`.
+ * Every ship is steered by whoever has her (her owner at the wheel, the patrol, or nobody),
+ * then sails, runs into land, and fires any guns that are due. A sinking ship only slows and settles.
  */
-export function stepGame(game: Game, input: PlayerInput | null, dt: number): void {
-  if (input) game.local.input = input;
-  game.player = game.local.ship;
+function stepShips(game: Game, dt: number): void {
   for (const s of game.ships) {
     let turn = 0;
     const owner = ownerOf(game, s);
@@ -720,7 +718,10 @@ export function stepGame(game: Game, input: PlayerInput | null, dt: number): voi
     collideShip(s, dt);
     stepBatteries(game, s, dt);
   }
-  separateShips(game);
+}
+
+/** Everyone walks, swims or stands at the wheel, as their controls say. */
+function stepCharacters(game: Game, dt: number): void {
   for (const p of game.players) {
     // A direction, not a speed: anything longer than a full push is cut back to one, keeping its heading.
     let moveX = Number.isFinite(p.input.moveX) ? p.input.moveX! : 0;
@@ -732,12 +733,10 @@ export function stepGame(game: Game, input: PlayerInput | null, dt: number): voi
     }
     stepCharacter(p.character, { moveX, moveY }, p.ship, game.ships, dt);
   }
-  stepLand(game, dt);
-  stepStructures(game, dt);
-  stepBalls(game, dt);
-  stepGrenades(game, dt);
-  stepDrops(game, dt);
+}
 
+/** Ships that have finished sinking leave the world. A player's comes back at home; an enemy is gone. */
+function removeSunk(game: Game): void {
   for (let i = game.ships.length - 1; i >= 0; i--) {
     const s = game.ships[i];
     if (s.sinking <= SINK_TIME) continue;
@@ -748,13 +747,42 @@ export function stepGame(game: Game, input: PlayerInput | null, dt: number): voi
       game.ai.delete(s.id);
     }
   }
-  if (game.ships.filter((s) => s.owner === null).length < game.maxEnemies) {
-    game.respawn += dt;
-    if (game.respawn >= RESPAWN_DELAY) {
-      game.respawn = 0;
-      spawnEnemy(game);
-    }
+}
+
+/** While there are fewer enemies afloat than the world keeps, another arrives every few seconds. */
+function respawnEnemies(game: Game, dt: number): void {
+  if (game.ships.filter((s) => s.owner === null).length >= game.maxEnemies) return;
+  game.respawn += dt;
+  if (game.respawn >= RESPAWN_DELAY) {
+    game.respawn = 0;
+    spawnEnemy(game);
   }
+}
+
+/**
+ * One step of the whole world: everything that happens in it, in the order it happens.
+ * `input` is the local player's controls (a single-player client); a server passes
+ * null and sets each `player.input`.
+ */
+export function stepGame(game: Game, input: PlayerInput | null, dt: number): void {
+  if (input) game.local.input = input;
+  game.player = game.local.ship;
+
+  stepShips(game, dt);
+  separateShips(game);
+  stepCharacters(game, dt);
+  stepFighters(game, dt);
+  stepShots(game, dt);
+  stepMonsters(game, dt);
+  separateMonsters(game);
+  respawnMonsters(game, dt);
+  stepStructures(game, dt);
+  stepBalls(game, dt);
+  stepThrowers(game, dt);
+  stepGrenades(game, dt);
+  stepDrops(game, dt);
+  removeSunk(game);
+  respawnEnemies(game, dt);
 
   game.time += dt;
 }

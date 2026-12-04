@@ -472,7 +472,8 @@ export function canFight(c: Character): boolean {
   return !c.aboard && !c.swimming;
 }
 
-export function stepLand(game: Game, dt: number): void {
+/** Everyone's fighting arm: it recovers from the last swing, wounds mend once out of trouble, and whoever is holding the button swings. */
+export function stepFighters(game: Game, dt: number): void {
   for (const p of game.players) {
     const c = p.character;
     c.swingCooldown = Math.max(0, c.swingCooldown - dt);
@@ -481,12 +482,15 @@ export function stepLand(game: Game, dt: number): void {
     if (c.sinceHurt > REGEN_DELAY) c.hp = Math.min(c.maxHp, c.hp + REGEN_RATE * dt);
     if (p.input.attack && c.swingCooldown === 0 && canFight(c)) swing(game, c, Number.isFinite(p.input.aim) ? p.input.aim : undefined);
   }
+}
 
-  stepShots(game, dt);
-
+/** Every monster does what its state says: wander, chase, strike, recover or go home. */
+export function stepMonsters(game: Game, dt: number): void {
   for (const m of game.monsters) stepMonster(game, m, dt);
+}
 
-  // Bodies don't overlap: monsters shuffle apart, and can't stand on the player.
+/** Bodies don't overlap: monsters shuffle apart, and can't stand on the player. */
+export function separateMonsters(game: Game): void {
   for (let i = 0; i < game.monsters.length; i++) {
     const a = game.monsters[i];
     for (let j = i + 1; j < game.monsters.length; j++) {
@@ -516,8 +520,10 @@ export function stepLand(game: Game, dt: number): void {
       }
     }
   }
+}
 
-  // Empty spawn points refill once the player has moved on.
+/** Empty spawn points refill once the player has moved on. */
+export function respawnMonsters(game: Game, dt: number): void {
   for (let i = 0; i < game.monsterSpawns.length; i++) {
     const s = game.monsterSpawns[i];
     if (s.respawn <= 0) continue;
