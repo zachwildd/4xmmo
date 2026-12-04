@@ -16,6 +16,9 @@ import { mode } from './view.ts';
 // and only actions.ts changes this.
 
 /** The keys that do one thing on a tap and another when held. */
+/** What the player has in hand, which decides what a click on the world does: fight, build, or throw. */
+export type Hand = 'weapon' | 'hammer' | 'grenade';
+
 export type HoldKey = 'KeyF' | 'KeyB';
 
 export interface State {
@@ -56,6 +59,9 @@ export interface State {
   /** The thing whose detail view is open. */
   selected: Ref | null;
 
+  /** What is in hand. */
+  hand: Hand;
+
   // What the player is in the middle of doing.
   /** When each held key went down. */
   holds: Map<HoldKey, number>;
@@ -93,6 +99,7 @@ export function defaults(canvas: HTMLCanvasElement, help: HTMLElement, net: Conn
     selected: null,
     holds: new Map(),
     press: null,
+    hand: 'weapon',
     attacking: false,
     grenadeReady: false,
     keys: new Set(),

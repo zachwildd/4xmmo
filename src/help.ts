@@ -16,7 +16,8 @@ const GRENADE_HELP = '<b>Left click</b> throw the grenade to the cursor · <b>G 
 
 /** Show the hints for what the player is doing now. The server decides when you have boarded or taken the helm, so they follow what it says. */
 export function showHelp(s: State): void {
-  const text = s.build ? BUILD_HELP : s.grenadeReady ? GRENADE_HELP : HELP[mode(s.game)] + ' · <b>Hold B</b> build · <b>M</b> sound';
+  const hands = mode(s.game) === 'ship' ? '' : ` · <b>1 2 3</b> weapon / hammer / grenade (holding the ${s.hand})`;
+  const text = s.build ? BUILD_HELP : s.grenadeReady ? GRENADE_HELP : HELP[mode(s.game)] + hands + ' · <b>Hold B</b> build · <b>M</b> sound';
   const bar = s.dom.help;
   // The bar remembers what it is showing, so it is only rewritten when that changes.
   if (bar.dataset.shown === text) return;

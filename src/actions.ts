@@ -6,10 +6,10 @@ import { inspect } from './sim/inspect.ts';
 import type { Ref } from './sim/inspect.ts';
 import { clamp } from './sim/math.ts';
 import { nearContainer } from './sim/structures.ts';
-import type { HoldKey, State } from './state.ts';
+import type { Hand, HoldKey, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
-import { hasGrenade, HOLD_MS, mode } from './view.ts';
+import { handsFree, hasGrenade, HOLD_MS, mode } from './view.ts';
 
 // Every change to the client's state is one of these. Whatever handles a key, a
 // click or a frame decides which to call; it does not set fields itself.
@@ -40,6 +40,8 @@ export function reconcile(s: State): void {
   s.container = s.container && at?.id === s.container.id ? at : null;
   if (s.selected && !inspect(s.game, s.selected)) s.selected = null;
   if (!hasGrenade(s)) s.grenadeReady = false;
+  // At the wheel or in the water there is nothing in hand, and a grenade is only in hand while there is one.
+  if (!handsFree(s) || (s.hand === 'grenade' && !hasGrenade(s))) s.hand = 'weapon';
 }
 
 /**
@@ -163,6 +165,12 @@ export function release(s: State): boolean {
 /** Start swinging, to keep on until the button comes up. */
 export function attack(s: State): void {
   s.attacking = true;
+}
+
+/** Take something in hand. Whatever was being done with the last thing stops. */
+export function takeInHand(s: State, hand: Hand): void {
+  s.hand = hand;
+  s.attacking = false;
 }
 
 /** Take a grenade in hand, for the next click to throw. */

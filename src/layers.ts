@@ -1,9 +1,9 @@
-import { attack, closeContainer, leaveBuild, openContainer, pickTool, press, putAwayGrenade, readyGrenade, select, startHold } from './actions.ts';
+import { attack, closeContainer, takeInHand, leaveBuild, openContainer, pickTool, press, putAwayGrenade, readyGrenade, select, startHold } from './actions.ts';
 import { TOOL_ORDER } from './render/hud.ts';
 import { action as keyAction } from './sim/game.ts';
 import { nearContainer } from './sim/structures.ts';
-import type { State } from './state.ts';
-import { hasGrenade, pick, pointerWorld } from './view.ts';
+import type { Hand, State } from './state.ts';
+import { handsFree, hasGrenade, pick, pointerWorld } from './view.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
 
@@ -87,12 +87,23 @@ const grenadeLayer: Layer = {
   },
 };
 
+/** The number keys choose what is in hand. */
+const HAND_KEYS: Record<string, Hand> = { Digit1: 'weapon', Digit2: 'hammer', Digit3: 'grenade' };
+
 // Tap F for the context action. Hold it at the helm to dock or cast off when a
 // harbour allows, and otherwise to jump overboard from anywhere aboard.
 const worldLayer: Layer = {
   active: () => true,
   key(s, code) {
     const { game, net, sound } = s;
+    const hand = HAND_KEYS[code];
+    if (hand) {
+      // Only with hands free, and a grenade only if there is one.
+      const can = handsFree(s) && (hand !== 'grenade' || hasGrenade(s));
+      if (can) takeInHand(s, hand);
+      sound.play(can ? 'click' : 'error');
+      return true;
+    }
     switch (code) {
       case 'KeyW':
       case 'ArrowUp':

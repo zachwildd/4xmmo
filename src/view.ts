@@ -84,6 +84,12 @@ export function selectionRing(s: State): { x: number; y: number; r: number } | n
   return { x: found.info.x, y: found.info.y, r: Math.max(found.info.r, 10 / s.cam.zoom) };
 }
 
+/** Are the player's hands their own? Not at the wheel, and not swimming. */
+export function handsFree(s: State): boolean {
+  const c = s.game.character;
+  return !c.atHelm && !c.swimming;
+}
+
 /** Could the player take a grenade in hand now? They need one, and to be somewhere they can throw from. */
 export function hasGrenade(s: State): boolean {
   const c = s.game.character;
