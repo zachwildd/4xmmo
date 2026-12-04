@@ -1,6 +1,6 @@
 # A pure frame: implementation plan
 
-Written 2026-12-04. Nothing in this plan has been started.
+Written 2026-12-04. Carried out the same day, in one change; see "As built" at the end for where the code differs from this plan.
 
 ## Goal
 
@@ -229,3 +229,17 @@ Check: all four test commands, screenshots, and a full play-test.
 2. **Whether the camera belongs to the state or the scenery.** It eases toward its target every frame and is read by `pointerWorld`, so the plan keeps it in the state.
 3. **Names.** "Orders" and "presses" (`keyPresses` in the frame above, `Press` in step 2) are placeholders. The usual name for orders is "effects", which the particle system already has; "commands" is taken by what is sent to the server. Candidates raised so far: `Output` to pair with `FrameInput`; `Effect`, after renaming the particle class `Particles`; `uiEvents` and `worldEvents` for the two kinds of event in the frame's input. To be settled before step 2.
 4. **Whether `readInput` is an order.** The plan leaves it as a pure read that the shell sends once a frame, since it is sent whether or not anything changed.
+
+## As built
+
+The plan was carried out in one change, not six. These are the places the code differs from it.
+
+- **Names.** Orders are `Order` and a step's result is `Step`, both in `src/orders.ts`. Presses are `Press` in `src/events.ts`, and the frame's input carries them as `keyPresses`. These are still placeholders.
+- **There is no `shell` object.** The connection, the sound, the canvas and the scenery are constants in `main.ts`, since nothing else is handed them.
+- **`Press` is smaller.** A key press does not say whether it is the first; `handle` works that out from the keys already down. There is no resize press: the size of the view is read every frame and is part of the frame's input.
+- **`Order` has `{ mute }` in place of `toggleMute` and `unlockSound`.** Whether sound is off is now in the state, so the message and the order agree. Waking the sound stays in the listeners, because browsers only allow it while the key or button is still going down. So does stopping the browser's own answer to a key or click.
+- **Listening starts before the world arrives.** Presses made while waiting are dropped, but the first one wakes the sound.
+- **`handle` lives in `src/handle.ts`**, with the HUD's button presses and the held keys. `src/events.ts` holds only the listeners and the `Press` type. The frame's order is in `src/update.ts`.
+- **`fitCanvas` moved to `src/render/frame.ts`**, with a `Viewport` type, since it touches the page and so cannot be an action.
+- **The world's sounds are played by a small `hear` function in `main.ts`.**
+- **`scripts/input-check.ts` has 20 checks.** They freeze the state before every step, so a step that assigned to it would throw. Freezing does not reach inside the `Map` of held keys or the `Set` of keys down; `ReadonlyMap` and `ReadonlySet` guard those at compile time only.

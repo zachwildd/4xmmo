@@ -3,8 +3,8 @@ import type { ItemId } from './sim/items.ts';
 import type { StructureKind } from './sim/structures.ts';
 
 // Buttons: the parts of the HUD that take a click. The HUD says where each one is and
-// what pressing it means as it draws them; the state holds them (see actions.ts), and
-// events.ts decides what a press does.
+// what pressing it means as it draws them; main.ts keeps them from one frame to the next, and
+// handle.ts decides what a press does.
 
 export interface Button {
   /** Where it is on screen, in CSS pixels. */
@@ -31,7 +31,7 @@ export type Press =
   | { do: 'move-all'; structure: number; dir: 'in' | 'out'; stacks: { item: ItemId; qty: number }[] };
 
 /** The button at a point on screen, if there is one. Later ones are drawn on top, so they come first. */
-export function buttonAt(buttons: Button[], x: number, y: number): Button | null {
+export function buttonAt(buttons: readonly Button[], x: number, y: number): Button | null {
   for (let i = buttons.length - 1; i >= 0; i--) {
     const b = buttons[i];
     if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b;

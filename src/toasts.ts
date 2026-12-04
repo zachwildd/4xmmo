@@ -32,7 +32,7 @@ export function textToast(text: string, now: number): Toast {
  * some news is only news to the one it happened to. `replaces` is a toast already showing that
  * this one should take the place of, so that sailing through a cluster of crates reads as one growing number.
  */
-export function toastFor(e: GameEvent, me: number, showing: Toast[], now: number): { toast: Toast; replaces?: Toast } | null {
+export function toastFor(e: GameEvent, me: number, showing: readonly Toast[], now: number): { toast: Toast; replaces?: Toast } | null {
   const plain = (key: string, text: string): { toast: Toast } => ({ toast: { key, text, tone: 'plain', at: now, qty: 0 } });
   if (e.type === 'pickup') {
     const where = e.into === 'hold' ? 'hold' : 'pack';

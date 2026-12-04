@@ -11,14 +11,15 @@ import { drawFiringArcs, drawShip } from './draw/ship.ts';
 import { drawLand, drawShallows, drawWaves, islandsInView, WATER } from './draw/terrain.ts';
 import { visible } from './frame.ts';
 import type { Frame } from './frame.ts';
+import type { Scenery } from './scenery.ts';
 
 // The scene: sets up the view of the world, then paints everything in it in
 // order. What each thing looks like is in ./draw; what goes over what is here.
 
-/** Paint the world as the state has it. Reads the state; changes nothing in it. */
-export function drawScene(s: State): void {
-  const { cam, game, wakes, effects } = s;
-  const { ctx } = s.dom;
+/** Paint the world as the state has it, with its scenery. Reads both; changes nothing in either. */
+export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scenery): void {
+  const { cam, game } = s;
+  const { wakes, effects } = scenery;
   const { width: w, height: h, dpr } = s.viewport;
   // No ghost under the hammer's open list of pieces.
   const build = s.menu ? null : buildView(s);

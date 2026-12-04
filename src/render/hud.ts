@@ -6,6 +6,8 @@ import type { Storage } from '../sim/items.ts';
 import { TAU } from '../sim/math.ts';
 import type { BuildView } from '../build.ts';
 import type { Button } from '../buttons.ts';
+import type { State } from '../state.ts';
+import { buildView, drawDetailView, holdFraction } from '../view.ts';
 import type { DetailView } from '../view.ts';
 import { TOAST_MS } from '../toasts.ts';
 import type { Toast } from '../toasts.ts';
@@ -43,26 +45,16 @@ const FONT = 'system-ui, sans-serif';
 const PANEL_H = 192;
 const FOOT_PANEL_H = 126;
 
-export function drawHud(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  dpr: number,
-  game: Game,
-  cam: Camera,
+/** Draw the HUD as the state has it, and say where its buttons are. Reads the state; changes nothing in it. */
+export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
+  const { game, cam, container, toasts, now, menu } = state;
+  const { width: w, height: h, dpr } = state.viewport;
   /** 0..1 progress of the hold-to-jump-overboard gesture. */
-  hold = 0,
-  /** The chest or storehouse the player has open. */
-  container: Structure | null = null,
+  const hold = holdFraction(state, 'KeyF');
   /** The structure the player clicked on, for the detail view. */
-  detail: DetailView | null = null,
-  /** The messages on screen, and the time on the clock they were stamped with. */
-  toasts: Toast[] = [],
-  now = 0,
-  /** With the hammer in hand: its piece where the cursor is, and whether its list of pieces is open. */
-  hammer: BuildView | null = null,
-  menu = false,
-): Button[] {
+  const detail = drawDetailView(state);
+  /** With the hammer in hand: its piece where the cursor is. */
+  const hammer = buildView(state);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = game.player;
   const c = game.character;
@@ -197,7 +189,7 @@ function drawCargo(ctx: CanvasRenderingContext2D, x: number, y: number, hold: St
 
 const TOAST_TONES: Record<Toast['tone'], string> = { plain: TEXT, good: '#8fe38a', warn: WARN, bad: BAD };
 
-function drawToasts(ctx: CanvasRenderingContext2D, cx: number, bottom: number, toasts: Toast[], now: number): void {
+function drawToasts(ctx: CanvasRenderingContext2D, cx: number, bottom: number, toasts: readonly Toast[], now: number): void {
   ctx.font = `600 13px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

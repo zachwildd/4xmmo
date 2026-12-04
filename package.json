@@ -12,6 +12,7 @@
     "server": "node server/main.ts",
     "server:dev": "node --watch server/main.ts",
     "test:server": "node scripts/server-check.ts",
+    "test:input": "node scripts/input-check.ts",
     "db": "docker compose up -d --wait db",
     "test:server:db": "docker compose exec -T db psql -q -U game -d game -c 'DROP DATABASE IF EXISTS game_test' -c 'CREATE DATABASE game_test' && DATABASE_URL=postgres://game:game@localhost:54329/game_test node scripts/server-check.ts"
   },

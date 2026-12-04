@@ -18,8 +18,8 @@ export function mode(game: Game): 'ship' | 'deck' | 'foot' {
 /** The world point under the cursor. */
 export function pointerWorld(s: State): { x: number; y: number } {
   if (s.pinned) return s.pinned;
-  const rect = s.dom.canvas.getBoundingClientRect();
-  return { x: s.cam.x + (s.mouse.x - rect.width / 2) / s.cam.zoom, y: s.cam.y + (s.mouse.y - rect.height / 2) / s.cam.zoom };
+  // The canvas fills the view, and the camera looks at its middle.
+  return { x: s.cam.x + (s.mouse.x - s.viewport.width / 2) / s.cam.zoom, y: s.cam.y + (s.mouse.y - s.viewport.height / 2) / s.cam.zoom };
 }
 
 /** Whatever is under a world point. Small things get a few pixels of grace so they stay clickable zoomed out. */
@@ -101,7 +101,12 @@ export function holdFraction(s: State, key: HoldKey): number {
   return since === undefined ? 0 : Math.min(1, (s.now - since) / HOLD_MS);
 }
 
-function axis(keys: Set<string>, neg: string[], pos: string[]): number {
+/** The held keys that have now been held long enough for their hold to count. */
+export function dueHolds(s: State): HoldKey[] {
+  return [...s.holds].filter(([, since]) => s.now - since >= HOLD_MS).map(([key]) => key);
+}
+
+function axis(keys: ReadonlySet<string>, neg: string[], pos: string[]): number {
   return (pos.some((k) => keys.has(k)) ? 1 : 0) - (neg.some((k) => keys.has(k)) ? 1 : 0);
 }
 

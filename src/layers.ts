@@ -1,4 +1,6 @@
 import { attack, closeContainer, openContainer, select, showMenu, startHold, takeInHand } from './actions.ts';
+import { step } from './orders.ts';
+import type { Order, Step } from './orders.ts';
 import { action as keyAction } from './sim/game.ts';
 import { nearContainer } from './sim/structures.ts';
 import type { Hand, State } from './state.ts';
@@ -6,61 +8,49 @@ import { handsFree, hasGrenade, pick, planAt, pointerWorld } from './view.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
 
-/** One thing that can be in front of the player. Its handlers say whether they took the key or the click. */
+/** One thing that can be in front of the player. A handler returns what the key or click comes to, or null if it is not its to take. */
 export interface Layer {
   active(s: State): boolean;
-  key?(s: State, code: string): boolean;
-  click?(s: State): boolean;
+  key?(s: State, code: string): Step | null;
+  click?(s: State): Step | null;
 }
 
-/** Offer something to each active layer, the one on top first, until one takes it. */
-export function offer(s: State, take: (layer: Layer) => boolean | undefined): void {
-  for (const layer of LAYERS) if (layer.active(s) && take(layer)) return;
+/** Offer something to each active layer, the one on top first, until one takes it. If none does, nothing happens. */
+export function offer(s: State, take: (layer: Layer) => Step | null | undefined): Step {
+  for (const layer of LAYERS) {
+    const taken = layer.active(s) ? take(layer) : null;
+    if (taken) return taken;
+  }
+  return step(s);
 }
 
 const containerLayer: Layer = {
   active: (s) => s.container !== null,
-  key(s, code) {
-    if (code !== 'Escape') return false;
-    closeContainer(s);
-    return true;
-  },
+  key: (s, code) => (code === 'Escape' ? step(closeContainer(s)) : null),
   // With a container open the mouse works the panel, not what is in hand.
-  click: () => true,
+  click: (s) => step(s),
 };
 
 const detailLayer: Layer = {
   active: (s) => s.selected !== null,
-  key(s, code) {
-    if (code !== 'Escape') return false;
-    select(s, null);
-    return true;
-  },
+  key: (s, code) => (code === 'Escape' ? step(select(s, null)) : null),
 };
 
-// With the hammer in hand, a click sets out the chosen piece where the mouse is. A right click (see events.ts)
+// With the hammer in hand, a click sets out the chosen piece where the mouse is. A right click (see handle.ts)
 // opens the list of pieces. Escape puts the hammer away.
 const hammerLayer: Layer = {
   active: (s) => s.hand === 'hammer',
   key(s, code) {
-    if (code !== 'Escape') return false;
+    if (code !== 'Escape') return null;
     // Escape puts the list away if it is open, and the hammer if not.
-    if (s.menu) showMenu(s, false);
-    else takeInHand(s, 'weapon');
-    s.sound.play('click');
-    return true;
+    return step(s.menu ? showMenu(s, false) : takeInHand(s, 'weapon'), { play: 'click' });
   },
   click(s) {
     // A click beside the open list only puts it away.
-    if (s.menu) {
-      showMenu(s, false);
-      return true;
-    }
+    if (s.menu) return step(showMenu(s, false));
     const { x, y } = pointerWorld(s);
     // The same test the rules will make, so the sound says whether it will take.
-    s.sound.play(planAt(s.game, s.piece, x, y).ok ? 'place' : 'error');
-    s.connection.command({ c: 'place', kind: s.piece, x, y });
-    return true;
+    return step(s, { play: planAt(s.game, s.piece, x, y).ok ? 'place' : 'error' }, { send: { c: 'place', kind: s.piece, x, y } });
   },
 };
 
@@ -68,21 +58,12 @@ const hammerLayer: Layer = {
 // until they run out. Escape puts it away.
 const grenadeLayer: Layer = {
   active: (s) => s.hand === 'grenade',
-  key(s, code) {
-    if (code !== 'Escape') return false;
-    takeInHand(s, 'weapon');
-    s.sound.play('click');
-    return true;
-  },
+  key: (s, code) => (code === 'Escape' ? step(takeInHand(s, 'weapon'), { play: 'click' }) : null),
   click(s) {
     // The arm is still recovering from the last one.
-    if (s.game.character.throwCooldown > 0) {
-      s.sound.play('error');
-      return true;
-    }
+    if (s.game.character.throwCooldown > 0) return step(s, { play: 'error' });
     const { x, y } = pointerWorld(s);
-    s.connection.command({ c: 'throw', x, y });
-    return true;
+    return step(s, { send: { c: 'throw', x, y } });
   },
 };
 
@@ -94,58 +75,46 @@ const HAND_KEYS: Record<string, Hand> = { Digit1: 'weapon', Digit2: 'hammer', Di
 const worldLayer: Layer = {
   active: () => true,
   key(s, code) {
-    const { game, connection, sound } = s;
+    const { game } = s;
     const hand = HAND_KEYS[code];
     if (hand) {
       // Only with hands free, and a grenade only if there is one.
       const can = handsFree(s) && (hand !== 'grenade' || hasGrenade(s));
-      if (can) takeInHand(s, hand);
-      sound.play(can ? 'click' : 'error');
-      return true;
+      return step(can ? takeInHand(s, hand) : s, { play: can ? 'click' : 'error' });
     }
+    const sail: Order[] = [];
     switch (code) {
       case 'KeyW':
       case 'ArrowUp':
-        if (game.character.atHelm && !game.player.mooring && game.player.sailNotch < 3) sound.play('sail');
-        connection.command({ c: 'sail', d: 1 });
-        break;
+        if (game.character.atHelm && !game.player.mooring && game.player.sailNotch < 3) sail.push({ play: 'sail' });
+        return step(s, ...sail, { send: { c: 'sail', d: 1 } });
       case 'KeyS':
       case 'ArrowDown':
-        if (game.character.atHelm && game.player.sailNotch > 0) sound.play('sail');
-        connection.command({ c: 'sail', d: -1 });
-        break;
+        if (game.character.atHelm && game.player.sailNotch > 0) sail.push({ play: 'sail' });
+        return step(s, ...sail, { send: { c: 'sail', d: -1 } });
       case 'KeyQ':
-        connection.command({ c: 'fire', side: 0 });
-        break;
+        return step(s, { send: { c: 'fire', side: 0 } });
       case 'KeyE':
-        connection.command({ c: 'fire', side: 1 });
-        break;
+        return step(s, { send: { c: 'fire', side: 1 } });
       case 'Space':
-        connection.command({ c: 'fire', side: 0 });
-        connection.command({ c: 'fire', side: 1 });
-        break;
+        return step(s, { send: { c: 'fire', side: 0 } }, { send: { c: 'fire', side: 1 } });
       case 'KeyF':
         // Aboard, F waits to see if it is a tap or a hold. In the water there is
         // nothing to hold for, so it acts at once.
-        if (game.character.aboard) startHold(s, 'KeyF', performance.now());
-        else if (s.container) closeContainer(s);
-        else if (nearContainer(game) && !keyAction(game)) {
-          openContainer(s);
-          sound.play('open');
-        } else connection.command({ c: 'interact' });
-        break;
+        if (game.character.aboard) return step(startHold(s, 'KeyF'));
+        if (s.container) return step(closeContainer(s));
+        if (nearContainer(game) && !keyAction(game)) return step(openContainer(s), { play: 'open' });
+        return step(s, { send: { c: 'interact' } });
     }
-    return true;
+    return step(s);
   },
   // A click on something selects it. On empty ground it is a punch (and puts the details away),
   // and on a monster it is both: you swing at it and see how it is doing.
   click(s) {
     const { x, y } = pointerWorld(s);
     const ref = pick(s, x, y);
-    select(s, ref);
-    if (ref) s.sound.play('click');
-    if (!ref || ref.kind === 'monster') attack(s);
-    return true;
+    const selected = select(s, ref);
+    return step(!ref || ref.kind === 'monster' ? attack(selected) : selected, ...(ref ? [{ play: 'click' } as const] : []));
   },
 };
 
