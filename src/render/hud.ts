@@ -47,7 +47,7 @@ const FOOT_PANEL_H = 126;
 
 /** Draw the HUD as the state has it, and say where its buttons are. Reads the state; changes nothing in it. */
 export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
-  const { game, me, cam, container, toasts, now, menu } = state;
+  const { world, me, cam, container, toasts, now, menu } = state;
   const { width: w, height: h, dpr } = state.viewport;
   /** 0..1 progress of the hold-to-jump-overboard gesture. */
   const hold = holdFraction(state, 'KeyF');
@@ -58,7 +58,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = me.ship;
   const c = me.character;
-  for (const s of game.ships) {
+  for (const s of world.ships) {
     if (s === ship || s.sinking > 0) continue;
     if (s.owner === null) drawEnemyMarker(ctx, w, h, cam, c, s);
     else if (s.owner === me.id) {
@@ -89,29 +89,29 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
     }
   }
   // Say what F will do, except at the helm where the help bar already covers it.
-  const action = keyAction(game, me);
+  const action = keyAction(world, me);
   // While F is being held, show the jump filling up instead.
   // Holding F does something different by a harbour: say what, or why it can't.
-  const holdDoes = holdAction(game, me);
-  const check = c.atHelm ? dockCheck(game.ships, ship) : null;
+  const holdDoes = holdAction(world, me);
+  const check = c.atHelm ? dockCheck(world.ships, ship) : null;
   let holdLabel = ACTION_LABEL.overboard;
   if (holdDoes === 'cast-off') holdLabel = `Cast off from ${getHarbor(ship.mooring!.harbor)?.name ?? 'harbour'}`;
   else if (holdDoes === 'dock') holdLabel = `Dock at ${check!.harbor.name}`;
-  if (check) drawHarborNote(ctx, w / 2, h - 106, check.harbor.name, freeBerths(game.ships, check.harbor), check.harbor.berths.length, check.refusal ? REFUSAL[check.refusal](ship.cls.name) : null);
+  if (check) drawHarborNote(ctx, w / 2, h - 106, check.harbor.name, freeBerths(world.ships, check.harbor), check.harbor.berths.length, check.refusal ? REFUSAL[check.refusal](ship.cls.name) : null);
   if (holdDoes === 'refused') {
     // Nothing to hold for: the note above explains.
   } else if (hold > 0.15 && c.aboard) drawPrompt(ctx, w / 2, h - 72, 'F', holdLabel, hold);
   else if (holdDoes === 'dock' || holdDoes === 'cast-off') drawPrompt(ctx, w / 2, h - 72, 'F', `Hold to ${holdLabel[0].toLowerCase()}${holdLabel.slice(1)}`);
   else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
 
-  const box = !c.aboard ? nearContainer(game, me) : null;
+  const box = !c.aboard ? nearContainer(world, me) : null;
   if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 72, 'F', `Open ${STRUCTURES[box.kind].name.toLowerCase()}`);
   // The panels say where their buttons are as they draw them.
   const buttons: Button[] = [];
   if (detail) drawDetail(ctx, 16, 60, detail, container === null, buttons);
-  if (container) drawTransfer(ctx, w, h, game, me, container, buttons);
+  if (container) drawTransfer(ctx, w, h, world, me, container, buttons);
 
-  drawJobs(ctx, w / 2, 30, game);
+  drawJobs(ctx, w / 2, 30, world);
   if (hammer) drawHammer(ctx, w, h, cam, hammer, menu, buttons);
 
   drawCargo(ctx, w - 16 - 190, 204, ship.hold, c.pack);
@@ -330,8 +330,8 @@ function drawFootPanel(
 // what the container holds. Click a row to move one across, shift-click to move
 // the whole stack, or use the buttons to move everything.
 
-function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, game: World, me: Player, s: Structure, buttons: Button[]): void {
-  const other = counterpart(game, s, me);
+function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, world: World, me: Player, s: Structure, buttons: Button[]): void {
+  const other = counterpart(world, s, me);
   const sides = [
     { name: other.name, storage: other.storage, to: s.storage! },
     { name: STRUCTURES[s.kind].name, storage: s.storage!, to: other.storage },
@@ -489,10 +489,10 @@ function costText(cost: Cost): string {
 }
 
 /** One line on the state of construction: how many jobs are waiting, and on what. */
-function drawJobs(ctx: CanvasRenderingContext2D, cx: number, cy: number, game: World): void {
-  const jobs = game.structures.filter(hasJob);
+function drawJobs(ctx: CanvasRenderingContext2D, cx: number, cy: number, world: World): void {
+  const jobs = world.structures.filter(hasJob);
   if (!jobs.length) return;
-  const served = jobs.filter((s) => sources(game, s, s.demolish ? s : null).length > 0);
+  const served = jobs.filter((s) => sources(world, s, s.demolish ? s : null).length > 0);
   const missing = served.find((s) => s.missing)?.missing;
   const working = served.some((s) => s.demolish || !s.missing);
   const n = `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'}`;

@@ -24,12 +24,12 @@ export function pointerWorld(s: State): { x: number; y: number } {
 
 /** Whatever is under a world point. Small things get a few pixels of grace so they stay clickable zoomed out. */
 export function pick(s: State, x: number, y: number): Ref | null {
-  return pickAt(s.game, x, y, 4 / s.cam.zoom);
+  return pickAt(s.world, x, y, 4 / s.cam.zoom);
 }
 
 /** Where a piece would go if set out at a world point, and whether the rules will let it. The ghost and the click both go by this. */
-export function planAt(game: World, me: Player, piece: StructureKind, x: number, y: number): BuildView {
-  const placement = checkPlacement(game, piece, x, y, me.character);
+export function planAt(world: World, me: Player, piece: StructureKind, x: number, y: number): BuildView {
+  const placement = checkPlacement(world, piece, x, y, me.character);
   return { piece, x, y, placement, note: placement.reason, ok: placement.ok };
 }
 
@@ -37,7 +37,7 @@ export function planAt(game: World, me: Player, piece: StructureKind, x: number,
 export function buildView(s: State): BuildView | null {
   if (s.hand !== 'hammer') return null;
   const { x, y } = pointerWorld(s);
-  return planAt(s.game, s.me, s.piece, x, y);
+  return planAt(s.world, s.me, s.piece, x, y);
 }
 
 /** The detail view, as the HUD needs it: what is selected, what to say about it, and what can be done to it. */
@@ -50,13 +50,13 @@ export interface DetailView {
 /** The detail view to draw, or none if nothing is selected. */
 export function drawDetailView(s: State): DetailView | null {
   const ref = s.selected;
-  const found = ref && inspect(s.game, ref, s.me);
+  const found = ref && inspect(s.world, ref, s.me);
   return ref && found ? { ref, ...found } : null;
 }
 
 /** Where to ring whatever has its detail view open: around it, and never too small to see. None if nothing is selected. */
 export function selectionRing(s: State): { x: number; y: number; r: number } | null {
-  const found = s.selected && inspect(s.game, s.selected, s.me);
+  const found = s.selected && inspect(s.world, s.selected, s.me);
   if (!found) return null;
   return { x: found.info.x, y: found.info.y, r: Math.max(found.info.r, 10 / s.cam.zoom) };
 }

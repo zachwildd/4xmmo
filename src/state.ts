@@ -26,7 +26,7 @@ export interface State {
   readonly dt: number;
 
   /** The server's latest picture of the world. The client only reads it. */
-  readonly game: World;
+  readonly world: World;
   /** Who this client is in that world: their ship, their body, their name. Found afresh in each picture. */
   readonly me: Player;
 
@@ -67,14 +67,14 @@ export interface State {
 
 /** The client's state at its first sight of the world: looking straight at the character, with nothing open. */
 /** `you` is this client's player id, as the server gave it. */
-export function defaults(game: World, you: number, viewport: Viewport, now: number, muted: boolean): State {
-  const me = playerById(game, you)!;
+export function defaults(world: World, you: number, viewport: Viewport, now: number, muted: boolean): State {
+  const me = playerById(world, you)!;
   const zoom = { ship: 2.6, deck: 9, foot: 14 };
   return {
     viewport,
     now,
     dt: 0,
-    game,
+    world,
     me,
     toasts: [],
     muted,

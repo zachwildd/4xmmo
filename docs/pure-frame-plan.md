@@ -66,7 +66,7 @@ export function updateScenery(sc: Scenery, game: Game, events: GameEvent[], dt: 
 const scenery = createScenery();
 
 // in the frame, after the pure update:
-updateScenery(scenery, state.game, input.events, state.dt);
+updateScenery(scenery, state.world, input.events, state.dt);
 drawScene(ctx, state, scenery);
 ```
 
@@ -119,7 +119,7 @@ function frame(now: number): void {
   // Out: the only place anything is sent, played or drawn.
   for (const o of orders) run(o);
   connection.input(readInput(state), now);
-  updateScenery(scenery, state.game, input.events, state.dt);
+  updateScenery(scenery, state.world, input.events, state.dt);
   drawScene(ctx, state, scenery);
   buttons = drawHud(ctx, state);
   showHelp(help, state);
@@ -211,7 +211,7 @@ Check: all four test commands, screenshots, and a full play-test.
 
 - **The shell:** reading the time, the network and the DOM; carrying out orders; drawing.
 - **The scenery:** particles and wakes, with their own randomness.
-- **The world:** `state.game` is rebuilt from each snapshot by the connection. The core only reads it.
+- **The world:** `state.world` is rebuilt from each snapshot by the connection. The core only reads it.
 - **The rules in `src/sim`:** they change the world in place, on the server. This plan does not touch them.
 
 ## What gets worse

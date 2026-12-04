@@ -23,8 +23,8 @@ export function tick(s: State, now: number, viewport: Viewport): State {
 }
 
 /** Take the server's picture of the world for this moment, and find this client's player in it. */
-export function takeWorld(s: State, game: World, you: number): State {
-  return { ...s, game, me: playerById(game, you)! };
+export function takeWorld(s: State, world: World, you: number): State {
+  return { ...s, world, me: playerById(world, you)! };
 }
 
 /**
@@ -33,13 +33,13 @@ export function takeWorld(s: State, game: World, you: number): State {
  * away when it can no longer be held.
  */
 export function closeStale(s: State): State {
-  const at = nearContainer(s.game, s.me);
+  const at = nearContainer(s.world, s.me);
   // At the wheel or in the water there is nothing in hand, and a grenade is only in hand while there is one.
   const hand = !handsFree(s) || (s.hand === 'grenade' && !hasGrenade(s)) ? 'weapon' : s.hand;
   return {
     ...s,
     container: s.container && at?.id === s.container.id ? at : null,
-    selected: s.selected && inspect(s.game, s.selected, s.me) ? s.selected : null,
+    selected: s.selected && inspect(s.world, s.selected, s.me) ? s.selected : null,
     hand,
     menu: s.menu && hand === 'hammer',
   };
@@ -79,7 +79,7 @@ export function setMuted(s: State, muted: boolean): State {
 
 /** Open the chest or storehouse the player is standing at, if there is one. */
 export function openContainer(s: State): State {
-  return { ...s, container: nearContainer(s.game, s.me) };
+  return { ...s, container: nearContainer(s.world, s.me) };
 }
 
 export function closeContainer(s: State): State {

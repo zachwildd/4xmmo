@@ -57,7 +57,7 @@ A pure core inside a shell, the shape Elm and Redux use. `docs/pure-frame-plan.m
 
 Supporting conventions:
 
-- `State` (`state.ts`) is plain data with every field `readonly`. It is made when the first snapshot arrives, so `s.game` is always a world; the client only reads it.
+- `State` (`state.ts`) is plain data with every field `readonly`. It is made when the first snapshot arrives, so `s.world` is always a world; the client only reads it.
 - `view.ts` holds reads of the state.
 - `events.ts` only turns what the keyboard and mouse did into `Press` values on a queue. It decides nothing.
 - The scenery (`render/scenery.ts`) is the one thing that changes itself between frames. It belongs to the shell and only drawing reads it.

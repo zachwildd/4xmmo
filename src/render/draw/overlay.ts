@@ -47,18 +47,18 @@ export function drawThrow(f: Frame, view: ThrowView): void {
 }
 
 /** Where building sites are supplied from: around the stopped ship, and around every storehouse. */
-export function drawSupplyRanges(f: Frame, game: World, ship: Ship, build: BuildView): void {
+export function drawSupplyRanges(f: Frame, world: World, ship: Ship, build: BuildView): void {
   const { ctx, zoom } = f;
   ctx.lineWidth = 1.5 / zoom;
   ctx.setLineDash([8 / zoom, 6 / zoom]);
   ctx.strokeStyle = 'rgba(110, 190, 255, 0.55)';
-  if (supplier(game, ship)) {
+  if (supplier(world, ship)) {
     ctx.beginPath();
     ctx.arc(ship.x, ship.y, SUPPLY_RANGE, 0, TAU);
     ctx.stroke();
   }
   ctx.strokeStyle = 'rgba(216, 169, 58, 0.6)';
-  const reach: { x: number; y: number; r: number }[] = game.structures.filter((s) => STRUCTURES[s.kind].supplyRange).map((s) => ({ x: s.x, y: s.y, r: STRUCTURES[s.kind].supplyRange! }));
+  const reach: { x: number; y: number; r: number }[] = world.structures.filter((s) => STRUCTURES[s.kind].supplyRange).map((s) => ({ x: s.x, y: s.y, r: STRUCTURES[s.kind].supplyRange! }));
   if (STRUCTURES[build.piece].supplyRange) reach.push({ x: build.placement.x, y: build.placement.y, r: STRUCTURES[build.piece].supplyRange! });
   for (const c of reach) {
     ctx.beginPath();
@@ -69,12 +69,12 @@ export function drawSupplyRanges(f: Frame, game: World, ship: Ship, build: Build
 }
 
 /** The other players' names: everyone's but `me`. */
-export function drawNames(f: Frame, game: World, me: Player): void {
+export function drawNames(f: Frame, world: World, me: Player): void {
   const { ctx, zoom } = f;
   ctx.font = `600 ${12 / zoom}px -apple-system, "Segoe UI", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
-  for (const p of game.players) {
+  for (const p of world.players) {
     if (p === me) continue;
     // The name rides over the ship while they are aboard her, over their head otherwise.
     const at = p.character.aboard ? { x: p.ship.x, y: p.ship.y - p.ship.cls.length / 2 - 4 } : { x: p.character.x, y: p.character.y - 1.4 };

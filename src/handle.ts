@@ -51,9 +51,9 @@ function click(s: State, button: 0 | 1 | 2, shift: boolean, buttons: readonly Bu
   if (button === 1) {
     if (s.hand !== 'hammer' || s.menu) return step(s);
     const { x, y } = pointerWorld(s);
-    const there = structureAt(s.game, x, y);
+    const there = structureAt(s.world, x, y);
     if (!there) return step(s);
-    return step(s, { play: demolishBlock(s.game, there) ? 'error' : 'place' }, { send: { c: 'demolish', id: there.id } });
+    return step(s, { play: demolishBlock(s.world, there) ? 'error' : 'place' }, { send: { c: 'demolish', id: there.id } });
   }
   // An open panel gets the click first if it lands on one of its buttons, whatever else is going on.
   const pressed = s.selected || s.container || s.menu ? pressButton(s, shift, buttons) : null;

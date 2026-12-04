@@ -66,8 +66,8 @@ const played = (st: Step): string[] => st.orders.flatMap((o) => ('play' in o ? [
 /** The same state with the cursor held at a world point. */
 const at = (s: State, x: number, y: number): State => frozen(pinPointer(s, x, y));
 /** One whole frame with nothing happening in the world. */
-const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEvent[] = [], game: World = s.game): Step =>
-  update(frozen(s), { now, world: game, you: s.me.id, events, keyPresses, viewport: VIEW, buttons: [] });
+const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEvent[] = [], world: World = s.world): Step =>
+  update(frozen(s), { now, world, you: s.me.id, events, keyPresses, viewport: VIEW, buttons: [] });
 
 // --- What is in hand ---------------------------------------------------------------
 {
@@ -102,7 +102,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const picked = play(open.state, [{ on: 'mouse', x: 10, y: 10 }, click()], list);
   check('a right click opens the list of pieces; a click on one chooses it, and a click beside it only closes it', open.state.menu && !beside.state.menu && sent(beside).length === 0 && picked.state.piece === 'storehouse' && !picked.state.menu && sent(picked).length === 0, `open: ${open.state.menu}; click beside: open ${beside.state.menu}, ${sent(beside).length} sent; click on Storehouse: building the ${picked.state.piece}`);
 
-  const ghost = placeGhost(s.game, 'chest', c.x - 3, c.y - 3)!;
+  const ghost = placeGhost(s.world, 'chest', c.x - 3, c.y - 3)!;
   const removed = play(at(s, ghost.x, ghost.y), [click(1)]);
   const nothing = play(at(s, c.x + 4, c.y), [click(1)]);
   const weapon = play(at(play(s, [key('Digit1')]).state, ghost.x, ghost.y), [click(1)]);
@@ -123,7 +123,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 // --- What is in front takes Escape first ------------------------------------------------
 {
   const s = ashore();
-  const ghost = placeGhost(s.game, 'chest', s.me.character.x - 3, s.me.character.y - 3)!;
+  const ghost = placeGhost(s.world, 'chest', s.me.character.x - 3, s.me.character.y - 3)!;
   const all: State = frozen({ ...s, container: ghost, selected: { kind: 'structure', id: ghost.id }, hand: 'hammer', menu: true });
   const seen: string[] = [];
   let st = all;
@@ -147,7 +147,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const let_go = play(swing.state, [{ on: 'release' }]);
   check('a click on bare ground swings toward the cursor until the button comes up', swing.state.attacking && input.attack === true && Math.abs(input.aim ?? 9) < 1e-9 && !let_go.state.attacking && readInput(let_go.state).attack === false, `attacking: ${swing.state.attacking}, aim ${input.aim}; after release: ${let_go.state.attacking}`);
 
-  const ghost = placeGhost(s.game, 'chest', c.x - 3, c.y - 3)!;
+  const ghost = placeGhost(s.world, 'chest', c.x - 3, c.y - 3)!;
   const looked = play(at(s, ghost.x, ghost.y), [click()]);
   check('a click on a structure opens its details and does not swing', looked.state.selected?.kind === 'structure' && looked.state.selected.id === ghost.id && !looked.state.attacking && played(looked)[0] === 'click', `selected ${JSON.stringify(looked.state.selected)}; attacking: ${looked.state.attacking}`);
 

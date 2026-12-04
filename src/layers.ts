@@ -50,7 +50,7 @@ const hammerLayer: Layer = {
     if (s.menu) return step(showMenu(s, false));
     const { x, y } = pointerWorld(s);
     // The same test the rules will make, so the sound says whether it will take.
-    return step(s, { play: planAt(s.game, s.me, s.piece, x, y).ok ? 'place' : 'error' }, { send: { c: 'place', kind: s.piece, x, y } });
+    return step(s, { play: planAt(s.world, s.me, s.piece, x, y).ok ? 'place' : 'error' }, { send: { c: 'place', kind: s.piece, x, y } });
   },
 };
 
@@ -75,7 +75,7 @@ const HAND_KEYS: Record<string, Hand> = { Digit1: 'weapon', Digit2: 'hammer', Di
 const worldLayer: Layer = {
   active: () => true,
   key(s, code) {
-    const { game, me } = s;
+    const { world, me } = s;
     const hand = HAND_KEYS[code];
     if (hand) {
       // Only with hands free, and a grenade only if there is one.
@@ -103,7 +103,7 @@ const worldLayer: Layer = {
         // nothing to hold for, so it acts at once.
         if (me.character.aboard) return step(startHold(s, 'KeyF'));
         if (s.container) return step(closeContainer(s));
-        if (nearContainer(game, me) && !keyAction(game, me)) return step(openContainer(s), { play: 'open' });
+        if (nearContainer(world, me) && !keyAction(world, me)) return step(openContainer(s), { play: 'open' });
         return step(s, { send: { c: 'interact' } });
     }
     return step(s);

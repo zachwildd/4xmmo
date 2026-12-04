@@ -359,7 +359,7 @@ After each of these the old array for that family is gone, and all checks pass.
 
 `pure-frame-plan.md` changes the client's frame and leaves `src/sim` alone. The two meet in three places:
 
-- Changes 4 and 8 here alter what `state.game` is. They touch `state.ts`, `view.ts`, `scene.ts` and `hud.ts`.
+- Changes 4 and 8 here alter what `state.world` is. They touch `state.ts`, `view.ts`, `scene.ts` and `hud.ts`.
 - Changes 1 to 3, 5 to 7 and 9 to 15 are in `src/sim`, `server/` and `scripts/` and do not collide with it.
 - Whichever plan is in the middle of a change should finish it before the other touches the same file.
 

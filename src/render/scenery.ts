@@ -16,13 +16,13 @@ export function createScenery(): Scenery {
 }
 
 /** Answer what has happened in the world with splashes and smoke, and move everything along by this frame's time. */
-export function updateScenery(sc: Scenery, game: World, events: GameEvent[], dt: number): void {
+export function updateScenery(sc: Scenery, world: World, events: GameEvent[], dt: number): void {
   for (const e of events) sc.effects.spawn(e);
   sc.effects.update(dt);
-  for (const ship of game.ships) {
+  for (const ship of world.ships) {
     let wake = sc.wakes.get(ship.id);
     if (!wake) sc.wakes.set(ship.id, (wake = new Wake()));
     wake.update(ship, dt);
   }
-  for (const id of sc.wakes.keys()) if (!game.ships.some((ship) => ship.id === id)) sc.wakes.delete(id);
+  for (const id of sc.wakes.keys()) if (!world.ships.some((ship) => ship.id === id)) sc.wakes.delete(id);
 }

@@ -18,7 +18,7 @@ import type { Scenery } from './scenery.ts';
 
 /** Paint the world as the state has it, with its scenery. Reads both; changes nothing in either. */
 export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scenery): void {
-  const { cam, game, me } = s;
+  const { cam, world, me } = s;
   const { wakes, effects } = scenery;
   const { width: w, height: h, dpr } = s.viewport;
   // No ghost under the hammer's open list of pieces.
@@ -35,7 +35,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   ctx.setTransform(z, 0, 0, z, (w / 2) * dpr - cam.x * z, (h / 2) * dpr - cam.y * z);
   const halfW = w / 2 / cam.zoom;
   const halfH = h / 2 / cam.zoom;
-  const f: Frame = { ctx, t: game.time, zoom: cam.zoom, x0: cam.x - halfW, y0: cam.y - halfH, x1: cam.x + halfW, y1: cam.y + halfH };
+  const f: Frame = { ctx, t: world.time, zoom: cam.zoom, x0: cam.x - halfW, y0: cam.y - halfH, x1: cam.x + halfW, y1: cam.y + halfH };
   const islands = islandsInView(f);
 
   // The painter's order: each line is drawn over the ones before it.
@@ -43,24 +43,24 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   drawWaves(f);
   for (const wake of wakes.values()) wake.draw(ctx);
   for (const isl of islands) drawLand(f, isl);
-  for (const s of game.structures) drawHarborPlan(f, s);
-  for (const harbor of HARBORS) drawBerths(f, harbor, game.ships);
+  for (const s of world.structures) drawHarborPlan(f, s);
+  for (const harbor of HARBORS) drawBerths(f, harbor, world.ships);
   for (const pier of PIERS) drawPier(f, pier);
-  for (const s of game.structures) drawStructure(f, s);
+  for (const s of world.structures) drawStructure(f, s);
   if (build) drawBuildCursor(f, build);
   if (selected) drawSelection(f, selected);
   if (thrown) drawThrow(f, thrown);
-  if (build) drawSupplyRanges(f, game, me.ship, build);
-  for (const d of game.drops) if (visible(f, d.x, d.y, 5)) drawDrop(f, d);
+  if (build) drawSupplyRanges(f, world, me.ship, build);
+  for (const d of world.drops) if (visible(f, d.x, d.y, 5)) drawDrop(f, d);
   if (me.character.atHelm) drawFiringArcs(f, me.ship);
-  for (const ship of game.ships) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== null ? 'other' : 'enemy');
-  for (const m of game.monsters) if (visible(f, m.x, m.y, 3)) drawMonster(f, m);
+  for (const ship of world.ships) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== null ? 'other' : 'enemy');
+  for (const m of world.monsters) if (visible(f, m.x, m.y, 3)) drawMonster(f, m);
   // Other players, then you on top, then their names.
-  for (const p of game.players) if (p !== me) drawCharacter(f, p.character);
+  for (const p of world.players) if (p !== me) drawCharacter(f, p.character);
   drawCharacter(f, me.character);
-  drawNames(f, game, me);
-  drawBalls(f, game.balls);
-  drawGrenades(f, game.grenades);
-  drawShots(f, game.shots);
+  drawNames(f, world, me);
+  drawBalls(f, world.balls);
+  drawGrenades(f, world.grenades);
+  drawShots(f, world.shots);
   effects.draw(ctx);
 }
