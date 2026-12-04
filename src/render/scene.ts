@@ -1,6 +1,6 @@
-import type { BuildView } from '../build.ts';
-import type { Game } from '../sim/game.ts';
 import { HARBORS, PIERS } from '../sim/world.ts';
+import type { State } from '../state.ts';
+import { buildView, selectionRing } from '../view.ts';
 import { drawCharacter } from './draw/character.ts';
 import { drawBerths, drawHarborPlan, drawPier, drawStructure } from './draw/construction.ts';
 import { drawDrop } from './draw/drop.ts';
@@ -9,27 +9,20 @@ import { drawBuildCursor, drawNames, drawSelection, drawSupplyRanges } from './d
 import { drawBalls, drawShots } from './draw/projectiles.ts';
 import { drawFiringArcs, drawShip } from './draw/ship.ts';
 import { drawLand, drawShallows, drawWaves, islandsInView, WATER } from './draw/terrain.ts';
-import type { Effects } from './effects.ts';
 import { visible } from './frame.ts';
-import type { Camera, Frame } from './frame.ts';
-import type { Wake } from './wake.ts';
+import type { Frame } from './frame.ts';
 
 // The scene: sets up the view of the world, then paints everything in it in
 // order. What each thing looks like is in ./draw; what goes over what is here.
 
-export function drawScene(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  dpr: number,
-  cam: Camera,
-  game: Game,
-  wakes: Map<number, Wake>,
-  effects: Effects,
-  build: BuildView | null = null,
-  /** The structure whose detail view is open, to be ringed. */
-  selected: { x: number; y: number; r: number } | null = null,
-): void {
+/** Paint the world as the state has it. Reads the state; changes nothing in it. */
+export function drawScene(s: State): void {
+  const { cam, game, wakes, effects } = s;
+  const { ctx } = s.dom;
+  const { width: w, height: h, dpr } = s.viewport;
+  const build = buildView(s);
+  const selected = selectionRing(s);
+
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = WATER;
   ctx.fillRect(0, 0, w, h);

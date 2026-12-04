@@ -59,7 +59,7 @@ function frame(now: number): void {
   // Draw.
   const build = buildView(s);
   const detail = detailView(s);
-  drawScene(ctx, width, height, dpr, s.cam, s.game, s.wakes, s.effects, build, detail && { x: detail.info.x, y: detail.info.y, r: Math.max(detail.info.r, 10 / s.cam.zoom) });
+  drawScene(s);
   drawHud(ctx, width, height, dpr, s.game, s.cam, hold.f, build, hold.b, s.container, detail, (cmd) => net.command(cmd));
   showHelp(s);
 }
