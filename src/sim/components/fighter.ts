@@ -1,3 +1,4 @@
+import { each } from '../entities.ts';
 import type { Game } from '../game.ts';
 import { HOME } from '../islands.ts';
 import { ITEMS, wieldedItem } from '../items.ts';
@@ -11,6 +12,7 @@ import { callOff, creatures, strike } from './creature.ts';
 import type { CreatureEntity } from './creature.ts';
 import { face } from './heading.ts';
 import { heal, hurt, mend } from './health.ts';
+import { IDLE } from './intent.ts';
 import { push } from './motion.ts';
 import { isAboard, isSwimming, putAshore } from './place.ts';
 import type { Person } from './place.ts';
@@ -124,13 +126,13 @@ export function canFight(c: Person): boolean {
 
 /** Everyone's fighting arm: it recovers from the last swing, wounds mend once out of trouble, and whoever is holding the button swings. */
 export function stepFighters(game: Game, dt: number): void {
-  for (const p of game.players) {
-    const c = p.person;
+  for (const c of each(game, 'pos', 'heading', 'motion', 'health', 'storage', 'place', 'fighter', 'thrower')) {
     const f = c.fighter;
+    const intent = c.intent ?? IDLE;
     f.swingCooldown = Math.max(0, f.swingCooldown - dt);
     f.sinceSwing += dt;
     f.wielding = wieldedItem(c.storage);
     if (c.health.sinceHurt > REGEN_DELAY) heal(c.health, def(c, 'health'), REGEN_RATE * dt);
-    if (p.input.attack && f.swingCooldown === 0 && canFight(c)) swing(game, c, Number.isFinite(p.input.aim) ? p.input.aim : undefined);
+    if (intent.attack && f.swingCooldown === 0 && canFight(c)) swing(game, c, intent.aim);
   }
 }

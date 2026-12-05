@@ -56,8 +56,15 @@ function nearestPlayerShip(world: World, s: Ship): Ship | null {
   return best;
 }
 
+/** Every ship on patrol, while she floats, decides where to hold her wheel. */
+export function stepPatrols(game: Game, dt: number): void {
+  for (const s of ships(game)) {
+    if (s.patrol && s.intent && s.hull.sinking === 0) s.intent.turn = patrolTurn(game, s, s.patrol, dt);
+  }
+}
+
 /** Where a ship on patrol puts her wheel for this step, -1..1. She sets her own sail as she goes. With no player's ship in the world she holds the wheel amidships. */
-export function patrolTurn(game: Game, ship: Ship, patrol: Patrol, dt: number): number {
+function patrolTurn(game: Game, ship: Ship, patrol: Patrol, dt: number): number {
   const near = nearestPlayerShip(game, ship);
   if (!near) return 0;
   const behaviour = def(ship, 'patrol').behaviour;

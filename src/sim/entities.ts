@@ -8,6 +8,7 @@ import type { Guns } from './components/guns.ts';
 import type { Heading } from './components/heading.ts';
 import type { Health } from './components/health.ts';
 import type { Hull } from './components/hull.ts';
+import type { Intent } from './components/intent.ts';
 import type { Mooring } from './components/mooring.ts';
 import type { Motion } from './components/motion.ts';
 import type { Patrol } from './components/patrol.ts';
@@ -49,6 +50,7 @@ export interface Entity {
   heading?: Heading;
   health?: Health;
   hull?: Hull;
+  intent?: Intent;
   mooring?: Mooring;
   motion?: Motion;
   patrol?: Patrol;

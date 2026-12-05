@@ -1,3 +1,4 @@
+import { each } from '../entities.ts';
 import type { Game, Player } from '../game.ts';
 import { removeItem } from '../items.ts';
 import { KINDS } from '../kinds.ts';
@@ -59,5 +60,5 @@ export function throwGrenade(game: Game, who: Player, x: number, y: number): boo
 
 /** Arms that have thrown recover. */
 export function stepThrowers(game: Game, dt: number): void {
-  for (const p of game.players) p.person.thrower.cooldown = Math.max(0, p.person.thrower.cooldown - dt);
+  for (const e of each(game, 'thrower')) e.thrower.cooldown = Math.max(0, e.thrower.cooldown - dt);
 }

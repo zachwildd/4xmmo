@@ -99,12 +99,22 @@ export function moor(ship: Ship, harbor: Harbor, berth: number, instant = false)
   stepMooring(ship, [harbor], 0);
 }
 
+/** Tied up and afloat, and so held where she is? A ship going down at her berth is not. */
+export function isMoored(ship: Ship): boolean {
+  return !!ship.mooring && ship.hull.sinking === 0;
+}
+
+/** Every ship that is tied up is held in her berth, going nowhere. */
+export function stepMoorings(world: World, dt: number): void {
+  for (const s of ships(world)) if (isMoored(s)) stepMooring(s, world.harbors, dt);
+}
+
 export function castOff(ship: Ship): void {
   delete ship.mooring;
 }
 
 /** Hold a moored ship in its berth, hauling it in first if it has just docked. */
-export function stepMooring(ship: Ship, harbors: Harbor[], dt: number): void {
+function stepMooring(ship: Ship, harbors: Harbor[], dt: number): void {
   const m = ship.mooring;
   if (!m) return;
   const harbor = getHarbor(harbors, m.harbor);

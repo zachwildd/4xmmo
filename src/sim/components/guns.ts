@@ -1,6 +1,7 @@
 import type { Game } from '../game.ts';
 import { def } from '../kinds.ts';
 import { fireCannonball } from './cannonball.ts';
+import { ships } from './hull.ts';
 import type { Ship } from './hull.ts';
 
 // Guns: a ship's two broadsides. A side fires as a ripple, one gun after another from the
@@ -59,8 +60,12 @@ export function orderFire(ship: Ship, side: Side): boolean {
   return true;
 }
 
-/** A ship's guns for this long: a side that is loading loads, and one that is firing fires each gun as it comes due. */
-export function stepGuns(game: Game, ship: Ship, dt: number): void {
+/** Every ship's guns: a side that is loading loads, and one that is firing fires each gun as it comes due. */
+export function stepGuns(game: Game, dt: number): void {
+  for (const s of ships(game)) stepShipGuns(game, s, dt);
+}
+
+function stepShipGuns(game: Game, ship: Ship, dt: number): void {
   const d = def(ship, 'guns');
   for (let side = 0; side < 2; side++) {
     const b = ship.guns[side];

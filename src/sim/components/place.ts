@@ -1,4 +1,4 @@
-import { create } from '../entities.ts';
+import { byId, create, each } from '../entities.ts';
 import type { With } from '../entities.ts';
 import type { Game } from '../game.ts';
 import { islandRadius, nearIsland, onLand } from '../islands.ts';
@@ -10,6 +10,7 @@ import { newFighter } from './fighter.ts';
 import { face } from './heading.ts';
 import { unhurt } from './health.ts';
 import { ships } from './hull.ts';
+import { IDLE, idle } from './intent.ts';
 import type { Ship } from './hull.ts';
 import { drive } from './motion.ts';
 import { place as putAt, shift } from './pos.ts';
@@ -86,6 +87,7 @@ export function createPerson(game: Game, owner: number, ship: Ship): Person {
     place: { at: 'helm', ship: ship.id },
     fighter: newFighter(),
     thrower: newThrower(),
+    intent: idle(),
   }) as Person;
   standAtHelm(c, ship);
   return c;
@@ -332,25 +334,19 @@ function stepInWorld(c: Person, input: MoveInput, hulls: Ship[], harbors: Harbor
   }
 }
 
-/** A person for this long, moving as `input` says. `ship` is the one they sail; `hulls` is every ship in the world. */
-export function stepPerson(c: Person, input: MoveInput, ship: Ship, hulls: Ship[], harbors: Harbor[], dt: number): void {
-  if (c.place.at === 'helm') standAtHelm(c, ship);
-  else if (c.place.at === 'deck') stepOnDeck(c, c.place, input, ship, dt);
-  else stepInWorld(c, input, hulls, harbors, dt);
-}
-
-/** Everyone walks, swims or stands at the wheel, as their controls say. */
+/** Everyone walks, swims or stands at the wheel, as their intent says. */
 export function stepWalking(game: Game, dt: number): void {
   const hulls = ships(game);
-  for (const p of game.players) {
-    // A direction, not a speed: anything longer than a full push is cut back to one, keeping its heading.
-    let moveX = Number.isFinite(p.input.moveX) ? p.input.moveX! : 0;
-    let moveY = Number.isFinite(p.input.moveY) ? p.input.moveY! : 0;
-    const len = Math.hypot(moveX, moveY);
-    if (len > 1) {
-      moveX /= len;
-      moveY /= len;
+  for (const c of each(game, 'pos', 'heading', 'motion', 'health', 'storage', 'place', 'fighter', 'thrower')) {
+    const input = c.intent ?? IDLE;
+    if (c.place.at === 'ashore' || c.place.at === 'swimming') {
+      stepInWorld(c, input, hulls, game.harbors, dt);
+      continue;
     }
-    stepPerson(p.person, { moveX, moveY }, p.ship, hulls, game.harbors, dt);
+    // Aboard a ship that is no longer in the world, they are left where they were until someone puts them ashore.
+    const ship = byId(game, c.place.ship) as Ship | undefined;
+    if (!ship) continue;
+    if (c.place.at === 'helm') standAtHelm(c, ship);
+    else stepOnDeck(c, c.place, input, ship, dt);
   }
 }

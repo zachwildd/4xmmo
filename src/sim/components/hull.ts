@@ -8,9 +8,11 @@ import { def, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { loaded } from './guns.ts';
 import { hurt, unhurt } from './health.ts';
+import { idle } from './intent.ts';
+import { isMoored } from './mooring.ts';
 import { push, slow } from './motion.ts';
 import { shift } from './pos.ts';
-import { furled } from './sails.ts';
+import { furled, lower, orderSail } from './sails.ts';
 import { spill } from './stack.ts';
 
 // Hull: the body of a ship, and the room she takes up on the water. What she runs into, what
@@ -53,6 +55,7 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
     hull: { aground: false, sinking: 0 },
     sails: furled(),
     guns: loaded(),
+    intent: idle(),
   }) as Ship;
 }
 
@@ -80,10 +83,15 @@ export function damageShip(game: Game, s: Ship, damage: number, by: Player | nul
   if (by) by.kills++;
 }
 
-/** A ship that is going down goes down for this much longer, losing her way. */
-export function sink(s: Ship, dt: number): void {
-  s.hull.sinking += dt;
-  slow(s.motion, Math.max(0, 1 - 1.5 * dt));
+/** Every ship that is going down goes down a little further: her sails come in and she loses her way. */
+export function stepSinking(world: World, dt: number): void {
+  for (const s of ships(world)) {
+    if (s.hull.sinking === 0) continue;
+    s.hull.sinking += dt;
+    slow(s.motion, Math.max(0, 1 - 1.5 * dt));
+    orderSail(s.sails, 0);
+    lower(s.sails, dt);
+  }
 }
 
 /** Afloat again and off the bottom, at once: for a ship made new. */
@@ -126,6 +134,11 @@ function ground(s: Ship, nx: number, ny: number, depth: number, dt: number): voi
   // Scraping along the bottom bleeds speed.
   slow(s.motion, Math.max(0, 1 - 2 * dt));
   s.hull.aground = true;
+}
+
+/** Every ship that is free to move is pushed out of whatever land she has run into. */
+export function stepGrounding(world: World, dt: number): void {
+  for (const s of ships(world)) if (!isMoored(s)) collideShip(s, world.harbors, dt);
 }
 
 /** Push the ship out of any island or pier she has run into, and say whether she is aground. */

@@ -1,6 +1,6 @@
 # Entities, components and systems: implementation plan
 
-Written 2026-12-04. Changes 1 to 13 are done, except that construction is still one queue for the whole world (see the open decisions). Nothing else has been started.
+Written 2026-12-04. Changes 1 to 14 are done, except that construction is still one queue for the whole world (see the open decisions). Nothing else has been started.
 
 ## Goal
 
@@ -348,7 +348,7 @@ After each of these the old array for that family is gone, and all checks pass.
 
 ### Control
 
-14. **Intents.** `stepPilots` and `stepAi` write `intent`; `stepSails` and `stepGuns` read it. The branch in `stepShips` goes.
+14. **Intents.** Done. `intent` is a component on ships and people, never sent. `clearIntents`, `stepPilots` and `stepPatrols` write it at the top of the tick; `stepSails`, `stepWalking` and `stepFighters` read it and do not know who wrote it. `stepShips` and its branch are gone: sinking, moorings, sailing, grounding and guns are a system each. The patrol's system is `stepPatrols`, not `stepAi`, and creatures keep their own states in `stepCreatures`. Walking and fighting now go through every person in the world, not through the list of players. Conditions were not adopted: the two rules that would use them are still a line of code each.
 15. **Orders.** Add `orders`, `stepOrders`, and the `move` order, with the first unit a player can direct. `gather`, `attack` and `trade` follow, one file and one change each.
 
 ### Afterwards
@@ -390,7 +390,7 @@ After each of these the old array for that family is gone, and all checks pass.
 
 0. **What construction waits on.** Today one unit of material is carried somewhere in the world every 0.35 seconds, to the oldest site that can be served, so every player's sites wait behind everyone else's. Three ways to change it: a queue for each site (several sites then build at once, which also speeds up a player on their own); a queue for each ship and storehouse doing the supplying (the nearest to a crew); or a queue for each player (buildings would need an owner). It changes how fast building feels, so it is a decision about the game, not about the code.
 1. **How a kind's parents combine.** Spreading replaces a whole component definition: a sloop that only changes `hull.length` must restate `beam`. A small `extend(parent, changes)` that merges one level deeper would avoid that, at the cost of one helper to learn. The plan uses plain spreading until it hurts.
-2. **Whether to adopt conditions.** "Cannot move while loading" is today a line of code. With conditions it is two lines of data and no code, for every kind at once. Worth deciding at change 14, when the first such rules are moved.
+2. **Whether to adopt conditions.** Not adopted at change 14: "cannot move while moored" and "cannot steer while sinking" are a line of code each. Worth looking at again when several kinds share rules of that sort.
 3. **Where a body aboard a ship is kept.** Settled: in `place`. A `riding` component with a list of riders on the ship can replace it when there are garrisons or transports to carry.
 4. **What a client is sent.** Today everyone is sent the whole world. `encode` is the one place to change that, by distance from the viewer. Not needed at 20 players; needed before the world is large.
 5. **Whether drawing between snapshots should follow the server's clock.** Today it follows when each snapshot arrives, which will jump on an uneven connection. It is about how the game feels, not how the rules are built, so it is left out of the changes. It can be done at any point after change 8.

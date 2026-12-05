@@ -21,21 +21,19 @@ import { harborsOf } from './components/pier.ts';
 import { stepGuns, makeReady } from './components/guns.ts';
 import { face } from './components/heading.ts';
 import { mend } from './components/health.ts';
-import { collideShip, createShip, raise, separateShips, ships, sink, SINK_TIME } from './components/hull.ts';
+import { createShip, raise, separateShips, ships, SINK_TIME, stepGrounding, stepSinking } from './components/hull.ts';
+import { clearIntents, stepPilots } from './components/intent.ts';
 import type { Ship } from './components/hull.ts';
-import { berthPose, berthTaken, castOff, dockCheck, moor, stepMooring } from './components/mooring.ts';
+import { berthPose, berthTaken, castOff, dockCheck, moor, stepMoorings } from './components/mooring.ts';
 import type { DockRefusal } from './components/mooring.ts';
-import { drive, slow } from './components/motion.ts';
-import { ENEMY_KINDS, patrolTurn, respawnEnemies, spawnEnemy } from './components/patrol.ts';
+import { drive } from './components/motion.ts';
+import { ENEMY_KINDS, respawnEnemies, spawnEnemy, stepPatrols } from './components/patrol.ts';
 import { availableAction, canBoard, createPerson, goOverboard, interact as personInteract, isAboard, isAtHelm, putAshore, stepWalking } from './components/place.ts';
 import type { Action, Person } from './components/place.ts';
 import { place } from './components/pos.ts';
-import { lower, orderSail, sail, stow } from './components/sails.ts';
+import { stepSails, stow } from './components/sails.ts';
 import { getHarbor, HOME } from './islands.ts';
 import type { Harbor } from './islands.ts';
-
-/** Controls are whatever a client says they are, so they are held to what a hand can do. */
-const clampUnit = (v: number) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
 
 /** Things that happened this step, for the renderer (and later, the network) to react to. */
 type Happening =
@@ -312,44 +310,6 @@ function refloat(game: Game, who: Player, s: Ship): void {
   if (wasAboard) bringAshore(who.person);
 }
 
-/**
- * Every ship is steered by whoever has her (her owner at the wheel, the patrol, or nobody),
- * then sails, runs into land, and fires any guns that are due. A sinking ship only slows and settles.
- */
-function stepShips(game: Game, dt: number): void {
-  for (const s of ships(game)) {
-    let turn = 0;
-    const owner = ownerOf(game, s);
-    const manned = crewed(game, s);
-    if (s.hull.sinking > 0) {
-      sink(s, dt);
-      orderSail(s.sails, 0);
-      lower(s.sails, dt);
-    } else if (s.owner !== undefined) {
-      if (manned && isAtHelm(owner!.person)) {
-        turn = clampUnit(owner!.input.turn);
-      } else if (manned) {
-        // Walking the deck: the wheel centres and she holds her course under the sail already set.
-      } else {
-        // Nobody aboard: sails come in and the ship rides at anchor.
-        orderSail(s.sails, 0);
-        slow(s.motion, Math.max(0, 1 - 1.5 * dt));
-      }
-    } else if (s.patrol) {
-      turn = patrolTurn(game, s, s.patrol, dt);
-    }
-    if (s.mooring && s.hull.sinking === 0) {
-      // Tied up in harbour: held in the berth, going nowhere.
-      stepMooring(s, game.harbors, dt);
-      stepGuns(game, s, dt);
-      continue;
-    }
-    sail(s, turn, dt);
-    collideShip(s, game.harbors, dt);
-    stepGuns(game, s, dt);
-  }
-}
-
 /** Ships that have finished sinking leave the world. A player's comes back at home; an enemy is gone. */
 function removeSunk(game: Game): void {
   for (const s of ships(game)) {
@@ -366,7 +326,18 @@ function removeSunk(game: Game): void {
  */
 export function stepGame(game: Game, dt: number): void {
   applyCommands(game);
-  stepShips(game, dt);
+
+  // Decide: everything that acts is given its intent, by whoever is in charge of it.
+  clearIntents(game);
+  stepPilots(game);
+  stepPatrols(game, dt);
+
+  // Act.
+  stepSinking(game, dt);
+  stepMoorings(game, dt);
+  stepSails(game, dt);
+  stepGrounding(game, dt);
+  stepGuns(game, dt);
   separateShips(game);
   stepWalking(game, dt);
   stepFighters(game, dt);
