@@ -1,6 +1,6 @@
 import { attack, closeContainer, openContainer, select, showMenu, startHold, takeInHand } from './actions.ts';
-import { step } from './orders.ts';
-import type { Order, Step } from './orders.ts';
+import { step } from './outputs.ts';
+import type { Output, Step } from './outputs.ts';
 import { action as keyAction } from './sim/game.ts';
 import { nearContainer } from './sim/components/storage.ts';
 import type { Hand, State } from './state.ts';
@@ -83,7 +83,7 @@ const worldLayer: Layer = {
       const can = handsFree(s) && (hand !== 'grenade' || hasGrenade(s));
       return step(can ? takeInHand(s, hand) : s, { play: can ? 'click' : 'error' });
     }
-    const sail: Order[] = [];
+    const sail: Output[] = [];
     switch (code) {
       case 'KeyW':
       case 'ArrowUp':

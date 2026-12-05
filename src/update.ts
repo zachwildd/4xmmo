@@ -2,7 +2,7 @@ import { closeStale, news, takeWorld, tick, updateCamera } from './actions.ts';
 import type { Button } from './buttons.ts';
 import type { Press } from './events.ts';
 import { handle, handleHeldKeys } from './handle.ts';
-import type { Order, Step } from './orders.ts';
+import type { Output, Step } from './outputs.ts';
 import type { Viewport } from './render/frame.ts';
 import type { GameEvent, World } from './sim/game.ts';
 import type { State } from './state.ts';
@@ -27,12 +27,12 @@ export interface FrameInput {
   buttons: readonly Button[];
 }
 
-/** The state after this frame, and the orders it gives. */
+/** The state after this frame, and the outputs it gives. */
 export function update(s: State, input: FrameInput): Step {
-  const orders: Order[] = [];
-  /** Take a step: go on from its state, and keep its orders. */
+  const outputs: Output[] = [];
+  /** Take a step: go on from its state, and keep its outputs. */
   const take = (st: Step): State => {
-    orders.push(...st.orders);
+    outputs.push(...st.outputs);
     return st.state;
   };
 
@@ -44,5 +44,5 @@ export function update(s: State, input: FrameInput): Step {
   s = closeStale(s);
   s = take(handleHeldKeys(s));
   s = updateCamera(s);
-  return { state: s, orders };
+  return { state: s, outputs };
 }

@@ -243,3 +243,4 @@ The plan was carried out in one change, not six. These are the places the code d
 - **`fitCanvas` moved to `src/render/frame.ts`**, with a `Viewport` type, since it touches the page and so cannot be an action.
 - **The world's sounds are played by a small `hear` function in `main.ts`.**
 - **`scripts/input-check.ts` has 20 checks.** They freeze the state before every step, so a step that assigned to it would throw. Freezing does not reach inside the `Map` of held keys or the `Set` of keys down; `ReadonlyMap` and `ReadonlySet` guard those at compile time only.
+- **Orders were renamed outputs** when units came to be given orders (change 15 of `ecs-plan.md`). The type is `Output` in `src/outputs.ts`, and a `Step` holds `outputs`. An order is now only what a player tells a unit to do.

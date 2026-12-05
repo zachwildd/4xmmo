@@ -55,9 +55,9 @@ scripts/        sim-check.ts, server-check.ts and input-check.ts
 
 A pure core inside a shell, the shape Elm and Redux use. `docs/pure-frame-plan.md` has the reasoning.
 
-1. **`main.ts` is the shell.** It is the only code that reads the clock, the server and the page, and the only code that sends, plays or draws. Each frame it gathers a `FrameInput`, calls `update`, carries out the orders, and draws.
+1. **`main.ts` is the shell.** It is the only code that reads the clock, the server and the page, and the only code that sends, plays or draws. Each frame it gathers a `FrameInput`, calls `update`, carries out the outputs, and draws.
 2. **Everything `update` calls is pure.** A function takes the state and returns the next one. It does not change the state it was given, and it cannot reach the connection, the sound or the canvas, because none of them is in the state.
-3. **Outside effects are returned as orders.** A handler that wants a command sent or a sound played returns `{ send }` or `{ play }` in a `Step` (`orders.ts`); `main.ts` runs it.
+3. **Outside effects are returned as outputs.** A handler that wants a command sent or a sound played returns `{ send }` or `{ play }` in a `Step` (`outputs.ts`); `main.ts` runs it.
 4. **Only `actions.ts` builds states.** Handlers in `handle.ts` and `layers.ts` decide what was meant and call an action.
 
 Supporting conventions:

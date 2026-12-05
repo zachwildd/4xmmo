@@ -4,7 +4,7 @@ import { debugJoin, debugStart } from './debug.ts';
 import { listen } from './events.ts';
 import type { Press } from './events.ts';
 import { showHelp } from './help.ts';
-import type { Order } from './orders.ts';
+import type { Output } from './outputs.ts';
 import { fitCanvas } from './render/frame.ts';
 import { drawHud } from './render/hud.ts';
 import { drawScene } from './render/scene.ts';
@@ -41,11 +41,11 @@ let state: State | null = null;
 /** Where the HUD drew its buttons last frame. */
 let buttons: Button[] = [];
 
-/** Carry out one order. */
-function run(order: Order): void {
-  if ('send' in order) connection.command(order.send);
-  else if ('play' in order) sound.play(order.play);
-  else if (sound.muted !== order.mute) sound.toggleMute();
+/** Carry out one output. */
+function run(output: Output): void {
+  if ('send' in output) connection.command(output.send);
+  else if ('play' in output) sound.play(output.play);
+  else if (sound.muted !== output.mute) sound.toggleMute();
 }
 
 /** Play what has just happened in the world, and the sea. You hear from your ship while aboard her, and from yourself otherwise. */
@@ -69,11 +69,11 @@ function frame(now: number): void {
 
   // Pure: the next state, and what should be done about it.
   state ??= debugJoin(defaults(world, connection.you, viewport, now, sound.muted), params);
-  const { state: next, orders } = update(state, input);
+  const { state: next, outputs } = update(state, input);
   state = next;
 
   // Out: the only place anything is sent, played or drawn.
-  for (const order of orders) run(order);
+  for (const output of outputs) run(output);
   connection.input(readInput(state), now);
   playSounds(state.me, input.events);
   updateScenery(scenery, world, input.events, state.dt);

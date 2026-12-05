@@ -1,11 +1,11 @@
 // Checks what the keyboard and the mouse lead to, with no browser: each check hands
 // handle() or update() a state and what the player did, and looks at the state and
-// the orders that come back. Run with `npm run test:input`.
+// the outputs that come back. Run with `npm run test:input`.
 import { closeStale, pinPointer } from '../src/actions.ts';
 import type { Button } from '../src/buttons.ts';
 import type { Press } from '../src/events.ts';
 import { handle } from '../src/handle.ts';
-import type { Order, Step } from '../src/orders.ts';
+import type { Output, Step } from '../src/outputs.ts';
 import type { Command } from '../src/sim/commands.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
 import { placeGhost } from '../src/sim/components/building.ts';
@@ -49,20 +49,20 @@ search: for (let r = 1; r < 8; r++)
     }
 const atHelm = (): State => client(soloGame(1, SEA));
 
-/** Do several things one after another, freezing the state between them, and gather the orders. */
+/** Do several things one after another, freezing the state between them, and gather the outputs. */
 function play(s: State, presses: Press[], buttons: Button[] = []): Step {
-  const orders: Order[] = [];
+  const outputs: Output[] = [];
   for (const p of presses) {
     const st = handle(frozen(s), p, buttons);
     s = st.state;
-    orders.push(...st.orders);
+    outputs.push(...st.outputs);
   }
-  return { state: frozen(s), orders };
+  return { state: frozen(s), outputs };
 }
 const key = (code: string): Press => ({ on: 'key', code });
 const click = (button: 0 | 1 | 2 = 0, shift = false): Press => ({ on: 'click', button, shift });
-const sent = (st: Step): Command[] => st.orders.flatMap((o) => ('send' in o ? [o.send] : []));
-const played = (st: Step): string[] => st.orders.flatMap((o) => ('play' in o ? [o.play] : []));
+const sent = (st: Step): Command[] => st.outputs.flatMap((o) => ('send' in o ? [o.send] : []));
+const played = (st: Step): string[] => st.outputs.flatMap((o) => ('play' in o ? [o.play] : []));
 /** The same state with the cursor held at a world point. */
 const at = (s: State, x: number, y: number): State => frozen(pinPointer(s, x, y));
 /** One whole frame with nothing happening in the world. */
@@ -178,7 +178,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 
   const off = play(ashore(), [key('KeyM')]);
   const on = play(off.state, [{ on: 'keyup', code: 'KeyM' }, key('KeyM')]);
-  const mute = off.orders.find((o) => 'mute' in o) as { mute: boolean } | undefined;
+  const mute = off.outputs.find((o) => 'mute' in o) as { mute: boolean } | undefined;
   check('M turns sound off and on, and says so', off.state.muted && mute?.mute === true && off.state.toasts.at(-1)?.text === 'Sound off' && !on.state.muted && on.state.toasts.at(-1)?.text === 'Sound on', `first M: muted ${off.state.muted}, "${off.state.toasts.at(-1)?.text}"; second: muted ${on.state.muted}, "${on.state.toasts.at(-1)?.text}"`);
 }
 
