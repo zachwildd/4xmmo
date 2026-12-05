@@ -3,6 +3,7 @@ import { SAIL_NOTCHES } from './ship.ts';
 import type { Ship } from './ship.ts';
 import { nearLand } from './islands.ts';
 import type { Harbor } from './islands.ts';
+import { def } from './kinds.ts';
 
 /**
  * A patrol: hold a course for a while, dodge islands, never stray far from the player.
@@ -26,7 +27,7 @@ export function aiTurn(
   rng: () => number,
   dt: number,
 ): number {
-  const behaviour = ship.cls.behaviour;
+  const behaviour = def(ship, 'patrol').behaviour;
   const dx = player.x - ship.x;
   const dy = player.y - ship.y;
   const range = Math.hypot(dx, dy);

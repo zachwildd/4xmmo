@@ -2,8 +2,6 @@ import { createCharacter } from '../src/sim/character.ts';
 import { buildings } from '../src/sim/components/building.ts';
 import type { Building, BuildingEntity } from '../src/sim/components/building.ts';
 import type { Character } from '../src/sim/character.ts';
-import { BRIG } from '../src/sim/classes.ts';
-import type { ShipClass } from '../src/sim/classes.ts';
 import { addPlayer, createWorld } from '../src/sim/game.ts';
 import type { Game, Player, World } from '../src/sim/game.ts';
 import { STARTING_GRENADES } from '../src/sim/grenades.ts';
@@ -61,11 +59,11 @@ export function seenBy<W extends World>(world: W, who: Player): W & Viewpoint {
  * player joins as anyone does: on the beach, their ship in a berth. Given a point instead of
  * 'home', they are put at the helm of a fresh ship there.
  */
-export function soloGame(seed = 1, start: 'home' | { x: number; y: number } = 'home', cls: ShipClass = BRIG): Game & Viewpoint {
+export function soloGame(seed = 1, start: 'home' | { x: number; y: number } = 'home', kind: KindId = 'brig'): Game & Viewpoint {
   const g = createWorld(seed);
-  const p = addPlayer(g, 'You', cls);
+  const p = addPlayer(g, 'You', kind);
   if (start !== 'home') {
-    Object.assign(p.ship, createShip(start.x, start.y, p.ship.id, cls), { owner: p.id });
+    Object.assign(p.ship, createShip(start.x, start.y, p.ship.id, kind), { owner: p.id });
     Object.assign(p.character, createCharacter(p.ship));
     addItem(p.character.pack, 'grenade', STARTING_GRENADES);
   }

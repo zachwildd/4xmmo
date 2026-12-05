@@ -8,9 +8,9 @@ import type { World } from '../src/sim/game.ts';
 import { addShip, playerById, stepGame } from '../src/sim/game.ts';
 import { seenBy, buildingsOf } from './solo.ts';
 import type { Viewpoint } from './solo.ts';
-import { SLOOP } from '../src/sim/classes.ts';
 import { addItem } from '../src/sim/items.ts';
 import type { Entity } from '../src/sim/entities.ts';
+import { def, kindDef } from '../src/sim/kinds.ts';
 import { HOME } from '../src/sim/islands.ts';
 import { startServer } from '../server/main.ts';
 import { MemoryStore, PostgresStore } from '../server/store.ts';
@@ -93,7 +93,7 @@ const b = await connect('Bart');
     const ship = g.player;
     const dx = ship.x - c.x, dy = ship.y - c.y;
     a.input({ moveX: dx, moveY: dy });
-    if (Math.hypot(dx, dy) < ship.cls.length / 2 + 4) a.cmd({ c: 'interact' });
+    if (Math.hypot(dx, dy) < def(ship, 'hull').length / 2 + 4) a.cmd({ c: 'interact' });
     await sleep(50);
   }
   a.input({});
@@ -105,7 +105,7 @@ const b = await connect('Bart');
     const g = a.game();
     const s = g.player, c = g.character;
     // The wheel is aft; walk toward the stern in world terms and try the helm.
-    const hx = s.x - Math.cos(s.heading) * (s.cls.length * 0.3), hy = s.y - Math.sin(s.heading) * (s.cls.length * 0.3);
+    const hx = s.x - Math.cos(s.heading) * (def(s, 'hull').length * 0.3), hy = s.y - Math.sin(s.heading) * (def(s, 'hull').length * 0.3);
     a.input({ moveX: hx - c.x, moveY: hy - c.y });
     a.cmd({ c: 'interact' });
     await sleep(50);
@@ -181,7 +181,7 @@ const b = await connect('Bart');
   const where = { x: g.player.x, y: g.player.y, timber: g.player.hold.items.timber };
   // She comes by a second ship, with a little cargo in it.
   const anne = server.game.players.find((p) => p.name === 'Anne')!;
-  addItem(addShip(server.game, anne, SLOOP).hold, 'rum', 3);
+  addItem(addShip(server.game, anne, 'sloop').hold, 'rum', 3);
   a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 });
   a.input({});
   await sleep(200);
@@ -198,8 +198,8 @@ const b = await connect('Bart');
   const drift = Math.hypot(g2.player.x - where.x, g2.player.y - where.y);
   check('after a server restart she is where she left off, cargo and all', drift < 15 && g2.player.hold.items.timber === where.timber && g2.character.aboard && g2.player.mooring === null, `${drift.toFixed(1)} m from where she was seen last; ${g2.player.hold.items.timber} timber aboard`);
   const hers = g2.ships.filter((s) => s.owner === g2.local.id);
-  const sloop = hers.find((s) => s.cls === SLOOP);
-  check('and so is her second ship, with what was in it', hers.length === 2 && g2.player.cls !== SLOOP && sloop?.hold.items.rum === 3 && sloop.mooring?.harbor === HOME.harbor.id, `${hers.map((s) => s.cls.name).join(' and ')}; ${sloop?.hold.items.rum} rum in the sloop`);
+  const sloop = hers.find((s) => s.kind === 'sloop');
+  check('and so is her second ship, with what was in it', hers.length === 2 && g2.player.kind !== 'sloop' && sloop?.hold.items.rum === 3 && sloop.mooring?.harbor === HOME.harbor.id, `${hers.map((s) => kindDef(s.kind).name).join(' and ')}; ${sloop?.hold.items.rum} rum in the sloop`);
   check('and what was built is still standing', buildingsOf(g2).some((s) => s.kind === 'chest' && s.built) && buildingsOf(g2).filter((s) => s.fixed).length === 1, `${buildingsOf(g2).length} buildings`);
 
   // Signing in twice: the newer connection takes over.

@@ -5,9 +5,13 @@ import type { CannonballDef } from './components/cannonball.ts';
 import type { CreatureDef } from './components/creature.ts';
 import type { DriftDef } from './components/drift.ts';
 import type { FootprintDef } from './components/footprint.ts';
+import type { GunsDef } from './components/guns.ts';
+import type { HullDef } from './components/hull.ts';
 import type { HealthDef } from './components/health.ts';
 import type { LootDef } from './components/loot.ts';
+import type { PatrolDef } from './components/patrol.ts';
 import type { PierDef } from './components/pier.ts';
+import type { SailsDef } from './components/sails.ts';
 import type { StorageDef } from './components/storage.ts';
 import type { SupplyDef } from './components/supply.ts';
 import type { StackDef } from './components/stack.ts';
@@ -20,13 +24,14 @@ import { BUILDINGS } from './kinds/buildings.ts';
 import { CREATURES } from './kinds/creatures.ts';
 import { DROPS } from './kinds/drops.ts';
 import { PROJECTILES } from './kinds/projectiles.ts';
+import { SHIPS } from './kinds/ships.ts';
 
 // Kinds: the sorts of entity there are. A kind is data, written once and never changed while
 // the game runs. It says which components that sort of thing has, and gives each its numbers.
 // A new kind is a new row in one of the tables in kinds/; no rule needs to change for it.
 
 /** Which painter draws it, on the client. Nothing else about how a kind looks is kept here. */
-export type Family = 'drop' | 'cannonball' | 'shot' | 'grenade' | 'creature' | 'building';
+export type Family = 'drop' | 'cannonball' | 'shot' | 'grenade' | 'creature' | 'building' | 'ship';
 
 export interface KindDef {
   /** What to call one of them. */
@@ -41,16 +46,20 @@ export interface KindDef {
   creature?: CreatureDef;
   drift?: DriftDef;
   footprint?: FootprintDef;
+  guns?: GunsDef;
   health?: HealthDef;
+  hull?: HullDef;
   loot?: LootDef;
+  patrol?: PatrolDef;
   pier?: PierDef;
+  sails?: SailsDef;
   storage?: StorageDef;
   supply?: SupplyDef;
   stack?: StackDef;
 }
 
 /** Every kind there is, by id. */
-export const KINDS = { ...DROPS, ...PROJECTILES, ...CREATURES, ...BUILDINGS } satisfies Record<string, KindDef>;
+export const KINDS = { ...DROPS, ...PROJECTILES, ...CREATURES, ...BUILDINGS, ...SHIPS } satisfies Record<string, KindDef>;
 export type KindId = keyof typeof KINDS;
 
 /** A kind, by id, as any kind: every component it might have is there to ask for. */
@@ -62,7 +71,7 @@ export function kindDef(kind: KindId): KindDef {
  * A component's numbers for this entity's kind. For a system that has asked for entities with
  * that component, so the kind is known to have it; anything else is a mistake in a kind, and throws.
  */
-export function def<K extends Exclude<keyof KindDef, 'name' | 'family'>>(entity: Entity, component: K): NonNullable<KindDef[K]> {
+export function def<K extends Exclude<keyof KindDef, 'name' | 'family'>>(entity: { kind: KindId }, component: K): NonNullable<KindDef[K]> {
   const found = (KINDS[entity.kind] as KindDef)[component];
   if (!found) throw new Error(`kind '${entity.kind}' has no ${component}`);
   return found;
@@ -111,6 +120,23 @@ export function checkKinds(): string[] {
       const to = upgradeTo === undefined ? undefined : (KINDS as Record<string, KindDef>)[upgradeTo];
       if (upgradeTo !== undefined && !to?.building) say(`building.upgradeTo names a kind that is not a building: ${upgradeTo}`);
       else if (to && to.building!.site !== site) say(`building.upgradeTo names a kind that stands somewhere else: ${upgradeTo}`);
+    }
+    if (kind.hull && !(kind.hull.length > 0 && kind.hull.beam > 0)) say('hull.length and hull.beam must be more than 0');
+    if (kind.sails) {
+      if (!kind.hull) say('sails need a hull');
+      const { speed, accel, turn, masts } = kind.sails;
+      if (![speed, accel, turn].every((n) => n > 0)) say('sails.speed, sails.accel and sails.turn must be more than 0');
+      if (!masts.length || !masts.every((m) => m.yard > 0)) say('sails need a mast, and every yard a width of more than 0');
+    }
+    if (kind.guns) {
+      if (!kind.hull) say('guns need a hull');
+      if (!kind.guns.at.length || !(kind.guns.reload > 0)) say('guns need somewhere to stand, and guns.reload must be more than 0');
+    }
+    if (kind.patrol) {
+      if (!kind.sails || !kind.health || !kind.storage) say('a ship that patrols needs sails, health and storage');
+      const [least, most] = kind.patrol.cargo;
+      if (!(kind.patrol.weight > 0)) say('patrol.weight must be more than 0');
+      if (!(least >= 0 && most >= least)) say('patrol.cargo must be the least and then the most, neither below 0');
     }
     if (kind.storage && !(kind.storage.capacity > 0)) say('storage.capacity must be more than 0');
     if (kind.supply && !(kind.supply.range > 0)) say('supply.range must be more than 0');

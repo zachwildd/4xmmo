@@ -10,7 +10,6 @@ import { stepHealth } from './components/health.ts';
 import { stepFighters } from './fighting.ts';
 import { availableAction, canBoard, createCharacter, goOverboard, interact as characterInteract, stepCharacter } from './character.ts';
 import type { Action, Character } from './character.ts';
-import { BRIG, ENEMY_CLASSES } from './classes.ts';
 import { applyCommands } from './commands.ts';
 import { stepBullets } from './components/bullet.ts';
 import { stepBursts } from './components/burst.ts';
@@ -19,7 +18,8 @@ import { stepDrift } from './components/drift.ts';
 import { dropItems, stepStacks } from './components/stack.ts';
 import { sweep } from './entities.ts';
 import type { Entity } from './entities.ts';
-import type { ShipClass } from './classes.ts';
+import { def, KINDS, kindDef } from './kinds.ts';
+import type { KindId } from './kinds.ts';
 import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
 import type { Ship } from './ship.ts';
 import { createHomeBuilding, stepBuildings } from './components/building.ts';
@@ -143,7 +143,7 @@ export function createWorld(seed = 1): Game {
     ai: new Map(),
     rng: makeRng(seed),
     respawn: 0,
-    maxEnemies: ENEMY_CLASSES.length,
+    maxEnemies: ENEMY_KINDS.length,
     nextId: 1,
     entities: [],
     harbors: harborsOf([]),
@@ -153,13 +153,13 @@ export function createWorld(seed = 1): Game {
   createHomeBuilding(game);
   for (let i = 0; i < game.creatureSpawns.length; i++) spawnCreature(game, i);
   // Start with one of each so every class is on show.
-  for (const cls of ENEMY_CLASSES) spawnEnemy(game, cls);
+  for (const kind of ENEMY_KINDS) spawnEnemy(game, kind);
   return game;
 }
 
 /** Give an AI ship a plausible cargo: a few kinds of bulk goods, and now and then a weapon. */
 function loadCargo(game: Game, s: Ship): void {
-  const [min, max] = s.cls.cargoCrates;
+  const [min, max] = def(s, 'patrol').cargo;
   let crates = Math.round(min + game.rng() * (max - min));
   const kinds = 2 + Math.floor(game.rng() * 2);
   for (let k = kinds; k > 0 && crates > 0; k--) {
@@ -180,18 +180,22 @@ function spill(game: Game, from: Storage, x: number, y: number, scatter: number)
   from.items = {};
 }
 
-function pickClass(game: Game): ShipClass {
+/** The kinds of ship that sail themselves: every kind that says how one patrols. */
+export const ENEMY_KINDS = (Object.keys(KINDS) as KindId[]).filter((kind) => kindDef(kind).patrol);
+
+/** Which kind of enemy arrives next: each as likely as its weight says. */
+function pickEnemy(game: Game): KindId {
   let total = 0;
-  for (const c of ENEMY_CLASSES) total += c.spawnWeight;
+  for (const kind of ENEMY_KINDS) total += kindDef(kind).patrol!.weight;
   let r = game.rng() * total;
-  for (const c of ENEMY_CLASSES) {
-    r -= c.spawnWeight;
-    if (r < 0) return c;
+  for (const kind of ENEMY_KINDS) {
+    r -= kindDef(kind).patrol!.weight;
+    if (r < 0) return kind;
   }
-  return ENEMY_CLASSES[0];
+  return ENEMY_KINDS[0];
 }
 
-function spawnEnemy(game: Game, cls: ShipClass = pickClass(game)): void {
+function spawnEnemy(game: Game, kind: KindId = pickEnemy(game)): void {
   // Near someone, so there is always something to chase; off the home island if nobody is about.
   const ps = game.players;
   const p = ps.length ? ps[ps.length > 1 ? Math.floor(game.rng() * ps.length) : 0].ship : { x: HOME.pier.x1, y: HOME.pier.y1 + 200 };
@@ -205,7 +209,7 @@ function spawnEnemy(game: Game, cls: ShipClass = pickClass(game)): void {
     const clear = game.ships.every((o) => Math.hypot(o.x - x, o.y - y) > 80);
     if (clear && !nearIsland(x, y, 80)) break;
   }
-  const s = createShip(x, y, game.nextId++, cls);
+  const s = createShip(x, y, game.nextId++, kind);
   s.heading = game.rng() * TAU - Math.PI;
   s.sail = s.sailNotch / SAIL_NOTCHES;
   loadCargo(game, s);
@@ -315,9 +319,9 @@ function bringHome(game: Game, ship: Ship): void {
   ship.mooring = null;
   const h = HOME.harbor;
   for (let i = 0; i < h.berths.length; i++) {
-    if (ship.cls.length > h.berths[i].maxLength || berthTaken(game.ships, h, i)) continue;
+    if (def(ship, 'hull').length > h.berths[i].maxLength || berthTaken(game.ships, h, i)) continue;
     moor(ship, h, i, true);
-    const pose = berthPose(h.berths[i], ship.cls);
+    const pose = berthPose(h.berths[i], def(ship, 'hull'));
     ship.x = pose.x;
     ship.y = pose.y;
     ship.heading = pose.heading;
@@ -349,9 +353,9 @@ function putAshore(c: Character): void {
 }
 
 /** Someone joins the world: a ship at home, and them standing on the beach beside it. */
-export function addPlayer(game: Game, name: string, cls: ShipClass = BRIG): Player {
+export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Player {
   const id = game.nextId++;
-  const ship = createShip(0, 0, game.nextId++, cls);
+  const ship = createShip(0, 0, game.nextId++, kind);
   ship.owner = id;
   bringHome(game, ship);
   // Enough to try building: a few chests, a storehouse or a small harbour.
@@ -367,8 +371,8 @@ export function addPlayer(game: Game, name: string, cls: ShipClass = BRIG): Play
 }
 
 /** Another ship for someone who already has one. She arrives at home, empty, with nobody aboard. */
-export function addShip(game: Game, who: Player, cls: ShipClass = BRIG): Ship {
-  const ship = createShip(0, 0, game.nextId++, cls);
+export function addShip(game: Game, who: Player, kind: KindId = 'brig'): Ship {
+  const ship = createShip(0, 0, game.nextId++, kind);
   ship.owner = who.id;
   bringHome(game, ship);
   game.ships.push(ship);
@@ -411,11 +415,11 @@ function stepBatteries(game: Game, ship: Ship, dt: number): void {
     // Guns go off one after another down the side rather than all at once.
     b.timer -= dt;
     while (b.next >= 0 && b.timer <= 0) {
-      fireGun(game, ship, side as Side, ship.cls.gunX[b.next]);
+      fireGun(game, ship, side as Side, def(ship, 'guns').at[b.next]);
       b.timer += 0.06 + game.rng() * 0.06;
-      if (++b.next >= ship.cls.gunX.length) {
+      if (++b.next >= def(ship, 'guns').at.length) {
         b.next = -1;
-        b.reload = ship.cls.reload;
+        b.reload = def(ship, 'guns').reload;
       }
     }
   }
@@ -425,8 +429,8 @@ function fireGun(game: Game, ship: Ship, side: Side, gunX: number): void {
   const sign = side === 0 ? -1 : 1;
   const fx = Math.cos(ship.heading);
   const fy = Math.sin(ship.heading);
-  const x = ship.x + fx * gunX - fy * sign * (ship.cls.beam / 2);
-  const y = ship.y + fy * gunX + fx * sign * (ship.cls.beam / 2);
+  const x = ship.x + fx * gunX - fy * sign * (def(ship, 'hull').beam / 2);
+  const y = ship.y + fy * gunX + fx * sign * (def(ship, 'hull').beam / 2);
   const dir = ship.heading + (sign * Math.PI) / 2 + (game.rng() * 2 - 1) * GUN_SPREAD;
   const speed = MUZZLE_SPEED * (1 + (game.rng() - 0.5) * 0.08);
   fireCannonball(game, ship, x, y, ship.vx + Math.cos(dir) * speed, ship.vy + Math.sin(dir) * speed, FLIGHT_TIME * (1 + (game.rng() - 0.5) * 0.1));
@@ -439,8 +443,8 @@ export function pointInHull(s: Ship, x: number, y: number, grow = 0.5): boolean 
   const fy = Math.sin(s.heading);
   const dx = x - s.x;
   const dy = y - s.y;
-  const lx = (dx * fx + dy * fy) / (s.cls.length / 2 + grow);
-  const ly = (-dx * fy + dy * fx) / (s.cls.beam / 2 + grow);
+  const lx = (dx * fx + dy * fy) / (def(s, 'hull').length / 2 + grow);
+  const ly = (-dx * fy + dy * fx) / (def(s, 'hull').beam / 2 + grow);
   return lx * lx + ly * ly < 1;
 }
 
@@ -454,7 +458,7 @@ export function damageShip(game: Game, s: Ship, damage: number, by: Player | nul
   s.hp = 0;
   s.sinking = 1e-6;
   game.events.push({ type: 'sunk', x: s.x, y: s.y });
-  spill(game, s.hold, s.x, s.y, s.cls.length * 0.35);
+  spill(game, s.hold, s.x, s.y, def(s, 'hull').length * 0.35);
   if (by) by.kills++;
 }
 
@@ -467,7 +471,7 @@ function separateShips(game: Game): void {
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const d = Math.hypot(dx, dy) || 1e-6;
-      const min = (a.cls.length + b.cls.length) * 0.275;
+      const min = (def(a, 'hull').length + def(b, 'hull').length) * 0.275;
       if (d >= min) continue;
       const nx = dx / d;
       const ny = dy / d;

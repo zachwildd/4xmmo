@@ -1,6 +1,4 @@
 import type { Character } from '../sim/character.ts';
-import { ENEMY_CLASSES } from '../sim/classes.ts';
-import type { ShipClass } from '../sim/classes.ts';
 import type { Command } from '../sim/commands.ts';
 import { each } from '../sim/entities.ts';
 import type { Component, Entity } from '../sim/entities.ts';
@@ -10,6 +8,7 @@ import { wrapAngle } from '../sim/math.ts';
 import type { Ship } from '../sim/ship.ts';
 import { harborsOf } from '../sim/components/pier.ts';
 import type { Harbor } from '../sim/islands.ts';
+import { def } from '../sim/kinds.ts';
 
 // What travels between the server and a client, and how a client turns it back
 // into a game it can draw. JSON text over a WebSocket.
@@ -17,7 +16,7 @@ import type { Harbor } from '../sim/islands.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -56,7 +55,7 @@ export interface Welcome {
   snapshotHz: number;
 }
 
-type WireShip = Omit<Ship, 'cls' | 'hold'> & { cls: string };
+type WireShip = Omit<Ship, 'hold'>;
 interface WirePlayer {
   id: number;
   name: string;
@@ -92,8 +91,6 @@ export interface ErrorMessage {
 
 export type ServerMessage = Welcome | Snapshot | ErrorMessage;
 
-const CLASSES: Record<string, ShipClass> = Object.fromEntries(ENEMY_CLASSES.map((c) => [c.name, c]));
-
 // What a client is told of an entity is decided here and nowhere else, a component at a time.
 // A new kind needs nothing added. A new component is put in one of these lists, or in neither.
 
@@ -124,7 +121,7 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     you: who.id,
     ack,
     players: game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, character: p.character })),
-    ships: game.ships.map(({ hold: _hold, ...s }) => ({ ...s, cls: s.cls.name })),
+    ships: game.ships.map(({ hold: _hold, ...s }) => s),
     entities: [...each(game)].filter((e) => !e.building).map((e) => shown(e, who)),
     buildings: withBuildings ? [...each(game, 'building')].map((e) => shown(e, who)) : undefined,
     holds: Object.fromEntries(game.ships.filter((s) => s.owner === who.id).map((s) => [s.id, s.hold])),
@@ -143,10 +140,7 @@ export function toText(msg: ServerMessage): string {
  * harbours follow from them; a caller that already has them worked out can hand them in too.
  */
 export function decode(snap: Snapshot, buildings: Entity[], harbors: Harbor[] = harborsOf(buildings)): World {
-  const ships: Ship[] = snap.ships.map((w) => {
-    const cls = CLASSES[w.cls] ?? ENEMY_CLASSES[0];
-    return { ...w, cls, hold: { capacity: cls.holdCapacity, items: {} } };
-  });
+  const ships: Ship[] = snap.ships.map((w) => ({ ...w, hold: { capacity: def(w, 'storage').capacity, items: {} } }));
   const byId = new Map(ships.map((s) => [s.id, s]));
   const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, character: p.character, ship: byId.get(p.ship)!, input: { turn: 0 } }));
   for (const s of ships) if (snap.holds[s.id]) s.hold = snap.holds[s.id];

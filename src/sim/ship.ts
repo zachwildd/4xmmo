@@ -1,6 +1,7 @@
 import { approach, wrapAngle } from './math.ts';
-import { BRIG } from './classes.ts';
-import type { ShipClass } from './classes.ts';
+import type { SailsDef } from './components/sails.ts';
+import { def, kindDef } from './kinds.ts';
+import type { KindId } from './kinds.ts';
 import { createStorage } from './items.ts';
 import type { Mooring } from './harbor.ts';
 import type { Storage } from './items.ts';
@@ -26,8 +27,8 @@ const SAIL_RATE = 1; // how fast sails are set or furled (1/s)
 const HELM_RESPONSE = 5; // how quickly turn rate follows the rudder (1/s)
 
 /** The speed a ship settles at with this much sail raised (0..1). */
-export function topSpeed(cls: ShipClass, sail = 1): number {
-  return TOP_SPEED * cls.speed * sail;
+export function topSpeed(sails: SailsDef, sail = 1): number {
+  return TOP_SPEED * sails.speed * sail;
 }
 
 /** One broadside. */
@@ -44,7 +45,8 @@ export interface Ship {
   id: number;
   /** The player she belongs to, by id. Null for a ship nobody owns, which sails herself. */
   owner: number | null;
-  cls: ShipClass;
+  /** Which sort of ship she is (see kinds/ships.ts). */
+  kind: KindId;
   x: number;
   y: number;
   vx: number;
@@ -75,11 +77,12 @@ export interface ShipInput {
   turn: number;
 }
 
-export function createShip(x: number, y: number, id = 0, cls: ShipClass = BRIG): Ship {
+export function createShip(x: number, y: number, id = 0, kind: KindId = 'brig'): Ship {
+  const { health, storage } = kindDef(kind);
   return {
     id,
     owner: null,
-    cls,
+    kind,
     x,
     y,
     vx: 0,
@@ -90,14 +93,14 @@ export function createShip(x: number, y: number, id = 0, cls: ShipClass = BRIG):
     sailNotch: 2,
     sail: 0,
     aground: false,
-    hp: cls.maxHp,
-    maxHp: cls.maxHp,
+    hp: health!.max,
+    maxHp: health!.max,
     sinking: 0,
     batteries: [
       { reload: 0, next: -1, timer: 0 },
       { reload: 0, next: -1, timer: 0 },
     ],
-    hold: createStorage(cls.holdCapacity),
+    hold: createStorage(storage!.capacity),
     mooring: null,
   };
 }
@@ -121,13 +124,13 @@ export function stepShip(s: Ship, input: ShipInput, dt: number): void {
   let l = s.vx * rx + s.vy * ry;
 
   // Work up (or down) to the speed the raised sail gives, at a constant rate.
-  const target = topSpeed(s.cls, s.sail);
-  u = approach(u, target, (u < target ? ACCEL * s.cls.accel : DECEL) * dt);
+  const target = topSpeed(def(s, 'sails'), s.sail);
+  u = approach(u, target, (u < target ? ACCEL * def(s, 'sails').accel : DECEL) * dt);
   l -= l * KEEL * dt;
 
   // The rudder only bites when water is flowing past it.
   const authority = Math.max(MIN_STEER, Math.min(1, Math.abs(u) / STEER_SPEED));
-  const targetAngVel = s.rudder * MAX_TURN * s.cls.turn * authority;
+  const targetAngVel = s.rudder * MAX_TURN * def(s, 'sails').turn * authority;
   s.angVel += (targetAngVel - s.angVel) * Math.min(1, HELM_RESPONSE * dt);
 
   s.vx = fx * u + rx * l;

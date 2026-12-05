@@ -16,7 +16,7 @@ import type { Cost } from '../sim/components/building.ts';
 import { counterpart, nearContainer } from '../sim/components/storage.ts';
 import type { Container } from '../sim/components/storage.ts';
 import { sources, SUPPLY_RANGE } from '../sim/components/supply.ts';
-import { kindDef } from '../sim/kinds.ts';
+import { def, kindDef } from '../sim/kinds.ts';
 import { action as keyAction, holdAction } from '../sim/game.ts';
 import type { Tone } from '../sim/inspect.ts';
 import { dockCheck, freeBerths } from '../sim/harbor.ts';
@@ -68,7 +68,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
       // The rest of your fleet: point to each that is out of sight.
       const sx = (s.x - cam.x) * cam.zoom + w / 2;
       const sy = (s.y - cam.y) * cam.zoom + h / 2;
-      if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${s.cls.name.toLowerCase()} ${Math.hypot(s.x - c.x, s.y - c.y).toFixed(0)} m`);
+      if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${kindDef(s.kind).name.toLowerCase()} ${Math.hypot(s.x - c.x, s.y - c.y).toFixed(0)} m`);
     }
   }
   drawCompass(ctx, w - 92, 92, 58, ship);
@@ -80,7 +80,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
     const range = Math.hypot(ship.x - c.x, ship.y - c.y);
     const sx = (ship.x - cam.x) * cam.zoom + w / 2;
     const sy = (ship.y - cam.y) * cam.zoom + h / 2;
-    if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${ship.cls.name.toLowerCase()} ${range.toFixed(0)} m`);
+    if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${kindDef(ship.kind).name.toLowerCase()} ${range.toFixed(0)} m`);
     drawFootPanel(ctx, 16, h - 16 - FOOT_PANEL_H, c, range);
     // Red at the screen edges for a moment after taking a hit.
     if (c.sinceHurt < 0.35) {
@@ -100,7 +100,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   let holdLabel = ACTION_LABEL.overboard;
   if (holdDoes === 'cast-off') holdLabel = `Cast off from ${getHarbor(world.harbors, ship.mooring!.harbor)?.name ?? 'harbour'}`;
   else if (holdDoes === 'dock') holdLabel = `Dock at ${check!.harbor.name}`;
-  if (check) drawHarborNote(ctx, w / 2, h - 106, check.harbor.name, freeBerths(world.ships, check.harbor), check.harbor.berths.length, check.refusal ? REFUSAL[check.refusal](ship.cls.name) : null);
+  if (check) drawHarborNote(ctx, w / 2, h - 106, check.harbor.name, freeBerths(world.ships, check.harbor), check.harbor.berths.length, check.refusal ? REFUSAL[check.refusal](kindDef(ship.kind).name) : null);
   if (holdDoes === 'refused') {
     // Nothing to hold for: the note above explains.
   } else if (hold > 0.15 && c.aboard) drawPrompt(ctx, w / 2, h - 72, 'F', holdLabel, hold);
@@ -275,12 +275,12 @@ function drawEnemyMarker(
     return;
   }
   const bw = 30 + s.maxHp * 0.24;
-  const by = sy - s.cls.length * 0.57 * cam.zoom - 12;
+  const by = sy - def(s, 'hull').length * 0.57 * cam.zoom - 12;
   ctx.fillStyle = TEXT;
   ctx.font = `600 11px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText(s.cls.name, sx, by - 6);
+  ctx.fillText(kindDef(s.kind).name, sx, by - 6);
   ctx.fillStyle = 'rgba(8, 24, 36, 0.7)';
   ctx.fillRect(sx - bw / 2 - 1, by - 1, bw + 2, 7);
   ctx.fillStyle = BAD;
@@ -745,7 +745,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, x: number, y: number, ship: Sh
     const b = ship.batteries[side];
     const gx = px + side * (gw + 8);
     const ready = b.reload === 0 && b.next < 0;
-    const loaded = b.next >= 0 ? 0 : 1 - b.reload / ship.cls.reload;
+    const loaded = b.next >= 0 ? 0 : 1 - b.reload / def(ship, 'guns').reload;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.fillRect(gx, y + 144, gw, 8);
     ctx.fillStyle = ready ? '#8fe38a' : WARN;

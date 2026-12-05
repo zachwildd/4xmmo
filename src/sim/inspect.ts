@@ -154,9 +154,9 @@ const ship: Inspectable<Ship> = {
     const dy = y - s.y;
     const f = dx * Math.cos(s.heading) + dy * Math.sin(s.heading);
     const l = -dx * Math.sin(s.heading) + dy * Math.cos(s.heading);
-    return (f / (s.cls.length / 2 + slop)) ** 2 + (l / (s.cls.beam / 2 + 1 + slop)) ** 2 <= 1;
+    return (f / (componentDef(s, 'hull').length / 2 + slop)) ** 2 + (l / (componentDef(s, 'hull').beam / 2 + 1 + slop)) ** 2 <= 1;
   },
-  bounds: (_g, s) => ({ x: s.x, y: s.y, r: s.cls.length / 2 + 3 }),
+  bounds: (_g, s) => ({ x: s.x, y: s.y, r: componentDef(s, 'hull').length / 2 + 3 }),
   describe: (world, s, who) => {
     const mine = s.owner === who.id;
     const owner = ownerOf(world, s);
@@ -169,14 +169,14 @@ const ship: Inspectable<Ship> = {
       { t: 'head', text: 'HULL' },
       { t: 'bar', frac: s.hp / s.maxHp, tone: s.hp / s.maxHp < 0.35 ? 'bad' : 'good' },
       { t: 'text', left: 'Hull', right: `${Math.max(0, Math.ceil(s.hp))} / ${s.maxHp}` },
-      { t: 'text', left: 'Length', right: `${s.cls.length} m` },
-      { t: 'text', left: 'Guns a side', right: String(s.cls.gunX.length) },
+      { t: 'text', left: 'Length', right: `${componentDef(s, 'hull').length} m` },
+      { t: 'text', left: 'Guns a side', right: String(componentDef(s, 'guns').at.length) },
       { t: 'text', left: 'Hold', right: mine ? `${storageUsed(s.hold)} / ${s.hold.capacity}` : String(s.hold.capacity) },
     );
     // What you know depends on whose ship it is.
     if (mine) for (const st of storageStacks(s.hold).slice(0, 6)) lines.push({ t: 'text', left: ITEMS[st.id].name, right: String(st.qty) });
     else lines.push({ t: 'text', left: 'Cargo unknown until she is sunk', tone: 'dim' });
-    return { title: mine ? `Your ship · ${s.cls.name}` : owner ? `${owner.name} · ${s.cls.name}` : s.cls.name, lines };
+    return { title: mine ? `Your ship · ${kindDef(s.kind).name}` : owner ? `${owner.name} · ${kindDef(s.kind).name}` : kindDef(s.kind).name, lines };
   },
   actions: (_g, s, who) => (s.owner === who.id && canBoard(who.character, s) ? [{ id: 'board', label: 'Climb aboard', enabled: true }] : []),
   act: (game, s, id, who) => {
@@ -238,7 +238,7 @@ const building: Inspectable<BuildingEntity> = {
       lines.push({ t: 'head', text: b.built ? `BERTHS · ${freeBerths(world.ships, harbor)} OF ${harbor.berths.length} FREE` : 'BERTHS (WHEN BUILT)' });
       harbor.berths.forEach((berth, i) => {
         const lying = b.built ? world.ships.find((o) => o.sinking === 0 && o.mooring?.harbor === harbor.id && o.mooring.berth === i) : undefined;
-        const whose = lying ? (lying.owner === who.id ? 'Your ship' : ownerOf(world, lying)?.name ?? lying.cls.name) : 'Free';
+        const whose = lying ? (lying.owner === who.id ? 'Your ship' : ownerOf(world, lying)?.name ?? kindDef(lying.kind).name) : 'Free';
         lines.push({ t: 'text', left: `Berth ${i + 1} · ships up to ${berth.maxLength} m`, right: b.built ? whose : '', tone: lying ? undefined : 'good' });
       });
     }

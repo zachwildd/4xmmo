@@ -3,6 +3,7 @@ import { GUN_RANGE, GUN_SPREAD, SINK_TIME } from '../../sim/game.ts';
 import { TAU } from '../../sim/math.ts';
 import type { Ship } from '../../sim/ship.ts';
 import type { Frame } from '../frame.ts';
+import { def } from '../../sim/kinds.ts';
 
 interface Palette {
   hull: string;
@@ -35,9 +36,9 @@ function hullPath(ctx: CanvasRenderingContext2D, L: number, B: number): void {
 export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): void {
   const { ctx, t } = f;
   const pal = PALETTES[whose];
-  const L = ship.cls.length;
-  const B = ship.cls.beam;
-  const masts = ship.cls.masts;
+  const L = def(ship, 'hull').length;
+  const B = def(ship, 'hull').beam;
+  const masts = def(ship, 'sails').masts;
   // A sinking ship settles and fades beneath the surface.
   const sunk = Math.min(1, ship.sinking / SINK_TIME);
   ctx.save();
@@ -170,9 +171,9 @@ export function drawFiringArcs(f: Frame, ship: Ship): void {
   const { ctx } = f;
   if (ship.sinking > 0) return;
   const fan = Math.tan(GUN_SPREAD) * GUN_RANGE;
-  const bow = ship.cls.gunX[0];
-  const stern = ship.cls.gunX[ship.cls.gunX.length - 1];
-  const halfBeam = ship.cls.beam / 2;
+  const bow = def(ship, 'guns').at[0];
+  const stern = def(ship, 'guns').at[def(ship, 'guns').at.length - 1];
+  const halfBeam = def(ship, 'hull').beam / 2;
   ctx.save();
   ctx.translate(ship.x, ship.y);
   ctx.rotate(ship.heading);

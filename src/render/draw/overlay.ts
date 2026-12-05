@@ -4,7 +4,7 @@ import type { Ship } from '../../sim/ship.ts';
 import { TAU } from '../../sim/math.ts';
 import { buildings } from '../../sim/components/building.ts';
 import { SUPPLY_RANGE, supplier } from '../../sim/components/supply.ts';
-import { kindDef } from '../../sim/kinds.ts';
+import { def, kindDef } from '../../sim/kinds.ts';
 import type { ThrowView } from '../../view.ts';
 import type { Frame } from '../frame.ts';
 import { drawGhost } from './construction.ts';
@@ -80,7 +80,7 @@ export function drawNames(f: Frame, world: World, me: Player): void {
   for (const p of world.players) {
     if (p === me) continue;
     // The name rides over the ship while they are aboard her, over their head otherwise.
-    const at = p.character.aboard ? { x: p.ship.x, y: p.ship.y - p.ship.cls.length / 2 - 4 } : { x: p.character.x, y: p.character.y - 1.4 };
+    const at = p.character.aboard ? { x: p.ship.x, y: p.ship.y - def(p.ship, 'hull').length / 2 - 4 } : { x: p.character.x, y: p.character.y - 1.4 };
     ctx.lineWidth = 3 / zoom;
     ctx.strokeStyle = 'rgba(8, 24, 36, 0.7)';
     ctx.strokeText(p.name, at.x, at.y);

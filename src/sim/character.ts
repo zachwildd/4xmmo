@@ -4,6 +4,7 @@ import { approach } from './math.ts';
 import type { Ship } from './ship.ts';
 import { islandRadius, nearIsland, onLand } from './islands.ts';
 import type { Harbor } from './islands.ts';
+import { def } from './kinds.ts';
 
 // The player's own body. It lives in the same world, at the same scale, as the
 // ships: there is no separate "land map". It is always in one of three places:
@@ -79,14 +80,14 @@ export function createCharacter(ship: Ship): Character {
 
 /** Where the wheel is, in the ship's frame. */
 export function helmPosition(ship: Ship): { x: number; y: number } {
-  return { x: -ship.cls.length * 0.3, y: 0 };
+  return { x: -def(ship, 'hull').length * 0.3, y: 0 };
 }
 
 /** Half-length and half-width of the deck area a person can stand on. */
 function deckExtent(ship: Ship): { a: number; b: number } {
   return {
-    a: (ship.cls.length / 2) * 0.88 - CHARACTER_RADIUS,
-    b: (ship.cls.beam / 2) * 0.74 - CHARACTER_RADIUS,
+    a: (def(ship, 'hull').length / 2) * 0.88 - CHARACTER_RADIUS,
+    b: (def(ship, 'hull').beam / 2) * 0.74 - CHARACTER_RADIUS,
   };
 }
 
@@ -121,13 +122,13 @@ export function standAtHelm(c: Character, ship: Ship): void {
 
 /** 1 on the rail, < 1 inside the hull, > 1 outside. */
 function hullK(ship: Ship, lx: number, ly: number): number {
-  return Math.hypot(lx / (ship.cls.length / 2), ly / (ship.cls.beam / 2));
+  return Math.hypot(lx / (def(ship, 'hull').length / 2), ly / (def(ship, 'hull').beam / 2));
 }
 
 export function canBoard(c: Character, ship: Ship): boolean {
   if (c.aboard || ship.sinking > 0) return false;
   const p = toLocal(ship, c.x, c.y);
-  return hullK(ship, p.lx, p.ly) < 1 + BOARD_RANGE / (ship.cls.beam / 2);
+  return hullK(ship, p.lx, p.ly) < 1 + BOARD_RANGE / (def(ship, 'hull').beam / 2);
 }
 
 export function nearHelm(c: Character, ship: Ship): boolean {
@@ -168,9 +169,9 @@ export function goOverboard(c: Character, ship: Ship, harbors: Harbor[]): void {
   const ry = Math.cos(ship.heading);
   const fx = ry;
   const fy = -rx;
-  const off = ship.cls.beam / 2 + CHARACTER_RADIUS + 0.4;
+  const off = def(ship, 'hull').beam / 2 + CHARACTER_RADIUS + 0.4;
   // Keep the jump point alongside the hull even if they were standing in the bows.
-  const along = Math.max(-ship.cls.length * 0.4, Math.min(ship.cls.length * 0.4, c.lx));
+  const along = Math.max(-def(ship, 'hull').length * 0.4, Math.min(def(ship, 'hull').length * 0.4, c.lx));
   const at = (s: number) => ({
     x: ship.x + fx * along + rx * off * s,
     y: ship.y + fy * along + ry * off * s,
@@ -263,7 +264,7 @@ function stepOnDeck(c: Character, input: MoveInput, ship: Ship, dt: number): voi
     c.ly /= k;
   }
   // Masts are in the way.
-  for (const m of ship.cls.masts) {
+  for (const m of def(ship, 'sails').masts) {
     const dx = c.lx - m.x;
     const dy = c.ly;
     const d = Math.hypot(dx, dy);
@@ -301,11 +302,11 @@ function stepInWorld(c: Character, input: MoveInput, ships: Ship[], harbors: Har
     if (s.sinking > 0) continue;
     const p = toLocal(s, c.x, c.y);
     const k = hullK(s, p.lx, p.ly);
-    const min = 1 + CHARACTER_RADIUS / (s.cls.beam / 2);
+    const min = 1 + CHARACTER_RADIUS / (def(s, 'hull').beam / 2);
     if (k >= min) continue;
     const scale = k > 1e-6 ? min / k : 0;
     const lx = scale ? p.lx * scale : 0;
-    const ly = scale ? p.ly * scale : (s.cls.beam / 2) * min;
+    const ly = scale ? p.ly * scale : (def(s, 'hull').beam / 2) * min;
     const fx = Math.cos(s.heading);
     const fy = Math.sin(s.heading);
     c.x = s.x + fx * lx - fy * ly;

@@ -1,4 +1,5 @@
-import type { ShipClass } from './classes.ts';
+import type { HullDef } from './components/hull.ts';
+import { def } from './kinds.ts';
 import { wrapAngle } from './math.ts';
 import type { Ship } from './ship.ts';
 import { getHarbor, pierClosest } from './islands.ts';
@@ -33,9 +34,9 @@ export interface DockCheck {
   refusal: DockRefusal | null;
 }
 
-/** Where a ship of this class lies in a berth: alongside the pier with a small gap. */
-export function berthPose(b: Berth, cls: ShipClass): { x: number; y: number; heading: number } {
-  const off = 0.5 + cls.beam / 2;
+/** Where a ship with this hull lies in a berth: alongside the pier with a small gap. */
+export function berthPose(b: Berth, hull: HullDef): { x: number; y: number; heading: number } {
+  const off = 0.5 + hull.beam / 2;
   return { x: b.x + b.nx * off, y: b.y + b.ny * off, heading: b.heading };
 }
 
@@ -71,8 +72,8 @@ export function dockCheck(harbors: Harbor[], ships: Ship[], ship: Ship): DockChe
     if (berthTaken(ships, harbor, i)) continue;
     anyFree = true;
     const b = harbor.berths[i];
-    if (ship.cls.length > b.maxLength) continue;
-    const p = berthPose(b, ship.cls);
+    if (def(ship, 'hull').length > b.maxLength) continue;
+    const p = berthPose(b, def(ship, 'hull'));
     const d = Math.hypot(p.x - ship.x, p.y - ship.y);
     if (d < nearest) {
       nearest = d;
@@ -103,7 +104,7 @@ export function stepMooring(ship: Ship, harbors: Harbor[], dt: number): void {
     ship.mooring = null;
     return;
   }
-  const pose = berthPose(harbor.berths[m.berth], ship.cls);
+  const pose = berthPose(harbor.berths[m.berth], def(ship, 'hull'));
   m.t = Math.min(1, m.t + dt / DOCK_TIME);
   const k = m.t * m.t * (3 - 2 * m.t); // ease in and out
   ship.x = m.fromX + (pose.x - m.fromX) * k;

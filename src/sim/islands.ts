@@ -1,5 +1,6 @@
 import { hash2 } from './math.ts';
 import type { Ship } from './ship.ts';
+import { def } from './kinds.ts';
 
 // The ocean is infinite: islands are generated deterministically per grid cell,
 // so every client (and eventually the server) agrees on the map from the seed alone.
@@ -211,11 +212,11 @@ export function collideShip(s: Ship, harbors: Harbor[], dt: number): void {
       if (!isl) continue;
       // Test bow, midships and stern.
       for (let p = -1; p <= 1; p++) {
-        const off = p * s.cls.length * 0.4;
+        const off = p * def(s, 'hull').length * 0.4;
         const dx = s.x + fx * off - isl.x;
         const dy = s.y + fy * off - isl.y;
         const d = Math.hypot(dx, dy) || 1e-6;
-        const shore = islandRadius(isl, Math.atan2(dy, dx)) + s.cls.beam * 0.4;
+        const shore = islandRadius(isl, Math.atan2(dy, dx)) + def(s, 'hull').beam * 0.4;
         if (d >= shore) continue;
 
         const nx = dx / d;
@@ -239,11 +240,11 @@ export function collideShip(s: Ship, harbors: Harbor[], dt: number): void {
   // Piers: same three-point test against the walkway.
   for (const { pier: p } of harbors) {
     for (let k = -1; k <= 1; k++) {
-      const off = k * s.cls.length * 0.4;
+      const off = k * def(s, 'hull').length * 0.4;
       const px = s.x + fx * off;
       const py = s.y + fy * off;
       const c = pierClosest(p, px, py);
-      const min = p.width / 2 + s.cls.beam * 0.4;
+      const min = p.width / 2 + def(s, 'hull').beam * 0.4;
       if (c.d >= min || c.d < 1e-6) continue;
       const nx = (px - c.x) / c.d;
       const ny = (py - c.y) / c.d;

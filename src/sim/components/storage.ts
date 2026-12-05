@@ -46,7 +46,7 @@ export function counterpart(world: World, e: Container, who: Player): { storage:
   // The ship they sail if she is in reach, otherwise any other of theirs that is.
   const theirs = [who.ship, ...world.ships.filter((o) => o.owner === who.id && o !== who.ship)];
   for (const ship of theirs) {
-    if (range && ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - e.pos.x, ship.y - e.pos.y) <= range) return { storage: ship.hold, name: `${ship.cls.name}'s hold` };
+    if (range && ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - e.pos.x, ship.y - e.pos.y) <= range) return { storage: ship.hold, name: `${kindDef(ship.kind).name}'s hold` };
   }
   return { storage: who.character.pack, name: 'On you' };
 }

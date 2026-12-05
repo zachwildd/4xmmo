@@ -2,12 +2,13 @@ import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import { encode, MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, TICK_HZ, toText } from '../src/net/wire.ts';
 import type { ClientMessage, ServerMessage } from '../src/net/wire.ts';
-import { ENEMY_CLASSES } from '../src/sim/classes.ts';
 import { queueCommand } from '../src/sim/commands.ts';
 import { addPlayer, addShip, createWorld, fleet, removePlayer, stepGame } from '../src/sim/game.ts';
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { berthPose, moor } from '../src/sim/harbor.ts';
-import { checkKinds } from '../src/sim/kinds.ts';
+import { checkKinds, def, kindDef } from '../src/sim/kinds.ts';
+import type { KindId } from '../src/sim/kinds.ts';
+import { SHIPS } from '../src/sim/kinds/ships.ts';
 import { buildings } from '../src/sim/components/building.ts';
 import { harborsOf } from '../src/sim/components/pier.ts';
 import { getHarbor } from '../src/sim/islands.ts';
@@ -46,13 +47,15 @@ function snapshotPlayer(game: Game, p: Player): SavedPlayer {
   const ships = fleet(game, p);
   return {
     kills: p.kills,
-    ships: ships.map((s) => ({ cls: s.cls.name, x: s.x, y: s.y, heading: s.heading, hp: s.hp, hold: { ...s.hold.items }, mooring: s.mooring ? { harbor: s.mooring.harbor, berth: s.mooring.berth } : null })),
+    ships: ships.map((s) => ({ cls: kindDef(s.kind).name, x: s.x, y: s.y, heading: s.heading, hp: s.hp, hold: { ...s.hold.items }, mooring: s.mooring ? { harbor: s.mooring.harbor, berth: s.mooring.berth } : null })),
     current: Math.max(0, ships.indexOf(p.ship)),
     character: { x: c.x, y: c.y, facing: c.facing, aboard: c.aboard, atHelm: c.atHelm, lx: c.lx, ly: c.ly, hp: c.hp, pack: { ...c.pack.items } },
   };
 }
 
-const classNamed = (name: string | undefined) => ENEMY_CLASSES.find((c) => c.name === name);
+const SHIP_KINDS = Object.keys(SHIPS) as KindId[];
+/** The kind of ship with this name, whatever its capitals. A save names its ships this way. */
+const shipNamed = (name: string | undefined) => SHIP_KINDS.find((kind) => kindDef(kind).name.toLowerCase() === name?.trim().toLowerCase());
 
 /** Put a ship back where she was left. She arrives stopped, sails furled. */
 function restoreShip(game: Game, s: Ship, saved: SavedShip): void {
@@ -63,7 +66,7 @@ function restoreShip(game: Game, s: Ship, saved: SavedShip): void {
   if (at && harbor && harbor.berths[at.berth] && !game.ships.some((o) => o !== s && o.mooring?.harbor === at.harbor && o.mooring.berth === at.berth)) {
     // Back into the berth she was left in.
     s.mooring = null;
-    const pose = berthPose(harbor.berths[at.berth], s.cls);
+    const pose = berthPose(harbor.berths[at.berth], def(s, 'hull'));
     Object.assign(s, pose);
     moor(s, harbor, at.berth, true);
   } else if (!at) {
@@ -78,7 +81,7 @@ function restoreShip(game: Game, s: Ship, saved: SavedShip): void {
 function restore(game: Game, p: Player, saved: SavedPlayer): void {
   const c = p.character;
   p.kills = saved.kills;
-  const ships = saved.ships.map((s, i) => (i === 0 ? p.ship : addShip(game, p, classNamed(s.cls))));
+  const ships = saved.ships.map((s, i) => (i === 0 ? p.ship : addShip(game, p, shipNamed(s.cls))));
   ships.forEach((s, i) => restoreShip(game, s, saved.ships[i]));
   p.ship = ships[saved.current] ?? ships[0];
   Object.assign(c, { ...saved.character, pack: c.pack, vx: 0, vy: 0 });
@@ -133,12 +136,12 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
       old.ws.close();
     }
     if (game.players.length >= MAX_PLAYERS) return void send(ws, { t: 'error', reason: 'server full' });
-    const player = addPlayer(game, account.name, classNamed(saved?.ships[0]?.cls));
+    const player = addPlayer(game, account.name, shipNamed(saved?.ships[0]?.cls));
     if (saved) restore(game, player, saved);
     // Until there is a way to come by one in play: FLEET=sloop,galleon gives every new account those ships too.
     else for (const n of (process.env.FLEET ?? '').split(',')) {
-      const cls = ENEMY_CLASSES.find((c) => c.name.toLowerCase() === n.trim().toLowerCase());
-      if (cls) addShip(game, player, cls);
+      const kind = shipNamed(n);
+      if (kind) addShip(game, player, kind);
     }
     const session: Session = { ws, account: account.id, player, ack: 0, events: [], buildings: '' };
     sessions.set(ws, session);

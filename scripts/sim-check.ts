@@ -1,7 +1,6 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
-import { BRIG, ENEMY_CLASSES, GALLEON, SLOOP } from '../src/sim/classes.ts';
 import { availableAction, goOverboard, WALK_SPEED } from '../src/sim/character.ts';
-import { action, addShip, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, playerById, removePlayer, SINK_TIME, stepGame } from '../src/sim/game.ts';
+import { action, addShip, ENEMY_KINDS, fleet, GUN_RANGE, holdAction, holdInteract, interact, orderFire, playerById, removePlayer, SINK_TIME, stepGame } from '../src/sim/game.ts';
 import { addItem, createStorage, storageStacks, storageUsed, transfer } from '../src/sim/items.ts';
 import { creatures, spawnCreature } from '../src/sim/components/creature.ts';
 import type { CreatureEntity } from '../src/sim/components/creature.ts';
@@ -17,7 +16,8 @@ import { flatBuilding, seenBy, soloGame, buildingsOf } from './solo.ts';
 import { dropItems } from '../src/sim/components/stack.ts';
 import { each } from '../src/sim/entities.ts';
 import type { Entity } from '../src/sim/entities.ts';
-import { checkKinds, kindDef } from '../src/sim/kinds.ts';
+import { checkKinds, def, kindDef, KINDS } from '../src/sim/kinds.ts';
+import type { KindId } from '../src/sim/kinds.ts';
 import type { World } from '../src/sim/game.ts';
 import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
@@ -122,14 +122,14 @@ function run(seconds: number, setup: (s: ReturnType<typeof createShip>) => void,
 }
 
 const full = run(40, (s) => { s.sailNotch = 3; });
-check('full sail reaches top speed and holds it', Math.abs(shipSpeed(full) - topSpeed(BRIG)) < 0.01, `${shipSpeed(full).toFixed(2)} m/s`);
+check('full sail reaches top speed and holds it', Math.abs(shipSpeed(full) - topSpeed(KINDS.brig.sails)) < 0.01, `${shipSpeed(full).toFixed(2)} m/s`);
 
 // Speed depends only on sail set: the same on every heading, and in proportion to the sail raised.
 {
   const speeds = [0, 1, 2, 3, 4, 5].map((i) => shipSpeed(run(40, (s) => { s.sailNotch = 3; s.heading = i; })));
   const notches = [1, 2, 3].map((n) => shipSpeed(run(40, (s) => { s.sailNotch = n; })));
   check('speed is the same on every heading', Math.max(...speeds) - Math.min(...speeds) < 0.01, speeds.map((v) => v.toFixed(2)).join(', '));
-  check('speed is in proportion to sail raised', notches.every((v, i) => Math.abs(v - (topSpeed(BRIG) * (i + 1)) / 3) < 0.01), notches.map((v) => v.toFixed(2)).join(', ') + ' m/s at 1/3, 2/3, full');
+  check('speed is in proportion to sail raised', notches.every((v, i) => Math.abs(v - (topSpeed(KINDS.brig.sails) * (i + 1)) / 3) < 0.01), notches.map((v) => v.toFixed(2)).join(', ') + ' m/s at 1/3, 2/3, full');
 }
 
 // Acceleration and deceleration are constant: equal speed gained or lost in equal times.
@@ -228,68 +228,68 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 // --- Ship classes ----------------------------------------------------------------
 // Top speed and turning circle per class at full sail.
 {
-  const stats = [SLOOP, BRIG, GALLEON].map((cls) => {
-    const s = createShip(SPAWN.x, SPAWN.y, 0, cls);
+  const stats = (['sloop', 'brig', 'galleon'] as const).map((kind) => {
+    const s = createShip(SPAWN.x, SPAWN.y, 0, kind);
     s.sailNotch = 3;
     for (let i = 0; i < 30 / STEP; i++) stepShip(s, { turn: 0 }, STEP);
     const top = shipSpeed(s);
     for (let i = 0; i < 10 / STEP; i++) stepShip(s, { turn: 1 }, STEP);
-    return { cls, top, turnRate: Math.abs(s.angVel) };
+    return { kind, top, turnRate: Math.abs(s.angVel) };
   });
-  const line = stats.map((r) => `${r.cls.name} ${r.top.toFixed(1)} m/s, ${((r.turnRate * 180) / Math.PI).toFixed(0)}°/s`).join(' | ');
+  const line = stats.map((r) => `${kindDef(r.kind).name} ${r.top.toFixed(1)} m/s, ${((r.turnRate * 180) / Math.PI).toFixed(0)}°/s`).join(' | ');
   check('sloop > brig > galleon for speed and agility', stats[0].top > stats[1].top && stats[1].top > stats[2].top && stats[0].turnRate > stats[1].turnRate && stats[1].turnRate > stats[2].turnRate, line);
 }
 
 // A sloop turns away when the player closes in; a brig does not care.
 {
-  const closing = (cls: typeof SLOOP) => {
+  const closing = (kind: KindId) => {
     const g = soloGame(1, SPAWN);
     g.ships = [g.player];
     g.ai.clear();
     g.maxEnemies = 1;
     g.player.sailNotch = 0;
-    const e = createShip(g.player.x + 100, g.player.y, 50, cls);
+    const e = createShip(g.player.x + 100, g.player.y, 50, kind);
     e.heading = Math.PI; // pointing straight at the player
     g.ships.push(e);
     g.ai.set(e.id, { course: e.heading, timer: 30 });
     for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
     return Math.hypot(e.x - g.player.x, e.y - g.player.y);
   };
-  const sloop = closing(SLOOP);
-  const brig = closing(BRIG);
+  const sloop = closing('sloop');
+  const brig = closing('brig');
   check('sloop flees a nearby player', sloop > 150 && sloop > brig, `sloop ends ${sloop.toFixed(0)} m away, brig ${brig.toFixed(0)} m`);
 }
 
 // Starts with one of each class, and replaces losses to keep the count up.
 {
   const g = soloGame(1, SPAWN);
-  const names = g.ships.filter((s) => s.owner === null).map((s) => s.cls.name).sort().join(', ');
-  check('starts with one of each enemy class', g.ships.length === 1 + ENEMY_CLASSES.length, names);
+  const names = g.ships.filter((s) => s.owner === null).map((s) => kindDef(s.kind).name).sort().join(', ');
+  check('starts with one of each enemy class', g.ships.length === 1 + ENEMY_KINDS.length, names);
   g.ships.find((s) => s.owner === null)!.hp = 0;
   g.ships.find((s) => s.owner === null)!.sinking = 1e-6;
   for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
-  check('replaces a sunk enemy', g.ships.length === 1 + ENEMY_CLASSES.length && g.ships.every((s) => s.sinking === 0), `ships ${g.ships.length}`);
+  check('replaces a sunk enemy', g.ships.length === 1 + ENEMY_KINDS.length && g.ships.every((s) => s.sinking === 0), `ships ${g.ships.length}`);
 }
 
 // More guns per side means more hits per broadside.
 {
-  const hits = (cls: typeof SLOOP) => {
+  const hits = (kind: KindId) => {
     const g = soloGame(1, SPAWN);
     g.ships = [g.player];
     g.ai.clear();
     g.maxEnemies = 1;
-    const shooter = createShip(SPAWN.x, SPAWN.y, 0, cls);
+    const shooter = createShip(SPAWN.x, SPAWN.y, 0, kind);
     shooter.sailNotch = 0;
     g.player = shooter;
     g.ships[0] = shooter;
-    const hulk = createShip(shooter.x + 60, shooter.y, 99, GALLEON);
+    const hulk = createShip(shooter.x + 60, shooter.y, 99, 'galleon');
     hulk.sailNotch = 0;
     g.ships.push(hulk);
     orderFire(shooter, 1);
     for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
     return (hulk.maxHp - hulk.hp) / 8;
   };
-  const h = [SLOOP, BRIG, GALLEON].map(hits);
+  const h = (['sloop', 'brig', 'galleon'] as const).map(hits);
   check('broadside weight scales with class', h[0] === 2 && h[1] === 4 && h[2] === 7, `hits at 60 m: sloop ${h[0]}, brig ${h[1]}, galleon ${h[2]}`);
 }
 
@@ -310,7 +310,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   }
   enemies.forEach((e, k) => {
     const d = Math.hypot(e.x - g.player.x, e.y - g.player.y);
-    check(`${e.cls.name} patrol keeps sailing and stays near`, slow[k] / n < 0.1 && aground[k] / n < 0.05 && d < 1200, `slow ${((100 * slow[k]) / n).toFixed(0)}%, aground ${((100 * aground[k]) / n).toFixed(0)}%, ${d.toFixed(0)} m away`);
+    check(`${kindDef(e.kind).name} patrol keeps sailing and stays near`, slow[k] / n < 0.1 && aground[k] / n < 0.05 && d < 1200, `slow ${((100 * slow[k]) / n).toFixed(0)}%, aground ${((100 * aground[k]) / n).toFixed(0)}%, ${d.toFixed(0)} m away`);
   });
 }
 
@@ -326,7 +326,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
     return { lx: (c.x - ship.x) * fx + (c.y - ship.y) * fy, ly: -(c.x - ship.x) * fy + (c.y - ship.y) * fx };
   };
-  const hullK = () => { const p = local(); return Math.hypot(p.lx / (ship.cls.length / 2), p.ly / (ship.cls.beam / 2)); };
+  const hullK = () => { const p = local(); return Math.hypot(p.lx / (def(ship, 'hull').length / 2), p.ly / (def(ship, 'hull').beam / 2)); };
 
   for (let i = 0; i < 5 / STEP; i++) tick(g, { turn: 0 }, STEP);
   check('character rides at the helm', c.aboard && c.atHelm && hullK() < 1, `${Math.hypot(c.x - ship.x, c.y - ship.y).toFixed(1)} m from midships`);
@@ -349,7 +349,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
   // Masts block the way.
   {
-    const mast = ship.cls.masts[0];
+    const mast = def(ship, 'sails').masts[0];
     let closest = 99;
     for (let i = 0; i < 12 / STEP; i++) {
       const p = local();
@@ -367,7 +367,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     let t = 0;
     while (availableAction(c, ship) !== 'take-helm' && t < 30) {
       const p = local();
-      const dx = -ship.cls.length * 0.3 - p.lx, dy = -p.ly;
+      const dx = -def(ship, 'hull').length * 0.3 - p.lx, dy = -p.ly;
       const fx = Math.cos(ship.heading), fy = Math.sin(ship.heading);
       tick(g, { turn: 0, moveX: dx * fx - dy * fy, moveY: dx * fy + dy * fx }, STEP);
       t += STEP;
@@ -386,7 +386,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const sideBefore = local().ly;
   const r1 = interact(g, g.local);
   const beside = Math.hypot(c.x - ship.x, c.y - ship.y);
-  check('jumping from the starboard rail lands in the water to starboard', r1 === 'overboard' && !c.aboard && c.swimming && sideBefore > 1 && local().ly > ship.cls.beam / 2, `${beside.toFixed(1)} m from midships`);
+  check('jumping from the starboard rail lands in the water to starboard', r1 === 'overboard' && !c.aboard && c.swimming && sideBefore > 1 && local().ly > def(ship, 'hull').beam / 2, `${beside.toFixed(1)} m from midships`);
 
   for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 1, moveX: 1, moveY: 0 }, STEP);
   const swim = Math.hypot(c.vx, c.vy);
@@ -495,7 +495,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 // Every enemy sails with cargo that fits its hold; bigger ships carry more.
 {
   const g = soloGame(1, SPAWN);
-  const loads = g.ships.filter((s) => s.owner === null).map((s) => ({ name: s.cls.name, used: storageUsed(s.hold), cap: s.hold.capacity }));
+  const loads = g.ships.filter((s) => s.owner === null).map((s) => ({ name: kindDef(s.kind).name, used: storageUsed(s.hold), cap: s.hold.capacity }));
   const by = (n: string) => loads.find((l) => l.name === n)!;
   check('enemies carry cargo in proportion to their size', loads.every((l) => l.used > 0 && l.used <= l.cap) && by('Sloop').used < by('Brig').used && by('Brig').used < by('Galleon').used, loads.map((l) => `${l.name} ${l.used}/${l.cap}`).join(', '));
 }
@@ -882,15 +882,15 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const H = HOME.harbor;
   const run = (g: Game, sec: number) => { for (let i = 0; i < sec / STEP; i++) tick(g, { turn: 0 }, STEP); };
   /** A game with the player at the helm in open water just off the end of the harbour pier. */
-  const approach = (cls = BRIG, dist = 30) => {
-    const g = soloGame(1, { x: H.pier.x1 + dist, y: H.pier.y1 - 10 }, cls);
+  const approach = (kind: KindId = 'brig', dist = 30) => {
+    const g = soloGame(1, { x: H.pier.x1 + dist, y: H.pier.y1 - 10 }, kind);
     g.maxEnemies = 0; g.ships = [g.player]; g.ai.clear();
     g.player.sailNotch = 0;
     return g;
   };
   /** Tie a dummy ship up in a berth. */
   const fill = (g: Game, berth: number) => {
-    const s = createShip(0, 0, g.nextId++, SLOOP);
+    const s = createShip(0, 0, g.nextId++, 'sloop');
     moor(s, H, berth, true);
     g.ships.push(s);
     return s;
@@ -914,13 +914,13 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
   // Close in, hold F: the ship is hauled into the nearest berth that fits and held there.
   {
-    const far = approach(BRIG, DOCK_RANGE + 10);
+    const far = approach('brig', DOCK_RANGE + 10);
     const g = approach();
     const offered = holdAction(g, g.local);
     holdInteract(g, g.local);
     run(g, DOCK_TIME + 0.5);
     const p = g.player;
-    const pose = berthPose(H.berths[p.mooring?.berth ?? 0], p.cls);
+    const pose = berthPose(H.berths[p.mooring?.berth ?? 0], def(p, 'hull'));
     const off = Math.hypot(p.x - pose.x, p.y - pose.y);
     check('a ship in range docks with a hold of F and ends up lying in a berth', holdAction(far, far.local) === 'overboard' && offered === 'dock' && p.mooring?.berth === 2 && p.mooring.t === 1 && off < 1e-6 && g.character.atHelm && g.events.some((e) => e.type === 'docked'), `offered ${offered}; berth ${p.mooring?.berth}, ${off.toFixed(2)} m from its place; out of range offers ${holdAction(far, far.local)}`);
 
@@ -936,22 +936,22 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
   // Only a berth long enough will do.
   {
-    const sloop = approach(SLOOP);
-    const galleon = approach(GALLEON);
+    const sloop = approach('sloop');
+    const galleon = approach('galleon');
     const gCheck = dockCheck(galleon.harbors, galleon.ships, galleon.player);
     holdInteract(galleon, galleon.local);
     holdInteract(sloop, sloop.local);
     const brig = approach();
     fill(brig, 0); fill(brig, 2); // both long berths taken, short ones free
     const bCheck = dockCheck(brig.harbors, brig.ships, brig.player);
-    const sloop2 = approach(SLOOP);
+    const sloop2 = approach('sloop');
     fill(sloop2, 0); fill(sloop2, 2);
     check('a ship docks only if a free berth is long enough for it', sloop.player.mooring !== null && gCheck?.refusal === 'too-big' && !galleon.player.mooring && galleon.character.aboard && galleon.events.some((e) => e.type === 'dock-refused') && bCheck?.refusal === 'too-big' && dockCheck(sloop2.harbors, sloop2.ships, sloop2.player)?.refusal === null, `sloop docks; galleon: ${gCheck?.refusal}; brig with only short berths free: ${bCheck?.refusal}; sloop there: ok`);
   }
 
   // Berths are limited: when all are taken nobody else gets in, until one is vacated.
   {
-    const g = approach(SLOOP);
+    const g = approach('sloop');
     const hulks = H.berths.map((_, i) => fill(g, i));
     const full = dockCheck(g.harbors, g.ships, g.player);
     const offered = holdAction(g, g.local);
@@ -1243,14 +1243,14 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const c = g.character;
   const brig = g.player;
   addItem(brig.hold, 'timber', 5);
-  const sloop = addShip(g, me, SLOOP);
+  const sloop = addShip(g, me, 'sloop');
   const atHome = sloop.mooring?.harbor === HOME.harbor.id;
-  check('another ship arrives at home: hers, empty, and not the one she sails', fleet(g, me).length === 2 && sloop.owner === me.id && storageUsed(sloop.hold) === 0 && atHome && me.ship === brig, `${fleet(g, me).map((s) => s.cls.name).join(' and ')}; the sloop is ${atHome ? 'in a home berth' : 'not berthed'}`);
+  check('another ship arrives at home: hers, empty, and not the one she sails', fleet(g, me).length === 2 && sloop.owner === me.id && storageUsed(sloop.hold) === 0 && atHome && me.ship === brig, `${fleet(g, me).map((s) => kindDef(s.kind).name).join(' and ')}; the sloop is ${atHome ? 'in a home berth' : 'not berthed'}`);
 
   castOff(sloop);
   sloop.x = brig.x + 80; sloop.y = brig.y; sloop.heading = 0;
   addItem(sloop.hold, 'rum', 2);
-  const beside = (s: typeof brig) => { c.x = s.x - Math.sin(s.heading) * (s.cls.beam / 2 + 1); c.y = s.y + Math.cos(s.heading) * (s.cls.beam / 2 + 1); };
+  const beside = (s: typeof brig) => { c.x = s.x - Math.sin(s.heading) * (def(s, 'hull').beam / 2 + 1); c.y = s.y + Math.cos(s.heading) * (def(s, 'hull').beam / 2 + 1); };
   const run = (seconds: number, turn = 0) => { for (let i = 0; i < seconds / STEP; i++) tick(g, { turn }, STEP); };
 
   // Left alone, the sloop goes nowhere, and the world does not mistake her for an enemy.
@@ -1325,7 +1325,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
 
   const wet = atSea();
   // A spot in the water a metre and a half off the hulk's side: well inside the blast, had it gone off.
-  const side = { x: wet.hulk.x - wet.hulk.cls.beam / 2 - 1.5, y: wet.hulk.y };
+  const side = { x: wet.hulk.x - def(wet.hulk, 'hull').beam / 2 - 1.5, y: wet.hulk.y };
   const close = pointInHull(wet.hulk, side.x, side.y, BLAST_RADIUS) && !pointInHull(wet.hulk, side.x, side.y, 0) && !pointInHull(wet.g.player, side.x, side.y, 0);
   throwGrenade(wet.g, wet.me, side.x, side.y);
   run(wet.g, 1);
