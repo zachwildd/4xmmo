@@ -17,6 +17,7 @@ import type { State } from './state.ts';
 import { update } from './update.ts';
 import type { FrameInput } from './update.ts';
 import { readInput } from './view.ts';
+import { isAboard } from './sim/components/place.ts';
 
 // The client's shell: the only code that reads the clock, the server and the page, and the only
 // code that sends, plays or draws. Each frame it gathers what came in, has update.ts work out
@@ -49,7 +50,7 @@ function run(order: Order): void {
 
 /** Play what has just happened in the world, and the sea. You hear from your ship while aboard her, and from yourself otherwise. */
 function playSounds(me: Player, events: GameEvent[]): void {
-  const ears = me.character.aboard ? me.ship.pos : me.character;
+  const ears = isAboard(me.person) ? me.ship.pos : me.person.pos;
   for (const e of events) sound.event(e, ears);
   sound.ambient(me);
 }

@@ -2,6 +2,7 @@ import type { Building } from './components/building.ts';
 import type { Bullet } from './components/bullet.ts';
 import type { Cannonball } from './components/cannonball.ts';
 import type { Creature } from './components/creature.ts';
+import type { Fighter } from './components/fighter.ts';
 import type { Flight } from './components/flight.ts';
 import type { Guns } from './components/guns.ts';
 import type { Heading } from './components/heading.ts';
@@ -10,9 +11,11 @@ import type { Hull } from './components/hull.ts';
 import type { Mooring } from './components/mooring.ts';
 import type { Motion } from './components/motion.ts';
 import type { Patrol } from './components/patrol.ts';
+import type { Place } from './components/place.ts';
 import type { Pos } from './components/pos.ts';
 import type { Sails } from './components/sails.ts';
 import type { Stack } from './components/stack.ts';
+import type { Thrower } from './components/thrower.ts';
 import type { World } from './game.ts';
 import type { Storage } from './items.ts';
 import type { KindId } from './kinds.ts';
@@ -40,6 +43,7 @@ export interface Entity {
   bullet?: Bullet;
   cannonball?: Cannonball;
   creature?: Creature;
+  fighter?: Fighter;
   flight?: Flight;
   guns?: Guns;
   heading?: Heading;
@@ -48,10 +52,12 @@ export interface Entity {
   mooring?: Mooring;
   motion?: Motion;
   patrol?: Patrol;
+  place?: Place;
   pos?: Pos;
   sails?: Sails;
   stack?: Stack;
   storage?: Storage;
+  thrower?: Thrower;
 }
 
 /** The name of a component an entity may have. */

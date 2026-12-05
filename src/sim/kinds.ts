@@ -23,6 +23,7 @@ import { ITEMS } from './items.ts';
 import { BUILDINGS } from './kinds/buildings.ts';
 import { CREATURES } from './kinds/creatures.ts';
 import { DROPS } from './kinds/drops.ts';
+import { PEOPLE } from './kinds/people.ts';
 import { PROJECTILES } from './kinds/projectiles.ts';
 import { SHIPS } from './kinds/ships.ts';
 
@@ -31,7 +32,7 @@ import { SHIPS } from './kinds/ships.ts';
 // A new kind is a new row in one of the tables in kinds/; no rule needs to change for it.
 
 /** Which painter draws it, on the client. Nothing else about how a kind looks is kept here. */
-export type Family = 'drop' | 'cannonball' | 'shot' | 'grenade' | 'creature' | 'building' | 'ship';
+export type Family = 'drop' | 'cannonball' | 'shot' | 'grenade' | 'creature' | 'building' | 'ship' | 'person';
 
 export interface KindDef {
   /** What to call one of them. */
@@ -59,7 +60,7 @@ export interface KindDef {
 }
 
 /** Every kind there is, by id. */
-export const KINDS = { ...DROPS, ...PROJECTILES, ...CREATURES, ...BUILDINGS, ...SHIPS } satisfies Record<string, KindDef>;
+export const KINDS = { ...DROPS, ...PROJECTILES, ...CREATURES, ...BUILDINGS, ...SHIPS, ...PEOPLE } satisfies Record<string, KindDef>;
 export type KindId = keyof typeof KINDS;
 
 /** A kind, by id, as any kind: every component it might have is there to ask for. */

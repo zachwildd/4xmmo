@@ -4,13 +4,14 @@ import { ITEMS } from './items.ts';
 import { orderFire } from './components/guns.ts';
 import { orderSail } from './components/sails.ts';
 import { holdInteract, interact } from './game.ts';
-import { throwGrenade } from './grenades.ts';
+import { throwGrenade } from './components/thrower.ts';
 import type { Game, Player } from './game.ts';
 import { act } from './inspect.ts';
 import type { Ref } from './inspect.ts';
 import { BUILDABLE, buildings, cancelJob, hasJob, markDemolish, markUpgrade, placeGhost } from './components/building.ts';
 import { counterpart, nearContainer } from './components/storage.ts';
 import type { KindId } from './kinds.ts';
+import { isAtHelm } from './components/place.ts';
 
 // Commands: everything a player can do besides holding the controls. A client
 // sends them to the server, which applies them here on that player's behalf.
@@ -55,7 +56,7 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
   if (typeof raw !== 'object' || raw === null) return;
   const cmd = raw as Record<string, unknown>;
   const ship = who.ship;
-  const atHelm = who.character.atHelm && ship.hull.sinking === 0;
+  const atHelm = isAtHelm(who.person) && ship.hull.sinking === 0;
   switch (cmd.c) {
     case 'sail':
       if (!atHelm) return;
@@ -75,7 +76,7 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       if (num(cmd.x) && num(cmd.y)) throwGrenade(game, who, cmd.x, cmd.y);
       return;
     case 'place':
-      if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as KindId)) placeGhost(game, cmd.kind as KindId, cmd.x, cmd.y, who.character);
+      if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as KindId)) placeGhost(game, cmd.kind as KindId, cmd.x, cmd.y, who.person.pos);
       return;
     case 'upgrade':
     case 'demolish':

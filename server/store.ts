@@ -27,16 +27,35 @@ export interface SavedPlayer {
   ships: SavedShip[];
   /** Which of `ships` they are aboard, or were last aboard. */
   current: number;
-  character: { x: number; y: number; facing: number; aboard: boolean; atHelm: boolean; lx: number; ly: number; hp: number; pack: Items };
+  /** Their body: where it is, how it fares and what it carries. Aboard, it is on the ship `current` names. */
+  person: { x: number; y: number; heading: number; hp: number; pack: Items; place: SavedPlace };
 }
 
-/** Saves from when a player had exactly one ship are read as a fleet of one. */
-function upgrade(state: unknown): SavedPlayer | null {
+/** Where a saved body is. One in the water is saved as ashore, and found to be swimming when the world next steps. */
+export type SavedPlace = { at: 'helm' } | { at: 'deck'; x: number; y: number } | { at: 'ashore' };
+
+/** A body as it was saved before it was an entity. */
+interface OldCharacter {
+  x: number;
+  y: number;
+  facing: number;
+  aboard: boolean;
+  atHelm: boolean;
+  lx: number;
+  ly: number;
+  hp: number;
+  pack: Items;
+}
+
+/** A save in any form it has had, as the form it has now: a fleet where there was one ship, and a person where there was a character. */
+export function upgradePlayer(state: unknown): SavedPlayer | null {
   if (!state) return null;
-  const s = state as SavedPlayer & { cls?: string; ship?: Omit<SavedShip, 'cls'> };
-  if (s.ships?.length) return s;
-  if (!s.ship) return null;
-  return { kills: s.kills, ships: [{ cls: s.cls ?? 'Brig', ...s.ship }], current: 0, character: s.character };
+  const s = state as Partial<SavedPlayer> & { cls?: string; ship?: Omit<SavedShip, 'cls'>; character?: OldCharacter };
+  const ships = s.ships?.length ? s.ships : s.ship ? [{ cls: s.cls ?? 'Brig', ...s.ship }] : null;
+  const c = s.character;
+  const person = s.person ?? (c && { x: c.x, y: c.y, heading: c.facing, hp: c.hp, pack: c.pack, place: c.atHelm ? { at: 'helm' as const } : c.aboard ? { at: 'deck' as const, x: c.lx, y: c.ly } : { at: 'ashore' as const } });
+  if (!ships || !person) return null;
+  return { kills: s.kills ?? 0, ships, current: s.ships?.length ? s.current ?? 0 : 0, person };
 }
 
 /** The parts of the world that players have changed. */
@@ -97,16 +116,17 @@ const fingerprint = (token: string) => createHash('sha256').update(token).digest
 
 /** Forgets everything when the process ends. For tests. */
 export class MemoryStore implements Store {
-  private accounts = new Map<string, Account>();
+  private accounts = new Map<string, { id: number; name: string; state: unknown }>();
   private world: unknown = null;
   async init(): Promise<void> {}
   async account(token: string, name: string): Promise<Account> {
     const key = fingerprint(token);
     let a = this.accounts.get(key);
     if (!a) this.accounts.set(key, (a = { id: this.accounts.size + 1, name, state: null }));
-    return a;
+    return { ...a, state: upgradePlayer(a.state) };
   }
-  async savePlayer(id: number, state: SavedPlayer): Promise<void> {
+  /** Kept as whatever it was given, so a check can hand it a player in an old form. */
+  async savePlayer(id: number, state: unknown): Promise<void> {
     for (const a of this.accounts.values()) if (a.id === id) a.state = structuredClone(state);
   }
   async loadWorld(): Promise<SavedWorld | null> {
@@ -150,7 +170,7 @@ export class PostgresStore implements Store {
        RETURNING id, name, state`,
       [fingerprint(token), name],
     );
-    return { id: r.rows[0].id, name: r.rows[0].name, state: upgrade(r.rows[0].state) };
+    return { id: r.rows[0].id, name: r.rows[0].name, state: upgradePlayer(r.rows[0].state) };
   }
 
   async savePlayer(id: number, state: SavedPlayer): Promise<void> {

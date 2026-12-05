@@ -2,6 +2,7 @@ import type { GameEvent, Player } from '../sim/game.ts';
 import { ITEMS } from '../sim/items.ts';
 import { speed as speedOf } from '../sim/components/motion.ts';
 import { nearIsland } from '../sim/islands.ts';
+import { isAboard, isSwimming } from '../sim/components/place.ts';
 
 // Sound effects. Everything is made in code with Web Audio: short tones and
 // filtered noise, light and a little toy-like to suit the art. Nothing here
@@ -273,12 +274,12 @@ export class Sound {
   ambient(me: Player): void {
     const ac = this.ac;
     if (!ac) return;
-    const c = me.character;
-    const ashore = !c.aboard && !c.swimming;
-    const speed = c.aboard ? speedOf(me.ship.motion) : 0;
-    const shore = nearIsland(c.x, c.y, 15) ? 1 : nearIsland(c.x, c.y, 70) ? 0.45 : 0;
+    const c = me.person;
+    const ashore = !isAboard(c) && !isSwimming(c);
+    const speed = isAboard(c) ? speedOf(me.ship.motion) : 0;
+    const shore = nearIsland(c.pos.x, c.pos.y, 15) ? 1 : nearIsland(c.pos.x, c.pos.y, 70) ? 0.45 : 0;
     // Well inland the sea is only a murmur.
-    const inland = ashore && nearIsland(c.x, c.y, -35) ? 0.35 : 1;
+    const inland = ashore && nearIsland(c.pos.x, c.pos.y, -35) ? 0.35 : 1;
     const set = (g: GainNode, v: number) => g.gain.setTargetAtTime(v, ac.currentTime, 0.4);
     set(this.sea, 0.07 * inland);
     set(this.wash, Math.min(1, speed / 10) * 0.09);

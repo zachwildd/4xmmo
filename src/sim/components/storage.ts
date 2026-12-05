@@ -5,6 +5,7 @@ import type { Storage } from '../items.ts';
 import { kindDef } from '../kinds.ts';
 import { ships } from './hull.ts';
 import { speed } from './motion.ts';
+import { isAboard, isSwimming } from './place.ts';
 
 // Storage: room to keep goods in. What an entity holds for it is a Storage (see items.ts):
 // how much it has room for, and what is in it.
@@ -24,13 +25,13 @@ const OPEN_REACH = 1.8;
 
 /** The built chest or storehouse the player is standing at, if any. */
 export function nearContainer(world: World, who: Player): Container | null {
-  const c = who.character;
-  if (c.aboard || c.swimming) return null;
+  const c = who.person;
+  if (isAboard(c) || isSwimming(c)) return null;
   let best: Container | null = null;
   let bestD = Infinity;
   for (const e of each(world, 'pos', 'building', 'storage')) {
     if (!e.building.built) continue;
-    const d = Math.hypot(e.pos.x - c.x, e.pos.y - c.y) - (kindDef(e.kind).footprint?.radius ?? 1);
+    const d = Math.hypot(e.pos.x - c.pos.x, e.pos.y - c.pos.y) - (kindDef(e.kind).footprint?.radius ?? 1);
     if (d < OPEN_REACH && d < bestD) {
       bestD = d;
       best = e;
@@ -51,5 +52,5 @@ export function counterpart(world: World, e: Container, who: Player): { storage:
   for (const ship of theirs) {
     if (range && ship.hull.sinking === 0 && speed(ship.motion) <= 1 && Math.hypot(ship.pos.x - e.pos.x, ship.pos.y - e.pos.y) <= range) return { storage: ship.storage, name: `${kindDef(ship.kind).name}'s hold` };
   }
-  return { storage: who.character.pack, name: 'On you' };
+  return { storage: who.person.storage, name: 'On you' };
 }

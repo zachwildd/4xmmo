@@ -1,6 +1,6 @@
 # Entities, components and systems: implementation plan
 
-Written 2026-12-04. Changes 1 to 12 are done, except that construction is still one queue for the whole world (see the open decisions). Nothing else has been started.
+Written 2026-12-04. Changes 1 to 13 are done, except that construction is still one queue for the whole world (see the open decisions). Nothing else has been started.
 
 ## Goal
 
@@ -243,7 +243,7 @@ A person's place becomes one component with one value per situation, in place of
 ```ts
 place:
   | { at: 'helm'; ship: number }
-  | { at: 'deck'; ship: number; x: number; y: number }
+  | { at: 'deck'; ship: number; x: number; y: number; vx: number; vy: number }
   | { at: 'ashore' }
   | { at: 'swimming' }
 ```
@@ -270,7 +270,7 @@ export interface Game extends World {
 }
 ```
 
-- `Player` is `{ id, name, body, input, kills }`, where `body` is an entity's id.
+- `Player` is `{ id, name, person, ship, input, kills }`. `person` is their body and `ship` the ship they sail or last sailed. In the rules both are the entities themselves; on the wire they are ids.
 - `local`, `player`, `character` and the second `kills` leave `Game`. The client keeps its own player id in its state.
 - Harbours are worked out from the buildings when one changes, and kept on the world. `HARBORS`, `PIERS` and `syncWorld` go.
 
@@ -309,7 +309,7 @@ Entities are plain data, so a save is the entities worth keeping and `nextId`. `
 |---|---|
 | `ShipClass`, `MonsterKind`, `StructureDef` | rows in `KINDS` |
 | `Ship` | an entity with `pos`, `heading`, `motion`, `health`, `storage`, `hull`, `sails`, `guns`, `mooring` while she is tied up, and `patrol` when she sails herself |
-| `Character` | an entity with `pos`, `motion`, `health`, `storage`, `place`, `fighter` |
+| `Character` | a `person`: an entity with `pos`, `heading`, `motion`, `health`, `storage`, `place`, `fighter`, `thrower` |
 | `Monster` | an entity with `pos`, `health`, `ai` |
 | `Structure` | an entity with `pos`, `storage` where it has one, and `site` while unbuilt |
 | `Ball`, `Shot`, `Grenade` | entities with `pos` and `flight` |
@@ -344,7 +344,7 @@ After each of these the old array for that family is gone, and all checks pass.
 10. **Creatures.** Done. The crab, boar and gull are rows in `kinds/creatures.ts`, built from `health`, `body`, `creature` and `loot`. The states a creature goes through are the `creature` component, not `ai`: what a ship on patrol does is different enough to be its own. `monsters.ts` is now `fighting.ts`, and holds only a person fighting on foot.
 11. **Buildings.** Done, but for the queue. The six kinds are rows in `kinds/buildings.ts`, built from `building`, `footprint`, `pier`, `storage` and `supply`. A ghost is an entity whose `building` is not yet built; there is no separate `site` component. What is built is still sent only when it changes. Construction is still one queue for the whole world: what should replace it is an open decision.
 12. **Ships.** Done. The sloop, brig and galleon are rows in `kinds/ships.ts`, built from `hull`, `sails`, `health`, `guns`, `storage` and `patrol`. `ship.ts` became `hull.ts` and `sails.ts`, gunnery left `game.ts` for `guns.ts`, `harbor.ts` became `mooring.ts`, and `ai.ts` became `patrol.ts`: `patrol`, not `ai`, because a creature has its own. `world.ships` is gone; `ships(world)` in `hull.ts` gives them. What a ship carries is told only to her owner: `storage` is in `OWNER`, and a kind whose storage is `open` (a chest, a storehouse) shows it to everyone. Two things are left as they were. `stepShips` in `game.ts` still decides who steers each ship, until change 14. The cannon is not a row in `WEAPONS`: that table's columns are a hand weapon's, and the cannon's three numbers are in `guns.ts` until there is a second sort of gun to tell it from.
-13. **Bodies.** A player's character becomes an entity, with `place` as one component. Saved players are read from both the old and new form.
+13. **Bodies.** Done. A player's body is a `person`, a row in `kinds/people.ts`, with `place`, `fighter` and `thrower` beside the components it shares with other things. It is called a person, not a body, because `body` is already the component that gives a thing its size. `character.ts` became `components/place.ts`, `fighting.ts` became `fighter.ts` and `grenades.ts` became `thrower.ts`. What a person carries is told only to them; what is in their hand is `fighter.wielding`, which everyone is shown. A saved player holds a `person` where it held a `character`, and `upgradePlayer` in `server/store.ts` reads the old form.
 
 ### Control
 
@@ -391,6 +391,6 @@ After each of these the old array for that family is gone, and all checks pass.
 0. **What construction waits on.** Today one unit of material is carried somewhere in the world every 0.35 seconds, to the oldest site that can be served, so every player's sites wait behind everyone else's. Three ways to change it: a queue for each site (several sites then build at once, which also speeds up a player on their own); a queue for each ship and storehouse doing the supplying (the nearest to a crew); or a queue for each player (buildings would need an owner). It changes how fast building feels, so it is a decision about the game, not about the code.
 1. **How a kind's parents combine.** Spreading replaces a whole component definition: a sloop that only changes `hull.length` must restate `beam`. A small `extend(parent, changes)` that merges one level deeper would avoid that, at the cost of one helper to learn. The plan uses plain spreading until it hurts.
 2. **Whether to adopt conditions.** "Cannot move while loading" is today a line of code. With conditions it is two lines of data and no code, for every kind at once. Worth deciding at change 14, when the first such rules are moved.
-3. **Where a body aboard a ship is kept.** The plan puts the deck position in `place`. The other way is a `riding` component on the body and a list of riders on the ship, which suits garrisons and transports later. To be settled before change 13.
+3. **Where a body aboard a ship is kept.** Settled: in `place`. A `riding` component with a list of riders on the ship can replace it when there are garrisons or transports to carry.
 4. **What a client is sent.** Today everyone is sent the whole world. `encode` is the one place to change that, by distance from the viewer. Not needed at 20 players; needed before the world is large.
 5. **Whether drawing between snapshots should follow the server's clock.** Today it follows when each snapshot arrives, which will jump on an uneven connection. It is about how the game feels, not how the rules are built, so it is left out of the changes. It can be done at any point after change 8.

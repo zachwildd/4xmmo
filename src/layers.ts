@@ -5,6 +5,7 @@ import { action as keyAction } from './sim/game.ts';
 import { nearContainer } from './sim/components/storage.ts';
 import type { Hand, State } from './state.ts';
 import { handsFree, hasGrenade, pick, planAt, pointerWorld } from './view.ts';
+import { isAboard, isAtHelm } from './sim/components/place.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
 
@@ -61,7 +62,7 @@ const grenadeLayer: Layer = {
   key: (s, code) => (code === 'Escape' ? step(takeInHand(s, 'weapon'), { play: 'click' }) : null),
   click(s) {
     // The arm is still recovering from the last one.
-    if (s.me.character.throwCooldown > 0) return step(s, { play: 'error' });
+    if (s.me.person.thrower.cooldown > 0) return step(s, { play: 'error' });
     const { x, y } = pointerWorld(s);
     return step(s, { send: { c: 'throw', x, y } });
   },
@@ -86,11 +87,11 @@ const worldLayer: Layer = {
     switch (code) {
       case 'KeyW':
       case 'ArrowUp':
-        if (me.character.atHelm && !me.ship.mooring && me.ship.sails.notch < 3) sail.push({ play: 'sail' });
+        if (isAtHelm(me.person) && !me.ship.mooring && me.ship.sails.notch < 3) sail.push({ play: 'sail' });
         return step(s, ...sail, { send: { c: 'sail', d: 1 } });
       case 'KeyS':
       case 'ArrowDown':
-        if (me.character.atHelm && me.ship.sails.notch > 0) sail.push({ play: 'sail' });
+        if (isAtHelm(me.person) && me.ship.sails.notch > 0) sail.push({ play: 'sail' });
         return step(s, ...sail, { send: { c: 'sail', d: -1 } });
       case 'KeyQ':
         return step(s, { send: { c: 'fire', side: 0 } });
@@ -101,7 +102,7 @@ const worldLayer: Layer = {
       case 'KeyF':
         // Aboard, F waits to see if it is a tap or a hold. In the water there is
         // nothing to hold for, so it acts at once.
-        if (me.character.aboard) return step(startHold(s, 'KeyF'));
+        if (isAboard(me.person)) return step(startHold(s, 'KeyF'));
         if (s.container) return step(closeContainer(s));
         if (nearContainer(world, me) && !keyAction(world, me)) return step(openContainer(s), { play: 'open' });
         return step(s, { send: { c: 'interact' } });

@@ -80,21 +80,21 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   check('nothing can be taken in hand at the wheel', wheel.state.hand === 'weapon' && played(wheel)[0] === 'error', `2 at the helm: holding the ${wheel.state.hand}, heard "${played(wheel)[0]}"`);
 
   const none = ashore();
-  none.me.character.pack.items.grenade = 0;
+  none.me.person.storage.items.grenade = 0;
   const refused = play(none, [key('Digit3')]);
   const spent = grenade.state;
-  spent.me.character.pack.items.grenade = 0;
+  spent.me.person.storage.items.grenade = 0;
   check('a grenade is only in hand while there is one', refused.state.hand === 'weapon' && played(refused)[0] === 'error' && closeStale(spent).hand === 'weapon', `3 with none: holding the ${refused.state.hand}; the last one thrown: holding the ${closeStale(spent).hand}`);
 }
 
 // --- The hammer ----------------------------------------------------------------------
 {
   const s = play(ashore(), [key('Digit2')]).state;
-  const c = s.me.character;
-  const near = play(at(s, c.x - 3, c.y - 3), [click()]);
-  const far = play(at(s, c.x - 3, c.y - 12), [click()]);
+  const c = s.me.person;
+  const near = play(at(s, c.pos.x - 3, c.pos.y - 3), [click()]);
+  const far = play(at(s, c.pos.x - 3, c.pos.y - 12), [click()]);
   const place = sent(near)[0];
-  check('a click with the hammer sets out its piece at the cursor', place?.c === 'place' && place.kind === 'chest' && place.x === c.x - 3 && played(near)[0] === 'place' && played(far)[0] === 'error', `in reach: sent ${JSON.stringify(place)}, heard "${played(near)[0]}"; out of reach: heard "${played(far)[0]}"`);
+  check('a click with the hammer sets out its piece at the cursor', place?.c === 'place' && place.kind === 'chest' && place.x === c.pos.x - 3 && played(near)[0] === 'place' && played(far)[0] === 'error', `in reach: sent ${JSON.stringify(place)}, heard "${played(near)[0]}"; out of reach: heard "${played(far)[0]}"`);
 
   const open = play(s, [click(2)]);
   const beside = play(open.state, [click()]);
@@ -102,9 +102,9 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const picked = play(open.state, [{ on: 'mouse', x: 10, y: 10 }, click()], list);
   check('a right click opens the list of pieces; a click on one chooses it, and a click beside it only closes it', open.state.menu && !beside.state.menu && sent(beside).length === 0 && picked.state.piece === 'storehouse' && !picked.state.menu && sent(picked).length === 0, `open: ${open.state.menu}; click beside: open ${beside.state.menu}, ${sent(beside).length} sent; click on Storehouse: building the ${picked.state.piece}`);
 
-  const ghost = placeGhost(s.world, 'chest', c.x - 3, c.y - 3)!;
+  const ghost = placeGhost(s.world, 'chest', c.pos.x - 3, c.pos.y - 3)!;
   const removed = play(at(s, ghost.pos.x, ghost.pos.y), [click(1)]);
-  const nothing = play(at(s, c.x + 4, c.y), [click(1)]);
+  const nothing = play(at(s, c.pos.x + 4, c.pos.y), [click(1)]);
   const weapon = play(at(play(s, [key('Digit1')]).state, ghost.pos.x, ghost.pos.y), [click(1)]);
   check('a middle click with the hammer takes down what is under the cursor', sent(removed)[0]?.c === 'demolish' && (sent(removed)[0] as { id: number }).id === ghost.id && sent(nothing).length === 0 && sent(weapon).length === 0, `on a plan: sent ${JSON.stringify(sent(removed)[0])}; on bare ground: ${sent(nothing).length} sent; without the hammer: ${sent(weapon).length} sent`);
 }
@@ -112,18 +112,18 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 // --- Grenades ------------------------------------------------------------------------
 {
   const s = play(ashore(), [key('Digit3')]).state;
-  const c = s.me.character;
-  const thrown = play(at(s, c.x + 5, c.y), [click()]);
+  const c = s.me.person;
+  const thrown = play(at(s, c.pos.x + 5, c.pos.y), [click()]);
   const t = sent(thrown)[0];
-  c.throwCooldown = 1;
-  const tooSoon = play(at(s, c.x + 5, c.y), [click()]);
-  check('a click with a grenade in hand throws it to the cursor, and keeps them in hand', t?.c === 'throw' && t.x === c.x + 5 && thrown.state.hand === 'grenade' && sent(tooSoon).length === 0 && played(tooSoon)[0] === 'error', `sent ${JSON.stringify(t)}, still holding the ${thrown.state.hand}; straight after a throw: ${sent(tooSoon).length} sent, heard "${played(tooSoon)[0]}"`);
+  c.thrower.cooldown = 1;
+  const tooSoon = play(at(s, c.pos.x + 5, c.pos.y), [click()]);
+  check('a click with a grenade in hand throws it to the cursor, and keeps them in hand', t?.c === 'throw' && t.x === c.pos.x + 5 && thrown.state.hand === 'grenade' && sent(tooSoon).length === 0 && played(tooSoon)[0] === 'error', `sent ${JSON.stringify(t)}, still holding the ${thrown.state.hand}; straight after a throw: ${sent(tooSoon).length} sent, heard "${played(tooSoon)[0]}"`);
 }
 
 // --- What is in front takes Escape first ------------------------------------------------
 {
   const s = ashore();
-  const ghost = placeGhost(s.world, 'chest', s.me.character.x - 3, s.me.character.y - 3)!;
+  const ghost = placeGhost(s.world, 'chest', s.me.person.pos.x - 3, s.me.person.pos.y - 3)!;
   const all: State = frozen({ ...s, container: ghost, selected: { kind: 'building', id: ghost.id }, hand: 'hammer', menu: true });
   const seen: string[] = [];
   let st = all;
@@ -141,13 +141,13 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 // --- The world and the panels ---------------------------------------------------------
 {
   const s = ashore();
-  const c = s.me.character;
-  const swing = play(at(s, c.x + 2, c.y), [click()]);
+  const c = s.me.person;
+  const swing = play(at(s, c.pos.x + 2, c.pos.y), [click()]);
   const input = readInput(swing.state);
   const let_go = play(swing.state, [{ on: 'release' }]);
   check('a click on bare ground swings toward the cursor until the button comes up', swing.state.attacking && input.attack === true && Math.abs(input.aim ?? 9) < 1e-9 && !let_go.state.attacking && readInput(let_go.state).attack === false, `attacking: ${swing.state.attacking}, aim ${input.aim}; after release: ${let_go.state.attacking}`);
 
-  const ghost = placeGhost(s.world, 'chest', c.x - 3, c.y - 3)!;
+  const ghost = placeGhost(s.world, 'chest', c.pos.x - 3, c.pos.y - 3)!;
   const looked = play(at(s, ghost.pos.x, ghost.pos.y), [click()]);
   check('a click on a building opens its details and does not swing', looked.state.selected?.kind === 'building' && looked.state.selected.id === ghost.id && !looked.state.attacking && played(looked)[0] === 'click', `selected ${JSON.stringify(looked.state.selected)}; attacking: ${looked.state.attacking}`);
 

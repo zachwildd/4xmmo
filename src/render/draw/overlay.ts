@@ -8,6 +8,7 @@ import { def, kindDef } from '../../sim/kinds.ts';
 import type { ThrowView } from '../../view.ts';
 import type { Frame } from '../frame.ts';
 import { drawGhost } from './construction.ts';
+import { isAboard } from '../../sim/components/place.ts';
 
 // Marks laid over the world that are not things in it: what the hammer is
 // pointing at, what is selected, who is who.
@@ -80,7 +81,7 @@ export function drawNames(f: Frame, world: World, me: Player): void {
   for (const p of world.players) {
     if (p === me) continue;
     // The name rides over the ship while they are aboard her, over their head otherwise.
-    const at = p.character.aboard ? { x: p.ship.pos.x, y: p.ship.pos.y - def(p.ship, 'hull').length / 2 - 4 } : { x: p.character.x, y: p.character.y - 1.4 };
+    const at = isAboard(p.person) ? { x: p.ship.pos.x, y: p.ship.pos.y - def(p.ship, 'hull').length / 2 - 4 } : { x: p.person.pos.x, y: p.person.pos.y - 1.4 };
     ctx.lineWidth = 3 / zoom;
     ctx.strokeStyle = 'rgba(8, 24, 36, 0.7)';
     ctx.strokeText(p.name, at.x, at.y);

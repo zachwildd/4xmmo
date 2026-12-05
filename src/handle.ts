@@ -8,6 +8,7 @@ import type { Step } from './orders.ts';
 import { buildingAt, demolishBlock } from './sim/components/building.ts';
 import type { State } from './state.ts';
 import { dueHolds, pointerWorld } from './view.ts';
+import { isAboard } from './sim/components/place.ts';
 
 // What the keyboard, the mouse and the buttons on screen lead to. Each function here decides
 // what was meant, and returns the state that follows and the orders that go with it.
@@ -87,5 +88,5 @@ function pressButton(s: State, shift: boolean, buttons: readonly Button[]): Step
 export function handleHeldKeys(s: State): Step {
   const due = dueHolds(s);
   if (!due.length) return step(s);
-  return step(completeHolds(s), ...(s.me.character.aboard ? [{ send: { c: 'hold' } } as const] : []));
+  return step(completeHolds(s), ...(isAboard(s.me.person) ? [{ send: { c: 'hold' } } as const] : []));
 }

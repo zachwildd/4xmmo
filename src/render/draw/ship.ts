@@ -1,4 +1,4 @@
-import { helmPosition } from '../../sim/character.ts';
+import { helmPosition } from '../../sim/components/place.ts';
 import { GUN_RANGE, GUN_SPREAD } from '../../sim/components/guns.ts';
 import { SINK_TIME } from '../../sim/components/hull.ts';
 import { TAU } from '../../sim/math.ts';

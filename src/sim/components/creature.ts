@@ -1,7 +1,7 @@
-import type { Character } from '../character.ts';
+import type { Person } from './place.ts';
 import { create, each, remove } from '../entities.ts';
 import type { With } from '../entities.ts';
-import { hurtPlayer } from '../fighting.ts';
+import { hurtPlayer } from '../components/fighter.ts';
 import type { Game, World } from '../game.ts';
 import { HOME, islandRadius, nearIsland } from '../islands.ts';
 import { def, has, kindDef } from '../kinds.ts';
@@ -12,6 +12,7 @@ import { face } from './heading.ts';
 import { hurt, mend, unhurt } from './health.ts';
 import { leaveLoot } from './loot.ts';
 import { place, shift } from './pos.ts';
+import { isAboard, isSwimming } from './place.ts';
 
 // Creature: something wild that lives at a spot and fights whoever comes near.
 //
@@ -128,15 +129,15 @@ function moveToward(e: CreatureEntity, tx: number, ty: number, speed: number, dt
 }
 
 /** Who a creature has eyes for: the nearest person ashore within its leash, else the nearest ashore at all. */
-function quarry(game: Game, e: CreatureEntity): Character | null {
+function quarry(game: Game, e: CreatureEntity): Person | null {
   const { leash } = def(e, 'creature');
-  let best: Character | null = null;
+  let best: Person | null = null;
   let bestD = Infinity;
   for (const p of game.players) {
-    const c = p.character;
-    if (c.aboard) continue;
-    const far = Math.hypot(c.x - e.creature.homeX, c.y - e.creature.homeY) >= leash;
-    const d = Math.hypot(c.x - e.pos.x, c.y - e.pos.y) + (far ? 1e6 : 0);
+    const c = p.person;
+    if (isAboard(c)) continue;
+    const far = Math.hypot(c.pos.x - e.creature.homeX, c.pos.y - e.creature.homeY) >= leash;
+    const d = Math.hypot(c.pos.x - e.pos.x, c.pos.y - e.pos.y) + (far ? 1e6 : 0);
     if (d < bestD) {
       bestD = d;
       best = c;
@@ -146,11 +147,11 @@ function quarry(game: Game, e: CreatureEntity): Character | null {
 }
 
 /** Stands in when there is nobody ashore to notice. */
-const NOBODY = { x: 1e9, y: 1e9, aboard: true, swimming: false };
+const NOWHERE = { x: 1e9, y: 1e9 };
 
 function stepCreature(game: Game, e: CreatureEntity, dt: number): void {
   const prey = quarry(game, e);
-  const c = prey ?? NOBODY;
+  const c = prey?.pos ?? NOWHERE;
   const k = def(e, 'creature');
   const body = def(e, 'body');
   const m = e.creature;
@@ -158,7 +159,7 @@ function stepCreature(game: Game, e: CreatureEntity, dt: number): void {
   const dist = Math.hypot(c.x - pos.x, c.y - pos.y);
   const gap = dist - body.radius; // distance from its body to the person's centre
   // Fair game: off the ship, and not so far from the creature's home that it would give up anyway.
-  const fair = !c.aboard && !(body.flies && c.swimming) && Math.hypot(c.x - m.homeX, c.y - m.homeY) < k.leash;
+  const fair = !!prey && !isAboard(prey) && !(body.flies && isSwimming(prey)) && Math.hypot(c.x - m.homeX, c.y - m.homeY) < k.leash;
 
   switch (m.state) {
     case 'idle':
@@ -276,14 +277,14 @@ export function separateCreatures(game: Game): void {
       shift(b.pos, (dx / d) * push, (dy / d) * push);
     }
     for (const p of game.players) {
-      const c = p.character;
-      if (c.aboard || ab.flies) continue;
-      const dx = a.pos.x - c.x;
-      const dy = a.pos.y - c.y;
+      const c = p.person;
+      if (isAboard(c) || ab.flies) continue;
+      const dx = a.pos.x - c.pos.x;
+      const dy = a.pos.y - c.pos.y;
       const d = Math.hypot(dx, dy) || 1e-6;
       const min = ab.radius + 0.5;
-      if (d < min && nearIsland(c.x + (dx / d) * min, c.y + (dy / d) * min, -ab.radius)) {
-        place(a.pos, c.x + (dx / d) * min, c.y + (dy / d) * min);
+      if (d < min && nearIsland(c.pos.x + (dx / d) * min, c.pos.y + (dy / d) * min, -ab.radius)) {
+        place(a.pos, c.pos.x + (dx / d) * min, c.pos.y + (dy / d) * min);
       }
     }
   }
@@ -296,7 +297,7 @@ export function respawnCreatures(game: Game, dt: number): void {
     if (s.respawn <= 0) continue;
     s.respawn -= dt;
     if (s.respawn > 0) continue;
-    if (game.players.some((p) => !p.character.aboard && Math.hypot(p.character.x - s.x, p.character.y - s.y) < RESPAWN_CLEARANCE)) s.respawn = 5;
+    if (game.players.some((p) => !isAboard(p.person) && Math.hypot(p.person.pos.x - s.x, p.person.pos.y - s.y) < RESPAWN_CLEARANCE)) s.respawn = 5;
     else spawnCreature(game, i);
   }
 }

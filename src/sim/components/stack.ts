@@ -5,6 +5,7 @@ import type { ItemId, Storage } from '../items.ts';
 import { def, KINDS } from '../kinds.ts';
 import { TAU } from '../math.ts';
 import { pointInHull } from './hull.ts';
+import { isAboard } from './place.ts';
 
 // Stack: a bundle of one item lying loose in the world, for whoever passes over it to collect.
 // A ship with her player aboard takes it into her hold; a player on their own takes it into
@@ -70,17 +71,17 @@ export function stepStacks(game: Game, dt: number): void {
 
     // Whoever is over it takes what they can; the rest stays for the next.
     for (const p of game.players) {
-      const c = p.character;
+      const c = p.person;
       const ship = p.ship;
       let into: 'hold' | 'pack' | null = null;
-      if (c.aboard) {
+      if (isAboard(c)) {
         if (ship.hull.sinking === 0 && pointInHull(ship, e.pos.x, e.pos.y, SWEEP)) into = 'hold';
-      } else if (Math.hypot(c.x - e.pos.x, c.y - e.pos.y) < REACH) {
+      } else if (Math.hypot(c.pos.x - e.pos.x, c.pos.y - e.pos.y) < REACH) {
         into = 'pack';
       }
       if (!into) continue;
 
-      const took = addItem(into === 'hold' ? ship.storage : c.pack, stack.item, stack.qty);
+      const took = addItem(into === 'hold' ? ship.storage : c.storage, stack.item, stack.qty);
       if (took > 0) {
         stack.qty -= took;
         game.events.push({ type: 'pickup', item: stack.item, qty: took, into, to: p.id });

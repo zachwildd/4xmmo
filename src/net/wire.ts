@@ -1,4 +1,4 @@
-import type { Character } from '../sim/character.ts';
+import type { Person } from '../sim/components/place.ts';
 import type { Command } from '../sim/commands.ts';
 import { each } from '../sim/entities.ts';
 import type { Component, Entity } from '../sim/entities.ts';
@@ -16,7 +16,7 @@ import { def, kindDef } from '../sim/kinds.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -60,7 +60,8 @@ interface WirePlayer {
   name: string;
   ship: number;
   kills: number;
-  character: Character;
+  /** Their body, by the id of the entity. */
+  person: number;
 }
 
 export interface Snapshot {
@@ -91,9 +92,9 @@ export type ServerMessage = Welcome | Snapshot | ErrorMessage;
 // A new kind needs nothing added. A new component is put in one of these lists, or in neither.
 
 /** Components everyone may be shown. */
-const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'stack', 'cannonball', 'bullet', 'creature', 'building', 'hull', 'sails', 'guns', 'mooring'];
+const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'stack', 'cannonball', 'bullet', 'creature', 'building', 'hull', 'sails', 'guns', 'mooring', 'place', 'fighter'];
 /** Components shown only to the player the entity belongs to. */
-const OWNER: Component[] = ['storage'];
+const OWNER: Component[] = ['storage', 'thrower'];
 // A component in neither list is the server's own, and is never sent.
 // One thing is decided by kind: what is kept in a kind that anyone may open is shown to everyone.
 
@@ -118,7 +119,7 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     time: game.time,
     you: who.id,
     ack,
-    players: game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, character: p.character })),
+    players: game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, person: p.person.id })),
     entities: [...each(game)].filter((e) => !e.building).map((e) => shown(e, who)),
     buildings: withBuildings ? [...each(game, 'building')].map((e) => shown(e, who)) : undefined,
     events,
@@ -136,10 +137,10 @@ export function toText(msg: ServerMessage): string {
  * harbours follow from them; a caller that already has them worked out can hand them in too.
  */
 export function decode(snap: Snapshot, buildings: Entity[], harbors: Harbor[] = harborsOf(buildings)): World {
-  // Nobody is told what is in a ship that is not theirs: she is shown with nothing aboard.
-  const entities = snap.entities.map((e) => (e.hull && !e.storage ? { ...e, storage: createStorage(def(e, 'storage').capacity) } : e));
+  // Nobody is told what is in a ship, or on a person, that is not theirs: it is shown with nothing in it.
+  const entities = snap.entities.map((e) => (!e.storage && kindDef(e.kind).storage ? { ...e, storage: createStorage(def(e, 'storage').capacity) } : e));
   const byId = new Map(entities.map((e) => [e.id, e]));
-  const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, character: p.character, ship: byId.get(p.ship) as Ship, input: { turn: 0 } }));
+  const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, person: byId.get(p.person) as Person, ship: byId.get(p.ship) as Ship, input: { turn: 0 } }));
   return {
     time: snap.time,
     players,
@@ -159,7 +160,6 @@ const turn = (a: number, b: number, t: number) => a + wrapAngle(b - a) * t;
  */
 export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Snapshot {
   const entitiesA = new Map(a.entities.map((e) => [e.id, e]));
-  const playersA = new Map(a.players.map((p) => [p.id, p]));
   return {
     ...b,
     // Any entity with a place, seen in both, is drawn between the two. One in flight that has
@@ -180,12 +180,6 @@ export function between(a: Snapshot, b: Snapshot, t: number, sinceB: number): Sn
       if (!e.motion || !e.flight) return e;
       const back = Math.max(sinceB, -e.flight.age);
       return { ...e, pos: { x: e.pos.x + e.motion.vx * back, y: e.pos.y + e.motion.vy * back }, flight: { ...e.flight, age: e.flight.age + back } };
-    }),
-    players: b.players.map((pl) => {
-      const p = playersA.get(pl.id)?.character;
-      const c = pl.character;
-      if (!p || Math.hypot(p.x - c.x, p.y - c.y) > JUMP) return pl;
-      return { ...pl, character: { ...c, x: mix(p.x, c.x, t), y: mix(p.y, c.y, t), lx: mix(p.lx, c.lx, t), ly: mix(p.ly, c.ly, t), facing: turn(p.facing, c.facing, t) } };
     }),
   };
 }

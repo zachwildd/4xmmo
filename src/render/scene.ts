@@ -5,7 +5,7 @@ import { each } from '../sim/entities.ts';
 import { onLand } from '../sim/islands.ts';
 import { eachOf } from '../sim/kinds.ts';
 import { buildView, selectionRing, throwView } from '../view.ts';
-import { drawCharacter } from './draw/character.ts';
+import { drawPerson } from './draw/person.ts';
 import { drawBerths, drawHarborPlan, drawPier, drawBuilding } from './draw/construction.ts';
 import { drawDrop } from './draw/drop.ts';
 import { drawCreature } from './draw/creature.ts';
@@ -17,6 +17,7 @@ import { visible } from './frame.ts';
 import type { Frame } from './frame.ts';
 import type { Scenery } from './scenery.ts';
 import { ships } from '../sim/components/hull.ts';
+import { isAtHelm } from '../sim/components/place.ts';
 
 // The scene: sets up the view of the world, then paints everything in it in
 // order. What each thing looks like is in ./draw; what goes over what is here.
@@ -57,12 +58,12 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   if (thrown) drawThrow(f, thrown);
   if (build) drawSupplyRanges(f, world, me.ship, build);
   for (const e of each(world, 'pos', 'stack')) if (visible(f, e.pos.x, e.pos.y, 5)) drawDrop(f, e, !onLand(world.harbors, e.pos.x, e.pos.y));
-  if (me.character.atHelm) drawFiringArcs(f, me.ship);
+  if (isAtHelm(me.person)) drawFiringArcs(f, me.ship);
   for (const ship of ships(world)) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== undefined ? 'other' : 'enemy');
   for (const m of creatures(world)) if (visible(f, m.pos.x, m.pos.y, 3)) drawCreature(f, m);
   // Other players, then you on top, then their names.
-  for (const p of world.players) if (p !== me) drawCharacter(f, p.character);
-  drawCharacter(f, me.character);
+  for (const p of world.players) if (p !== me) drawPerson(f, p.person);
+  drawPerson(f, me.person);
   drawNames(f, world, me);
   drawBalls(f, eachOf(world, 'cannonball', 'pos', 'motion', 'flight'));
   drawGrenades(f, eachOf(world, 'grenade', 'pos', 'flight'));

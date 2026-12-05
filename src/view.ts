@@ -1,18 +1,19 @@
 import type { BuildView } from './build.ts';
 import type { Player, PlayerInput, World } from './sim/game.ts';
-import { BLAST_RADIUS, canThrow, landing, THROW_RANGE } from './sim/grenades.ts';
+import { BLAST_RADIUS, canThrow, landing, THROW_RANGE } from './sim/components/thrower.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
 import type { ActionDef, Info, Ref } from './sim/inspect.ts';
 import { checkPlacement } from './sim/components/building.ts';
 import type { KindId } from './sim/kinds.ts';
 import type { HoldKey, State } from './state.ts';
+import { isAboard, isAtHelm, isSwimming } from './sim/components/place.ts';
 
 // Questions asked of the state. Nothing here changes anything.
 
 /** What the player is doing, as far as the view and the keys are concerned. */
 export function mode(me: Player): 'ship' | 'deck' | 'foot' {
-  const c = me.character;
-  return c.atHelm ? 'ship' : c.aboard ? 'deck' : 'foot';
+  const c = me.person;
+  return isAtHelm(c) ? 'ship' : isAboard(c) ? 'deck' : 'foot';
 }
 
 /** The world point under the cursor. */
@@ -29,7 +30,7 @@ export function pick(s: State, x: number, y: number): Ref | null {
 
 /** Where a piece would go if set out at a world point, and whether the rules will let it. The ghost and the click both go by this. */
 export function planAt(world: World, me: Player, piece: KindId, x: number, y: number): BuildView {
-  const placement = checkPlacement(world, piece, x, y, me.character);
+  const placement = checkPlacement(world, piece, x, y, me.person.pos);
   return { piece, x, y, placement, note: placement.reason, ok: placement.ok };
 }
 
@@ -63,14 +64,14 @@ export function selectionRing(s: State): { x: number; y: number; r: number } | n
 
 /** Are the player's hands their own? Not at the wheel, and not swimming. */
 export function handsFree(s: State): boolean {
-  const c = s.me.character;
-  return !c.atHelm && !c.swimming;
+  const c = s.me.person;
+  return !isAtHelm(c) && !isSwimming(c);
 }
 
 /** Could the player take a grenade in hand now? They need one, and to be somewhere they can throw from. */
 export function hasGrenade(s: State): boolean {
-  const c = s.me.character;
-  return canThrow(c) && (c.pack.items.grenade ?? 0) > 0;
+  const c = s.me.person;
+  return canThrow(c) && (c.storage.items.grenade ?? 0) > 0;
 }
 
 /** What to show while a grenade is in hand: how far it can be thrown, and where it would land and reach. */
@@ -87,9 +88,9 @@ export interface ThrowView {
 /** The marks to draw for the grenade in hand, or none if there is not one. */
 export function throwView(s: State): ThrowView | null {
   if (s.hand !== 'grenade') return null;
-  const c = s.me.character;
+  const c = s.me.person;
   const mouse = pointerWorld(s);
-  return { x: c.x, y: c.y, range: THROW_RANGE, at: landing(c, mouse.x, mouse.y), blast: BLAST_RADIUS };
+  return { x: c.pos.x, y: c.pos.y, range: THROW_RANGE, at: landing(c, mouse.x, mouse.y), blast: BLAST_RADIUS };
 }
 
 /** How long a key must be held for its hold to count, in milliseconds. */
@@ -114,9 +115,9 @@ function axis(keys: ReadonlySet<string>, neg: string[], pos: string[]): number {
 export function readInput(s: State): PlayerInput {
   const x = axis(s.keys, ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
   const y = axis(s.keys, ['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
-  const c = s.me.character;
-  if (c.atHelm) return { turn: x };
+  const c = s.me.person;
+  if (isAtHelm(c)) return { turn: x };
   // Aim from the character toward the cursor, in world terms.
   const at = pointerWorld(s);
-  return { turn: 0, moveX: x, moveY: y, attack: s.attacking, aim: s.attacking ? Math.atan2(at.y - c.y, at.x - c.x) : undefined };
+  return { turn: 0, moveX: x, moveY: y, attack: s.attacking, aim: s.attacking ? Math.atan2(at.y - c.pos.y, at.x - c.pos.x) : undefined };
 }

@@ -1,5 +1,5 @@
-import type { Action } from '../sim/character.ts';
-import type { Character } from '../sim/character.ts';
+import type { Action } from '../sim/components/place.ts';
+import type { Person } from '../sim/components/place.ts';
 import type { Player, World } from '../sim/game.ts';
 import { ITEMS, storageStacks, storageUsed } from '../sim/items.ts';
 import type { Storage } from '../sim/items.ts';
@@ -27,6 +27,7 @@ import type { Ship } from '../sim/components/hull.ts';
 import { speed } from '../sim/components/motion.ts';
 import { SAIL_NOTCHES } from '../sim/components/sails.ts';
 import type { Camera } from './frame.ts';
+import { isAboard, isAtHelm, isSwimming } from '../sim/components/place.ts';
 
 const KNOTS = 1.944;
 const PANEL = 'rgba(8, 24, 36, 0.55)';
@@ -62,33 +63,33 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   const hammer = buildView(state);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const ship = me.ship;
-  const c = me.character;
+  const c = me.person;
   for (const s of ships(world)) {
     if (s === ship || s.hull.sinking > 0) continue;
-    if (s.owner === undefined) drawEnemyMarker(ctx, w, h, cam, c, s);
+    if (s.owner === undefined) drawEnemyMarker(ctx, w, h, cam, c.pos, s);
     else if (s.owner === me.id) {
       // The rest of your fleet: point to each that is out of sight.
       const sx = (s.pos.x - cam.x) * cam.zoom + w / 2;
       const sy = (s.pos.y - cam.y) * cam.zoom + h / 2;
-      if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${kindDef(s.kind).name.toLowerCase()} ${Math.hypot(s.pos.x - c.x, s.pos.y - c.y).toFixed(0)} m`);
+      if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${kindDef(s.kind).name.toLowerCase()} ${Math.hypot(s.pos.x - c.pos.x, s.pos.y - c.pos.y).toFixed(0)} m`);
     }
   }
   drawCompass(ctx, w - 92, 92, 58, ship);
 
-  if (c.aboard) {
+  if (isAboard(c)) {
     drawPanel(ctx, 16, h - 16 - PANEL_H, ship);
   } else {
     // On foot the ship is easy to lose sight of: point back to it.
-    const range = Math.hypot(ship.pos.x - c.x, ship.pos.y - c.y);
+    const range = Math.hypot(ship.pos.x - c.pos.x, ship.pos.y - c.pos.y);
     const sx = (ship.pos.x - cam.x) * cam.zoom + w / 2;
     const sy = (ship.pos.y - cam.y) * cam.zoom + h / 2;
     if (!onScreen(sx, sy, w, h)) edgePointer(ctx, w, h, sx, sy, SHIP_BLUE, `Your ${kindDef(ship.kind).name.toLowerCase()} ${range.toFixed(0)} m`);
     drawFootPanel(ctx, 16, h - 16 - FOOT_PANEL_H, c, range);
     // Red at the screen edges for a moment after taking a hit.
-    if (c.sinceHurt < 0.35) {
+    if (c.health.sinceHurt < 0.35) {
       const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.7);
       g.addColorStop(0, 'rgba(200, 30, 30, 0)');
-      g.addColorStop(1, `rgba(200, 30, 30, ${0.45 * (1 - c.sinceHurt / 0.35)})`);
+      g.addColorStop(1, `rgba(200, 30, 30, ${0.45 * (1 - c.health.sinceHurt / 0.35)})`);
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
     }
@@ -98,18 +99,18 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   // While F is being held, show the jump filling up instead.
   // Holding F does something different by a harbour: say what, or why it can't.
   const holdDoes = holdAction(world, me);
-  const check = c.atHelm ? dockCheck(world, ship) : null;
+  const check = isAtHelm(c) ? dockCheck(world, ship) : null;
   let holdLabel = ACTION_LABEL.overboard;
   if (holdDoes === 'cast-off') holdLabel = `Cast off from ${getHarbor(world.harbors, ship.mooring!.harbor)?.name ?? 'harbour'}`;
   else if (holdDoes === 'dock') holdLabel = `Dock at ${check!.harbor.name}`;
   if (check) drawHarborNote(ctx, w / 2, h - 106, check.harbor.name, freeBerths(world, check.harbor), check.harbor.berths.length, check.refusal ? REFUSAL[check.refusal](kindDef(ship.kind).name) : null);
   if (holdDoes === 'refused') {
     // Nothing to hold for: the note above explains.
-  } else if (hold > 0.15 && c.aboard) drawPrompt(ctx, w / 2, h - 72, 'F', holdLabel, hold);
+  } else if (hold > 0.15 && isAboard(c)) drawPrompt(ctx, w / 2, h - 72, 'F', holdLabel, hold);
   else if (holdDoes === 'dock' || holdDoes === 'cast-off') drawPrompt(ctx, w / 2, h - 72, 'F', `Hold to ${holdLabel[0].toLowerCase()}${holdLabel.slice(1)}`);
   else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
 
-  const box = !c.aboard ? nearContainer(world, me) : null;
+  const box = !isAboard(c) ? nearContainer(world, me) : null;
   if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 72, 'F', `Open ${kindDef(box.kind).name.toLowerCase()}`);
   // The panels say where their buttons are as they draw them.
   const buttons: Button[] = [];
@@ -119,7 +120,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   drawJobs(ctx, w / 2, 30, world);
   if (hammer) drawHammer(ctx, w, h, cam, hammer, menu, buttons);
 
-  drawCargo(ctx, w - 16 - 190, 204, ship.storage, c.pack);
+  drawCargo(ctx, w - 16 - 190, 204, ship.storage, c.storage);
   drawToasts(ctx, w / 2, h - 116, toasts, now);
 
   ctx.fillStyle = PANEL;
@@ -294,7 +295,7 @@ function drawFootPanel(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  c: Character,
+  c: Person,
   shipRange: number,
 ): void {
   const W = 190;
@@ -308,23 +309,24 @@ function drawFootPanel(
   ctx.fillStyle = DIM;
   ctx.font = `600 10px ${FONT}`;
   ctx.fillText('OFF SHIP', px, y + 22);
-  ctx.fillStyle = c.swimming ? ACCENT : TEXT;
+  ctx.fillStyle = isSwimming(c) ? ACCENT : TEXT;
   ctx.font = `600 22px ${FONT}`;
-  ctx.fillText(c.swimming ? 'Swimming' : 'On foot', px, y + 48);
+  ctx.fillText(isSwimming(c) ? 'Swimming' : 'On foot', px, y + 48);
   ctx.fillStyle = DIM;
   ctx.font = `13px ${FONT}`;
-  ctx.fillText(`${Math.hypot(c.vx, c.vy).toFixed(1)} m/s`, px, y + 74);
+  ctx.fillText(`${Math.hypot(c.motion.vx, c.motion.vy).toFixed(1)} m/s`, px, y + 74);
   ctx.textAlign = 'right';
   ctx.fillText(`Ship ${shipRange.toFixed(0)} m`, x + W - 14, y + 74);
 
   // Health.
-  const frac = Math.max(0, c.hp / c.maxHp);
+  const maxHp = def(c, 'health').max;
+  const frac = Math.max(0, c.health.hp / maxHp);
   ctx.textAlign = 'left';
   ctx.font = `600 10px ${FONT}`;
   ctx.fillStyle = DIM;
   ctx.fillText('HEALTH', px, y + 98);
   ctx.textAlign = 'right';
-  ctx.fillText(`${Math.ceil(c.hp)} / ${c.maxHp}`, x + W - 14, y + 98);
+  ctx.fillText(`${Math.ceil(c.health.hp)} / ${maxHp}`, x + W - 14, y + 98);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
   ctx.fillRect(px, y + 104, W - 28, 8);
   ctx.fillStyle = frac < 0.35 ? BAD : '#8fe38a';

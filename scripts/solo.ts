@@ -1,10 +1,10 @@
-import { createCharacter } from '../src/sim/character.ts';
+import { standAtHelm } from '../src/sim/components/place.ts';
 import { buildings } from '../src/sim/components/building.ts';
 import type { Building, BuildingEntity } from '../src/sim/components/building.ts';
-import type { Character } from '../src/sim/character.ts';
+import type { Person } from '../src/sim/components/place.ts';
 import { addPlayer, createWorld } from '../src/sim/game.ts';
 import type { Game, Player, World } from '../src/sim/game.ts';
-import { STARTING_GRENADES } from '../src/sim/grenades.ts';
+import { STARTING_GRENADES } from '../src/sim/components/thrower.ts';
 import { addItem } from '../src/sim/items.ts';
 import { remove } from '../src/sim/entities.ts';
 import { createShip, ships } from '../src/sim/components/hull.ts';
@@ -39,12 +39,12 @@ export function buildingsOf(world: World): FlatBuilding[] {
   return [...buildings(world)].map(flatBuilding);
 }
 
-/** One player to follow: `local` is them, `player` the ship they sail, `character` their body. */
+/** One player to follow: `local` is them, `player` the ship they sail, `person` their body. */
 export interface Viewpoint {
   readonly local: Player;
   /** Follows them from ship to ship. Setting it puts them in another. */
   player: Ship;
-  readonly character: Character;
+  readonly person: Person;
   /** Every ship in the world. Setting it takes every other ship out of the world. */
   ships: Ship[];
 }
@@ -54,7 +54,7 @@ export function seenBy<W extends World>(world: W, who: Player): W & Viewpoint {
   return Object.defineProperties(world, {
     local: { value: who },
     player: { get: () => who.ship, set: (ship: Ship) => { who.ship = ship; } },
-    character: { get: () => who.character },
+    person: { get: () => who.person },
     ships: {
       get: () => ships(world),
       set: (keep: Ship[]) => {
@@ -88,8 +88,7 @@ export function soloGame(seed = 1, start: 'home' | { x: number; y: number } = 'h
   if (start !== 'home') {
     delete p.ship.mooring;
     Object.assign(p.ship, loneShip(kind, start.x, start.y), { id: p.ship.id, owner: p.id });
-    Object.assign(p.character, createCharacter(p.ship));
-    addItem(p.character.pack, 'grenade', STARTING_GRENADES);
+    standAtHelm(p.person, p.ship);
   }
   return seenBy(g, p);
 }

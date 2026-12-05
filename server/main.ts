@@ -18,6 +18,7 @@ import { getHarbor } from '../src/sim/islands.ts';
 import { MemoryStore, PostgresStore } from './store.ts';
 import type { SavedPlayer, SavedShip, Store } from './store.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
+import { putAshore, standAtHelm, standOnDeck } from '../src/sim/components/place.ts';
 
 // The game server. One process holds the one world and steps it at a fixed
 // rate using the same rules the prototype plays by (src/sim). Clients send
@@ -46,13 +47,13 @@ export interface Server {
 const SAVE_EVERY = 10; // seconds
 
 function snapshotPlayer(game: Game, p: Player): SavedPlayer {
-  const c = p.character;
+  const c = p.person;
   const ships = fleet(game, p);
   return {
     kills: p.kills,
     ships: ships.map((s) => ({ cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, hold: { ...s.storage.items }, mooring: s.mooring ? { harbor: s.mooring.harbor, berth: s.mooring.berth } : null })),
     current: Math.max(0, ships.indexOf(p.ship)),
-    character: { x: c.x, y: c.y, facing: c.facing, aboard: c.aboard, atHelm: c.atHelm, lx: c.lx, ly: c.ly, hp: c.hp, pack: { ...c.pack.items } },
+    person: { x: c.pos.x, y: c.pos.y, heading: c.heading, hp: c.health.hp, pack: { ...c.storage.items }, place: c.place.at === 'helm' ? { at: 'helm' } : c.place.at === 'deck' ? { at: 'deck', x: c.place.x, y: c.place.y } : { at: 'ashore' } },
   };
 }
 
@@ -83,14 +84,18 @@ function restoreShip(game: Game, s: Ship, saved: SavedShip): void {
 
 /** Put a returning player back where they were, with every ship they own. */
 function restore(game: Game, p: Player, saved: SavedPlayer): void {
-  const c = p.character;
+  const c = p.person;
   p.kills = saved.kills;
   const ships = saved.ships.map((s, i) => (i === 0 ? p.ship : addShip(game, p, shipNamed(s.cls))));
   ships.forEach((s, i) => restoreShip(game, s, saved.ships[i]));
   p.ship = ships[saved.current] ?? ships[0];
-  Object.assign(c, { ...saved.character, pack: c.pack, vx: 0, vy: 0 });
-  c.pack.items = { ...saved.character.pack };
-  c.hp = Math.max(1, Math.min(c.maxHp, saved.character.hp));
+  const was = saved.person;
+  if (was.place.at === 'helm') standAtHelm(c, p.ship);
+  else if (was.place.at === 'deck') standOnDeck(c, p.ship, was.place.x, was.place.y);
+  else putAshore(c, was.x, was.y, was.heading);
+  face(c, was.heading);
+  c.storage.items = { ...was.pack };
+  restoreHealth(c.health, def(c, 'health'), was.hp);
 }
 
 /**

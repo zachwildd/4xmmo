@@ -10,6 +10,7 @@ import type { Hand, HoldKey, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
 import { dueHolds, handsFree, hasGrenade, mode } from './view.ts';
+import { isAtHelm } from './sim/components/place.ts';
 
 // Every change to the client's state is one of these. Each takes a state and returns the
 // next one; none changes the state it is given, and none sends, plays or draws anything.
@@ -170,10 +171,10 @@ export function pinPointer(s: State, x: number, y: number): State {
  * off the helm it follows the character instead, at a closer zoom.
  */
 export function updateCamera(s: State): State {
-  const c = s.me.character;
+  const c = s.me.person;
   const ship = s.me.ship;
-  const focus = c.atHelm ? { x: ship.pos.x, y: ship.pos.y, vx: ship.motion.vx, vy: ship.motion.vy } : c;
-  const lead = c.atHelm ? 0.6 : 0.25;
+  const focus = isAtHelm(c) ? { ...ship.pos, ...ship.motion } : { ...c.pos, ...c.motion };
+  const lead = isAtHelm(c) ? 0.6 : 0.25;
   const k = 1 - Math.exp(-3 * s.dt);
   const { cam } = s;
   return {

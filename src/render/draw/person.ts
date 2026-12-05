@@ -1,22 +1,23 @@
-import { CHARACTER_RADIUS } from '../../sim/character.ts';
-import type { Character } from '../../sim/character.ts';
+import { PERSON_RADIUS } from '../../sim/components/place.ts';
+import type { Person } from '../../sim/components/place.ts';
 import { ITEMS, wieldedItem } from '../../sim/items.ts';
 import { WEAPONS } from '../../sim/kinds/weapons.ts';
 import { TAU } from '../../sim/math.ts';
 import type { Frame } from '../frame.ts';
 import { BOW_DRAW, drawBlade, drawBow, drawGun, drawMace, GUNS, MACE_LENGTH } from './weapons.ts';
+import { isAboard, isSwimming } from '../../sim/components/place.ts';
 
 /** The player's body, seen from above: shoulders and a head, or just a head when swimming. */
-export function drawCharacter(f: Frame, c: Character): void {
+export function drawPerson(f: Frame, c: Person): void {
   const { ctx, t } = f;
   // Drawn a little larger than the collision size so the figure reads clearly.
-  const r = CHARACTER_RADIUS * 1.35;
+  const r = PERSON_RADIUS * 1.35;
   // On deck the world velocity includes the ship's, so judge walking by movement across the planks.
-  const moving = c.aboard ? Math.hypot(c.lvx, c.lvy) > 0.3 : Math.hypot(c.vx, c.vy) > 0.3;
+  const moving = c.place.at === 'deck' ? Math.hypot(c.place.vx, c.place.vy) > 0.3 : c.place.at === 'helm' ? false : Math.hypot(c.motion.vx, c.motion.vy) > 0.3;
   ctx.save();
-  ctx.translate(c.x, c.y);
+  ctx.translate(c.pos.x, c.pos.y);
 
-  if (c.swimming) {
+  if (isSwimming(c)) {
     // Ripples spreading from the swimmer.
     ctx.lineWidth = 0.08;
     for (let i = 0; i < 2; i++) {
@@ -26,7 +27,7 @@ export function drawCharacter(f: Frame, c: Character): void {
       ctx.arc(0, 0, r * (0.9 + 2.2 * p), 0, TAU);
       ctx.stroke();
     }
-    ctx.rotate(c.facing);
+    ctx.rotate(c.heading);
     // Arms paddling just under the surface.
     const stroke = moving ? Math.sin(t * 7) * 0.5 : 0.15;
     ctx.strokeStyle = 'rgba(225, 180, 140, 0.55)';
@@ -43,7 +44,7 @@ export function drawCharacter(f: Frame, c: Character): void {
     ctx.beginPath();
     ctx.arc(0.15, 0.2, r, 0, TAU);
     ctx.fill();
-    ctx.rotate(c.facing);
+    ctx.rotate(c.heading);
     // Feet swing when walking.
     if (moving) {
       const step = Math.sin(t * 14) * r * 0.55;
@@ -62,7 +63,7 @@ export function drawCharacter(f: Frame, c: Character): void {
     ctx.fill();
     ctx.stroke();
   }
-  if (!c.swimming) drawHands(ctx, c, r, t, moving);
+  if (!isSwimming(c)) drawHands(ctx, c, r, t, moving);
   // Head, with a hat brim pointing the way they face.
   ctx.fillStyle = '#e1b48c';
   ctx.beginPath();
@@ -81,8 +82,8 @@ export function drawCharacter(f: Frame, c: Character): void {
  * weapon: a blade slashes across, a mace comes straight down in front, a pistol
  * is levelled and kicks. Drawn in the character's frame (x = forward).
  */
-function drawHands(ctx: CanvasRenderingContext2D, c: Character, r: number, t: number, moving: boolean): void {
-  const item = wieldedItem(c.pack);
+function drawHands(ctx: CanvasRenderingContext2D, c: Person, r: number, t: number, moving: boolean): void {
+  const item = wieldedItem(c.storage);
   const weapon = item ? ITEMS[item].weapon! : WEAPONS.fists;
   const armed = weapon.style !== 'fist';
   const blunt = weapon.style === 'blunt';
@@ -90,12 +91,12 @@ function drawHands(ctx: CanvasRenderingContext2D, c: Character, r: number, t: nu
   const drawWeapon = blunt ? drawMace : drawBlade;
   const fist = r * 0.36;
   // The blow is over a little before the next can start; a slow weapon does not make for a slow-motion one.
-  const p = c.aboard ? 1 : Math.min(1, c.sinceSwing / Math.min(weapon.swingTime * 0.8, 0.5)); // 0..1 through the blow
+  const p = isAboard(c) ? 1 : Math.min(1, c.fighter.sinceSwing / Math.min(weapon.swingTime * 0.8, 0.5)); // 0..1 through the blow
   const active = p < 1;
   // Out fast, back slower: 0 at rest, 1 at full stretch.
   const ext = !active ? 0 : p < 0.3 ? 1 - (1 - p / 0.3) ** 3 : 1 - ((p - 0.3) / 0.7) ** 2;
   // Which hand is hitting: +1 is the right (drawn at +y), -1 the left.
-  const hitting = armed ? 1 : c.swings % 2 === 1 ? 1 : -1;
+  const hitting = armed ? 1 : c.fighter.swings % 2 === 1 ? 1 : -1;
   const sway = moving ? Math.sin(t * 14) * r * 0.3 : Math.sin(t * 2.5) * r * 0.04;
 
   const skin = '#e1b48c';
@@ -116,9 +117,9 @@ function drawHands(ctx: CanvasRenderingContext2D, c: Character, r: number, t: nu
 
   if (weapon.style === 'bow') {
     // The left hand holds the bow out in front; the right draws the string, and is flung back as it looses.
-    const ready = c.aboard || c.swingCooldown === 0;
+    const ready = isAboard(c) || c.fighter.swingCooldown === 0;
     // How far the string is drawn: slack just after a shot, pulled back again as the next arrow is nocked.
-    const drawn = ready ? 1 : Math.max(0, 1 - c.swingCooldown / (weapon.swingTime * 0.6));
+    const drawn = ready ? 1 : Math.max(0, 1 - c.fighter.swingCooldown / (weapon.swingTime * 0.6));
     const bx = r * 1.45;
     drawBow(ctx, bx, 0, drawn);
     if (drawn > 0.3) {
@@ -136,9 +137,9 @@ function drawHands(ctx: CanvasRenderingContext2D, c: Character, r: number, t: nu
     return;
   }
 
-  if (gun && !c.aboard && c.swingCooldown > 0 && weapon.swingTime >= 2) {
+  if (gun && !isAboard(c) && c.fighter.swingCooldown > 0 && weapon.swingTime >= 2) {
     // Reloading: a ring round the body that closes as the pistol comes ready.
-    const done = 1 - c.swingCooldown / weapon.swingTime;
+    const done = 1 - c.fighter.swingCooldown / weapon.swingTime;
     ctx.lineWidth = 0.09;
     ctx.lineCap = 'butt';
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';

@@ -1,4 +1,4 @@
-import { canBoard } from './character.ts';
+import { canBoard } from './components/place.ts';
 import { board, holdAction, holdInteract, ownerOf } from './game.ts';
 import { each } from './entities.ts';
 import type { With } from './entities.ts';
@@ -19,6 +19,7 @@ import type { Container } from './components/storage.ts';
 import { sources, supplier } from './components/supply.ts';
 import type { KindId } from './kinds.ts';
 import { getHarbor, HARBOR_TIERS, pierClosest } from './islands.ts';
+import { isAboard } from './components/place.ts';
 
 // Inspecting things. Anything in the world can be selected, looked at and acted
 // on, and it all goes through one shape: each kind of entity has an adapter
@@ -163,7 +164,7 @@ const ship: Inspectable<Ship> = {
     const owner = ownerOf(world, s);
     const moored = s.mooring ? getHarbor(world.harbors, s.mooring.harbor) : null;
     const lines: Line[] = [];
-    if (mine) lines.push({ t: 'text', left: 'Crew', right: s === who.ship && who.character.aboard ? 'You are aboard' : 'Nobody aboard', tone: s === who.ship && who.character.aboard ? undefined : 'dim' });
+    if (mine) lines.push({ t: 'text', left: 'Crew', right: s === who.ship && isAboard(who.person) ? 'You are aboard' : 'Nobody aboard', tone: s === who.ship && isAboard(who.person) ? undefined : 'dim' });
     lines.push(
       { t: 'text', left: 'Status', right: s.hull.sinking > 0 ? 'Sinking' : moored ? `Moored at ${moored.name}` : speed(s.motion) < 0.3 ? 'Stopped' : 'Under way', tone: s.hull.sinking > 0 ? 'bad' : undefined },
       { t: 'text', left: 'Speed', right: `${(speed(s.motion) * 1.944).toFixed(1)} kn` },
@@ -179,7 +180,7 @@ const ship: Inspectable<Ship> = {
     else lines.push({ t: 'text', left: 'Cargo unknown until she is sunk', tone: 'dim' });
     return { title: mine ? `Your ship · ${kindDef(s.kind).name}` : owner ? `${owner.name} · ${kindDef(s.kind).name}` : kindDef(s.kind).name, lines };
   },
-  actions: (_g, s, who) => (s.owner === who.id && canBoard(who.character, s) ? [{ id: 'board', label: 'Climb aboard', enabled: true }] : []),
+  actions: (_g, s, who) => (s.owner === who.id && canBoard(who.person, s) ? [{ id: 'board', label: 'Climb aboard', enabled: true }] : []),
   act: (game, s, id, who) => {
     if (id === 'board') board(who, s, game.harbors);
     return {};
@@ -319,13 +320,13 @@ export function inspect(world: World, ref: Ref, who: Player): { info: Info; acti
   const b = r.kind.bounds(world, r.e);
   const d = r.kind.describe(world, r.e, who);
   // Distance is common to everything: from the ship if you are aboard her, else from you.
-  const me = who.character.aboard ? who.ship.pos : who.character;
+  const me = isAboard(who.person) ? who.ship.pos : who.person.pos;
   let dist = Math.hypot(b.x - me.x, b.y - me.y);
   if (ref.kind === 'building') {
     const h = getHarbor(world.harbors, ref.id);
     if (h) dist = pierClosest(h.pier, me.x, me.y).d;
   }
-  const self = ref.kind === 'ship' && r.e === who.ship && who.character.aboard;
+  const self = ref.kind === 'ship' && r.e === who.ship && isAboard(who.person);
   const lines = [...d.lines];
   if (!self) lines.splice(1, 0, { t: 'text', left: 'Distance', right: `${dist.toFixed(0)} m` });
   return { info: { title: d.title, ...b, lines }, actions: r.kind.actions(world, r.e, who) };
