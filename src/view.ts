@@ -3,8 +3,8 @@ import type { Player, PlayerInput, World } from './sim/game.ts';
 import { BLAST_RADIUS, canThrow, landing, THROW_RANGE } from './sim/grenades.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
 import type { ActionDef, Info, Ref } from './sim/inspect.ts';
-import { checkPlacement } from './sim/structures.ts';
-import type { StructureKind } from './sim/structures.ts';
+import { checkPlacement } from './sim/components/building.ts';
+import type { KindId } from './sim/kinds.ts';
 import type { HoldKey, State } from './state.ts';
 
 // Questions asked of the state. Nothing here changes anything.
@@ -28,7 +28,7 @@ export function pick(s: State, x: number, y: number): Ref | null {
 }
 
 /** Where a piece would go if set out at a world point, and whether the rules will let it. The ghost and the click both go by this. */
-export function planAt(world: World, me: Player, piece: StructureKind, x: number, y: number): BuildView {
+export function planAt(world: World, me: Player, piece: KindId, x: number, y: number): BuildView {
   const placement = checkPlacement(world, piece, x, y, me.character);
   return { piece, x, y, placement, note: placement.reason, ok: placement.ok };
 }

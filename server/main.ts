@@ -8,7 +8,8 @@ import { addPlayer, addShip, createWorld, fleet, removePlayer, stepGame } from '
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { berthPose, moor } from '../src/sim/harbor.ts';
 import { checkKinds } from '../src/sim/kinds.ts';
-import { harborsOf } from '../src/sim/structures.ts';
+import { buildings } from '../src/sim/components/building.ts';
+import { harborsOf } from '../src/sim/components/pier.ts';
 import { getHarbor } from '../src/sim/islands.ts';
 import { MemoryStore, PostgresStore } from './store.ts';
 import type { SavedPlayer, SavedShip, Store } from './store.ts';
@@ -26,8 +27,8 @@ interface Session {
   /** Last input applied, echoed back so a client can tell how far behind it is seeing. */
   ack: number;
   events: GameEvent[];
-  /** The structures as last sent, to send them again only when they change. */
-  structures: string;
+  /** What is built as last sent, to send it again only when it changes. */
+  buildings: string;
 }
 
 export interface Server {
@@ -96,9 +97,10 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
   const game = createWorld(Date.now() % 2 ** 31);
   const world = await store.loadWorld();
   if (world) {
-    game.structures = world.structures;
+    // What was built replaces what a new world starts with, the home harbour included.
+    game.entities = [...world.buildings, ...game.entities.filter((e) => !e.building)];
     game.nextId = Math.max(game.nextId, world.nextId);
-    game.harbors = harborsOf(game.structures);
+    game.harbors = harborsOf(game.entities);
   }
 
   const sessions = new Map<WebSocket, Session>();
@@ -138,7 +140,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
       const cls = ENEMY_CLASSES.find((c) => c.name.toLowerCase() === n.trim().toLowerCase());
       if (cls) addShip(game, player, cls);
     }
-    const session: Session = { ws, account: account.id, player, ack: 0, events: [], structures: '' };
+    const session: Session = { ws, account: account.id, player, ack: 0, events: [], buildings: '' };
     sessions.set(ws, session);
     byAccount.set(account.id, session);
     send(ws, { t: 'welcome', v: PROTOCOL_VERSION, you: player.id, name: player.name, tickHz: TICK_HZ, snapshotHz: SNAPSHOT_HZ });
@@ -186,7 +188,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
   function save(): Promise<void> {
     // Copy now, write after: the world moves on while the database works.
     const players = [...sessions.values()].map((s) => [s.account, snapshotPlayer(game, s.player)] as const);
-    const saved = { nextId: game.nextId, structures: structuredClone(game.structures) };
+    const saved = { nextId: game.nextId, buildings: structuredClone([...buildings(game)]) };
     saving = saving
       .then(async () => {
         await store.saveWorld(saved);
@@ -232,10 +234,10 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
       for (const e of game.events) for (const s of sessions.values()) if (e.to === undefined || e.to === s.player.id) s.events.push(e);
       game.events.length = 0;
       if (tick % every === 0) {
-        const structures = JSON.stringify(game.structures);
+        const built = JSON.stringify([...buildings(game)]);
         for (const s of sessions.values()) {
-          send(s.ws, encode(game, s.player, tick, s.ack, s.events, structures !== s.structures));
-          s.structures = structures;
+          send(s.ws, encode(game, s.player, tick, s.ack, s.events, built !== s.buildings));
+          s.buildings = built;
           s.events = [];
         }
       }

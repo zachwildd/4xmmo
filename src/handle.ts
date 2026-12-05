@@ -5,7 +5,7 @@ import type { Press } from './events.ts';
 import { offer } from './layers.ts';
 import { step } from './orders.ts';
 import type { Step } from './orders.ts';
-import { demolishBlock, structureAt } from './sim/structures.ts';
+import { buildingAt, demolishBlock } from './sim/components/building.ts';
 import type { State } from './state.ts';
 import { dueHolds, pointerWorld } from './view.ts';
 
@@ -51,7 +51,7 @@ function click(s: State, button: 0 | 1 | 2, shift: boolean, buttons: readonly Bu
   if (button === 1) {
     if (s.hand !== 'hammer' || s.menu) return step(s);
     const { x, y } = pointerWorld(s);
-    const there = structureAt(s.world, x, y);
+    const there = buildingAt(s.world, x, y);
     if (!there) return step(s);
     return step(s, { play: demolishBlock(s.world, there) ? 'error' : 'place' }, { send: { c: 'demolish', id: there.id } });
   }

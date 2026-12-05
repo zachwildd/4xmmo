@@ -8,7 +8,7 @@ import { handle } from '../src/handle.ts';
 import type { Order, Step } from '../src/orders.ts';
 import type { Command } from '../src/sim/commands.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
-import { placeGhost } from '../src/sim/structures.ts';
+import { placeGhost } from '../src/sim/components/building.ts';
 import { nearIsland } from '../src/sim/islands.ts';
 import { defaults } from '../src/state.ts';
 import type { State } from '../src/state.ts';
@@ -103,9 +103,9 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   check('a right click opens the list of pieces; a click on one chooses it, and a click beside it only closes it', open.state.menu && !beside.state.menu && sent(beside).length === 0 && picked.state.piece === 'storehouse' && !picked.state.menu && sent(picked).length === 0, `open: ${open.state.menu}; click beside: open ${beside.state.menu}, ${sent(beside).length} sent; click on Storehouse: building the ${picked.state.piece}`);
 
   const ghost = placeGhost(s.world, 'chest', c.x - 3, c.y - 3)!;
-  const removed = play(at(s, ghost.x, ghost.y), [click(1)]);
+  const removed = play(at(s, ghost.pos.x, ghost.pos.y), [click(1)]);
   const nothing = play(at(s, c.x + 4, c.y), [click(1)]);
-  const weapon = play(at(play(s, [key('Digit1')]).state, ghost.x, ghost.y), [click(1)]);
+  const weapon = play(at(play(s, [key('Digit1')]).state, ghost.pos.x, ghost.pos.y), [click(1)]);
   check('a middle click with the hammer takes down what is under the cursor', sent(removed)[0]?.c === 'demolish' && (sent(removed)[0] as { id: number }).id === ghost.id && sent(nothing).length === 0 && sent(weapon).length === 0, `on a plan: sent ${JSON.stringify(sent(removed)[0])}; on bare ground: ${sent(nothing).length} sent; without the hammer: ${sent(weapon).length} sent`);
 }
 
@@ -148,7 +148,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   check('a click on bare ground swings toward the cursor until the button comes up', swing.state.attacking && input.attack === true && Math.abs(input.aim ?? 9) < 1e-9 && !let_go.state.attacking && readInput(let_go.state).attack === false, `attacking: ${swing.state.attacking}, aim ${input.aim}; after release: ${let_go.state.attacking}`);
 
   const ghost = placeGhost(s.world, 'chest', c.x - 3, c.y - 3)!;
-  const looked = play(at(s, ghost.x, ghost.y), [click()]);
+  const looked = play(at(s, ghost.pos.x, ghost.pos.y), [click()]);
   check('a click on a structure opens its details and does not swing', looked.state.selected?.kind === 'structure' && looked.state.selected.id === ghost.id && !looked.state.attacking && played(looked)[0] === 'click', `selected ${JSON.stringify(looked.state.selected)}; attacking: ${looked.state.attacking}`);
 
   const panel: Button[] = [

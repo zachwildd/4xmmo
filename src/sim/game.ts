@@ -22,8 +22,8 @@ import type { Entity } from './entities.ts';
 import type { ShipClass } from './classes.ts';
 import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
 import type { Ship } from './ship.ts';
-import { harborsOf, homeStructure, stepStructures } from './structures.ts';
-import type { Structure } from './structures.ts';
+import { createHomeBuilding, stepBuildings } from './components/building.ts';
+import { harborsOf } from './components/pier.ts';
 import { berthPose, berthTaken, castOff, dockCheck, moor, stepMooring } from './harbor.ts';
 import type { DockRefusal } from './harbor.ts';
 import { collideShip, getHarbor, HOME, nearIsland } from './islands.ts';
@@ -97,10 +97,8 @@ export interface World {
   players: Player[];
   /** All ships, whoever's they are. */
   ships: Ship[];
-  /** Everything else in the world, of whatever kind (see entities.ts). The lists here are to move into it. */
+  /** Everything else in the world, of whatever kind (see entities.ts): what is built or planned, what lives wild, what flies and what lies loose. The ships are to move into it. */
   entities: Entity[];
-  /** Everything built or planned: structures and their ghosts, oldest first. */
-  structures: Structure[];
   /** The harbours standing: the home harbour first, then each built one. Worked out again whenever one is built or taken down. */
   harbors: Harbor[];
 }
@@ -148,11 +146,11 @@ export function createWorld(seed = 1): Game {
     maxEnemies: ENEMY_CLASSES.length,
     nextId: 1,
     entities: [],
-    structures: [homeStructure()],
     harbors: harborsOf([]),
     workTimer: 0,
     creatureSpawns: homeSpawns(),
   };
+  createHomeBuilding(game);
   for (let i = 0; i < game.creatureSpawns.length; i++) spawnCreature(game, i);
   // Start with one of each so every class is on show.
   for (const cls of ENEMY_CLASSES) spawnEnemy(game, cls);
@@ -602,7 +600,7 @@ export function stepGame(game: Game, dt: number): void {
   stepCreatures(game, dt);
   separateCreatures(game);
   respawnCreatures(game, dt);
-  stepStructures(game, dt);
+  stepBuildings(game, dt);
   stepCannonballs(game, dt);
   stepThrowers(game, dt);
   stepBursts(game, dt);

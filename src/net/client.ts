@@ -1,8 +1,8 @@
 import type { Command } from '../sim/commands.ts';
 import type { GameEvent, PlayerInput, World } from '../sim/game.ts';
-import { harborsOf } from '../sim/structures.ts';
+import { harborsOf } from '../sim/components/pier.ts';
+import type { Entity } from '../sim/entities.ts';
 import type { Harbor } from '../sim/islands.ts';
-import type { Structure } from '../sim/structures.ts';
 import { between, decode, PROTOCOL_VERSION, SNAPSHOT_HZ } from './wire.ts';
 import type { InputMessage, ServerMessage, Snapshot } from './wire.ts';
 
@@ -26,7 +26,8 @@ export class Connection {
   private prev: Snapshot | null = null;
   private next: Snapshot | null = null;
   private arrived = 0;
-  private structures: Structure[] = [];
+  /** What is built, as last sent: it comes only when it has changed. */
+  private buildings: Entity[] = [];
   private harbors: Harbor[] = harborsOf([]);
   private seq = 0;
   private sent = '';
@@ -55,10 +56,10 @@ export class Connection {
       this.arrived = now;
       this.you = msg.you;
       this.events.push(...msg.events);
-      if (msg.structures) {
-        this.structures = msg.structures;
+      if (msg.buildings) {
+        this.buildings = msg.buildings;
         // The harbours follow from what is built, so they are worked out only when that changes.
-        this.harbors = harborsOf(this.structures);
+        this.harbors = harborsOf(this.buildings);
       }
       if (this.status === 'connecting') this.status = 'playing';
     }
@@ -67,9 +68,9 @@ export class Connection {
   /** The world to draw right now: part-way from the picture before last to the last one. */
   view(now: number): World | null {
     if (!this.next) return null;
-    if (!this.prev) return decode(this.next, this.structures, this.harbors);
+    if (!this.prev) return decode(this.next, this.buildings, this.harbors);
     const t = Math.min(1, (now - this.arrived) / INTERVAL);
-    return decode(between(this.prev, this.next, t, ((t - 1) * INTERVAL) / 1000), this.structures, this.harbors);
+    return decode(between(this.prev, this.next, t, ((t - 1) * INTERVAL) / 1000), this.buildings, this.harbors);
   }
 
   /** Tell the server the controls: at once when they change, and a few times a second regardless. */

@@ -10,11 +10,13 @@ import type { CreatureEntity, CreatureState } from './components/creature.ts';
 import { def as componentDef, kindDef } from './kinds.ts';
 import { shipSpeed } from './ship.ts';
 import type { Ship } from './ship.ts';
-import {
-  cancelJob, costEntries, demolishBlock, harborOf, hasJob, jobCost, jobProgress, markDemolish, markUpgrade,
-  nearContainer, sources, STRUCTURES, structureAt, supplier,
-} from './structures.ts';
-import type { Cost, Structure } from './structures.ts';
+import { buildingAt, buildings, cancelJob, costEntries, demolishBlock, hasJob, jobCost, jobProgress, markDemolish, markUpgrade } from './components/building.ts';
+import type { BuildingEntity, Cost } from './components/building.ts';
+import { harborOf } from './components/pier.ts';
+import { nearContainer } from './components/storage.ts';
+import type { Container } from './components/storage.ts';
+import { sources, supplier } from './components/supply.ts';
+import type { KindId } from './kinds.ts';
 import { getHarbor, HARBOR_TIERS, pierClosest } from './islands.ts';
 
 // Inspecting things. Anything in the world can be selected, looked at and acted
@@ -63,7 +65,7 @@ export interface ActionDef {
 /** What the client should do after an action that is not purely a change to the world. */
 export interface ActResult {
   /** Show this container's contents. */
-  open?: Structure;
+  open?: Container;
   /** The thing no longer exists, or should no longer be selected. */
   deselect?: boolean;
 }
@@ -185,41 +187,42 @@ const ship: Inspectable<Ship> = {
 
 // --- Structures (and their ghosts) ---------------------------------------------------------
 
-const structure: Inspectable<Structure> = {
-  all: (world) => world.structures,
-  hit: (world, s, x, y) => structureAt(world, x, y) === s,
+const structure: Inspectable<BuildingEntity> = {
+  all: (world) => [...buildings(world)],
+  hit: (world, s, x, y) => buildingAt(world, x, y) === s,
   bounds: (_g, s) => {
-    const def = STRUCTURES[s.kind];
-    if (def.site === 'land') return { x: s.x, y: s.y, r: (def.radius ?? 1) + 1 };
-    const len = HARBOR_TIERS[def.tier!].length;
-    return { x: s.x + (Math.cos(s.rot) * len) / 2, y: s.y + (Math.sin(s.rot) * len) / 2, r: len / 2 + 6 };
+    const def = kindDef(s.kind);
+    if (def.building!.site === 'land') return { x: s.pos.x, y: s.pos.y, r: (def.footprint?.radius ?? 1) + 1 };
+    const len = HARBOR_TIERS[def.pier!.tier].length;
+    return { x: s.pos.x + (Math.cos(s.heading) * len) / 2, y: s.pos.y + (Math.sin(s.heading) * len) / 2, r: len / 2 + 6 };
   },
   describe: (world, s, who) => {
-    const def = STRUCTURES[s.kind];
-    const harbor = s.built ? getHarbor(world.harbors, s.id) : harborOf(s);
+    const def = kindDef(s.kind);
+    const b = s.building;
+    const harbor = b.built ? getHarbor(world.harbors, s.id) : harborOf(s);
     const lines: Line[] = [];
     let status: [string, Tone] = ['Built', 'good'];
-    if (!s.built) status = ['Planned', 'plan'];
-    else if (s.demolish) status = ['Marked for removal', 'bad'];
-    else if (s.upgrade) status = [`Upgrading to ${STRUCTURES[s.upgrade].name}`, 'good'];
+    if (!b.built) status = ['Planned', 'plan'];
+    else if (b.demolish) status = ['Marked for removal', 'bad'];
+    else if (b.upgrade) status = [`Upgrading to ${kindDef(b.upgrade).name}`, 'good'];
     lines.push({ t: 'text', left: 'Status', right: status[0], tone: status[1] });
 
-    if (!s.built || s.upgrade) {
-      lines.push({ t: 'head', text: s.built ? 'UPGRADE MATERIALS' : 'MATERIALS' });
-      lines.push({ t: 'bar', frac: jobProgress(s), tone: s.built ? 'good' : 'plan' });
+    if (!b.built || b.upgrade) {
+      lines.push({ t: 'head', text: b.built ? 'UPGRADE MATERIALS' : 'MATERIALS' });
+      lines.push({ t: 'bar', frac: jobProgress(s), tone: b.built ? 'good' : 'plan' });
       for (const [item, n] of costEntries(jobCost(s))) {
-        const got = Math.min(n, s.delivered[item] ?? 0);
-        lines.push({ t: 'text', left: ITEMS[item].name, right: `${got} / ${n}`, tone: got >= n ? 'good' : s.missing === item ? 'warn' : undefined });
+        const got = Math.min(n, b.delivered[item] ?? 0);
+        lines.push({ t: 'text', left: ITEMS[item].name, right: `${got} / ${n}`, tone: got >= n ? 'good' : b.missing === item ? 'warn' : undefined });
       }
     }
     if (hasJob(s)) {
-      const reach = sources(world, s, s.demolish ? s : null).length;
-      const stalled = s.missing !== null && !s.demolish;
+      const reach = sources(world, s.pos, b.demolish ? s : null).length;
+      const stalled = b.missing !== null && !b.demolish;
       let text = 'Nothing in reach: needs a storehouse or your ship';
-      if (reach) text = stalled ? `Waiting for ${ITEMS[s.missing!].name}` : `Crew at work, from ${supplier(world, s) ? 'your ship' : 'a storehouse'}`;
+      if (reach) text = stalled ? `Waiting for ${ITEMS[b.missing!].name}` : `Crew at work, from ${supplier(world, s.pos) ? 'your ship' : 'a storehouse'}`;
       lines.push({ t: 'text', left: text, tone: reach && !stalled ? undefined : 'warn' });
     }
-    if (s.built && s.storage) {
+    if (b.built && s.storage) {
       const used = storageUsed(s.storage);
       const stacks = storageStacks(s.storage);
       lines.push({ t: 'head', text: 'STORED' });
@@ -229,35 +232,37 @@ const structure: Inspectable<Structure> = {
       if (stacks.length > 6) lines.push({ t: 'text', left: `and ${stacks.length - 6} more kinds`, tone: 'dim' });
       if (!stacks.length) lines.push({ t: 'text', left: 'Empty', tone: 'dim' });
     }
-    if (def.supplyRange) lines.push({ t: 'text', left: s.built ? `Supplies building sites within ${def.supplyRange} m` : `Will supply sites within ${def.supplyRange} m`, tone: 'dim' });
+    const range = def.supply?.range;
+    if (range) lines.push({ t: 'text', left: b.built ? `Supplies building sites within ${range} m` : `Will supply sites within ${range} m`, tone: 'dim' });
     if (harbor) {
-      lines.push({ t: 'head', text: s.built ? `BERTHS · ${freeBerths(world.ships, harbor)} OF ${harbor.berths.length} FREE` : 'BERTHS (WHEN BUILT)' });
-      harbor.berths.forEach((b, i) => {
-        const lying = s.built ? world.ships.find((o) => o.sinking === 0 && o.mooring?.harbor === harbor.id && o.mooring.berth === i) : undefined;
+      lines.push({ t: 'head', text: b.built ? `BERTHS · ${freeBerths(world.ships, harbor)} OF ${harbor.berths.length} FREE` : 'BERTHS (WHEN BUILT)' });
+      harbor.berths.forEach((berth, i) => {
+        const lying = b.built ? world.ships.find((o) => o.sinking === 0 && o.mooring?.harbor === harbor.id && o.mooring.berth === i) : undefined;
         const whose = lying ? (lying.owner === who.id ? 'Your ship' : ownerOf(world, lying)?.name ?? lying.cls.name) : 'Free';
-        lines.push({ t: 'text', left: `Berth ${i + 1} · ships up to ${b.maxLength} m`, right: s.built ? whose : '', tone: lying ? undefined : 'good' });
+        lines.push({ t: 'text', left: `Berth ${i + 1} · ships up to ${berth.maxLength} m`, right: b.built ? whose : '', tone: lying ? undefined : 'good' });
       });
     }
-    return { title: harbor && s.built ? (s.fixed ? harbor.name : `${def.name} · ${harbor.name}`) : def.name, lines };
+    return { title: harbor && b.built ? (b.fixed ? harbor.name : `${def.name} · ${harbor.name}`) : def.name, lines };
   },
   actions: (world, s, who) => {
-    const def = STRUCTURES[s.kind];
+    const def = kindDef(s.kind);
+    const b = s.building;
     const out: ActionDef[] = [];
     const offer = dockCheck(world.harbors, world.ships, who.ship);
-    if (s.built && holdAction(world, who) === 'dock' && offer?.harbor.id === s.id) out.push({ id: 'dock', label: 'Dock here', enabled: true });
-    if (s.built && s.storage) {
+    if (b.built && holdAction(world, who) === 'dock' && offer?.harbor.id === s.id) out.push({ id: 'dock', label: 'Dock here', enabled: true });
+    if (b.built && s.storage) {
       const here = nearContainer(world, who) === s;
       out.push({ id: 'open', label: here ? 'Open' : 'Stand next to it to open', enabled: here });
     }
-    if (!s.built) out.push({ id: 'cancel', label: 'Cancel this plan', enabled: true, danger: true });
-    else if (s.demolish) out.push({ id: 'cancel', label: 'Keep it (cancel removal)', enabled: true });
+    if (!b.built) out.push({ id: 'cancel', label: 'Cancel this plan', enabled: true, danger: true });
+    else if (b.demolish) out.push({ id: 'cancel', label: 'Keep it (cancel removal)', enabled: true });
     else {
-      if (s.upgrade) out.push({ id: 'cancel', label: 'Cancel the upgrade', enabled: true });
-      else if (def.upgradeTo) {
-        const to = STRUCTURES[def.upgradeTo];
-        const gain = to.storage ? `Holds ${to.storage.toLocaleString('en-US')} · ` : to.tier ? `${HARBOR_TIERS[to.tier].berths.length} berths · ` : '';
+      if (b.upgrade) out.push({ id: 'cancel', label: 'Cancel the upgrade', enabled: true });
+      else if (def.building!.upgradeTo) {
+        const to = kindDef(def.building!.upgradeTo as KindId);
+        const gain = to.storage ? `Holds ${to.storage.capacity.toLocaleString('en-US')} · ` : to.pier ? `${HARBOR_TIERS[to.pier.tier].berths.length} berths · ` : '';
         const diff: Cost = {};
-        for (const [item, n] of costEntries(to.cost)) diff[item] = Math.max(0, n - (def.cost[item] ?? 0));
+        for (const [item, n] of costEntries(to.building!.cost)) diff[item] = Math.max(0, n - (def.building!.cost[item] ?? 0));
         out.push({ id: 'upgrade', label: `Upgrade to ${to.name}`, enabled: true, note: `${gain}costs ${costText(diff)}` });
       }
       const block = demolishBlock(world, s);
@@ -266,12 +271,16 @@ const structure: Inspectable<Structure> = {
     return out;
   },
   act: (game, s, id, who) => {
+    const b = s.building;
     if (id === 'dock') holdInteract(game, who);
-    else if (id === 'open') return nearContainer(game, who) === s ? { open: s } : {};
+    else if (id === 'open') {
+      const at = nearContainer(game, who);
+      return at === s ? { open: at } : {};
+    }
     else if (id === 'upgrade') markUpgrade(s);
     else if (id === 'remove') markDemolish(game, s);
     else if (id === 'cancel') {
-      const ghost = !s.built;
+      const ghost = !b.built;
       cancelJob(game, s);
       return { deselect: ghost };
     }

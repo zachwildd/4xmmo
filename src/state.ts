@@ -2,8 +2,8 @@ import type { Camera, Viewport } from './render/frame.ts';
 import { playerById } from './sim/game.ts';
 import type { Player, World } from './sim/game.ts';
 import type { Ref } from './sim/inspect.ts';
-import type { Structure } from './sim/structures.ts';
-import type { StructureKind } from './sim/structures.ts';
+import type { Container } from './sim/components/storage.ts';
+import type { KindId } from './sim/kinds.ts';
 import type { Toast } from './toasts.ts';
 import { mode } from './view.ts';
 
@@ -45,14 +45,14 @@ export interface State {
 
   // What the player has open. None of it is in the world: the server never hears of it except through the commands it leads to.
   /** The chest or storehouse whose contents are on screen. */
-  readonly container: Structure | null;
+  readonly container: Container | null;
   /** The thing whose detail view is open. */
   readonly selected: Ref | null;
 
   /** What is in hand. */
   readonly hand: Hand;
   /** What the hammer builds: the piece last chosen for it. */
-  readonly piece: StructureKind;
+  readonly piece: KindId;
   /** The hammer's list of pieces is open, to choose one from. */
   readonly menu: boolean;
 

@@ -1,3 +1,4 @@
+import type { Building } from './components/building.ts';
 import type { Bullet } from './components/bullet.ts';
 import type { Cannonball } from './components/cannonball.ts';
 import type { Creature } from './components/creature.ts';
@@ -8,6 +9,7 @@ import type { Motion } from './components/motion.ts';
 import type { Pos } from './components/pos.ts';
 import type { Stack } from './components/stack.ts';
 import type { World } from './game.ts';
+import type { Storage } from './items.ts';
 import type { KindId } from './kinds.ts';
 
 // Entities: the things in the world. An entity is a plain object with an id, a kind, and
@@ -29,6 +31,7 @@ export interface Entity {
   owner?: number;
 
   // One optional field for each component that has state. Each is described in its own file in components/.
+  building?: Building;
   bullet?: Bullet;
   cannonball?: Cannonball;
   creature?: Creature;
@@ -38,6 +41,7 @@ export interface Entity {
   motion?: Motion;
   pos?: Pos;
   stack?: Stack;
+  storage?: Storage;
 }
 
 /** The name of a component an entity may have. */
@@ -46,9 +50,9 @@ export type Component = Exclude<keyof Entity, 'id' | 'kind' | 'removed' | 'owner
 /** An entity known to have these components. */
 export type With<K extends Component> = Entity & Required<Pick<Entity, K>>;
 
-/** Put a new entity of a kind into the world, with these components to begin with. */
-export function create(game: World & { nextId: number }, kind: KindId, components: Pick<Entity, Component | 'owner'>): Entity {
-  const entity: Entity = { id: game.nextId++, kind, ...components };
+/** Put a new entity of a kind into the world, with these components to begin with. It is given the next id, unless one is named. */
+export function create(game: World & { nextId: number }, kind: KindId, components: Pick<Entity, Component | 'owner'>, id = game.nextId++): Entity {
+  const entity: Entity = { id, kind, ...components };
   game.entities.push(entity);
   return entity;
 }

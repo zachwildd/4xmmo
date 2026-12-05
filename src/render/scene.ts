@@ -1,4 +1,5 @@
 import type { State } from '../state.ts';
+import { buildings } from '../sim/components/building.ts';
 import { creatures } from '../sim/components/creature.ts';
 import { each } from '../sim/entities.ts';
 import { onLand } from '../sim/islands.ts';
@@ -46,10 +47,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   drawWaves(f);
   for (const wake of wakes.values()) wake.draw(ctx);
   for (const isl of islands) drawLand(f, isl);
-  for (const s of world.structures) drawHarborPlan(f, s);
+  for (const s of buildings(world)) drawHarborPlan(f, s);
   for (const harbor of world.harbors) drawBerths(f, harbor, world.ships);
   for (const harbor of world.harbors) drawPier(f, harbor.pier);
-  for (const s of world.structures) drawStructure(f, s);
+  for (const s of buildings(world)) drawStructure(f, s);
   if (build) drawBuildCursor(f, build);
   if (selected) drawSelection(f, selected);
   if (thrown) drawThrow(f, thrown);

@@ -1,4 +1,6 @@
 import { createCharacter } from '../src/sim/character.ts';
+import { buildings } from '../src/sim/components/building.ts';
+import type { Building, BuildingEntity } from '../src/sim/components/building.ts';
 import type { Character } from '../src/sim/character.ts';
 import { BRIG } from '../src/sim/classes.ts';
 import type { ShipClass } from '../src/sim/classes.ts';
@@ -11,6 +13,31 @@ import type { Ship } from '../src/sim/ship.ts';
 
 // The world has no viewpoint: the rules treat every player alike, and a client keeps who it is
 // beside the world. The checks mostly follow one player about, so here a world is given one.
+
+/** A building with what the checks read of it laid out flat on it: where it is, and how its job stands. */
+export type FlatBuilding = BuildingEntity & Readonly<Building> & { readonly x: number; readonly y: number; readonly rot: number };
+
+/** The same building, readable flat. What is added is not part of it: it is not saved, sent or copied. */
+export function flatBuilding(e: BuildingEntity): FlatBuilding {
+  if ('rot' in e) return e as FlatBuilding;
+  const b = (k: keyof Building) => ({ get: () => e.building[k] });
+  return Object.defineProperties(e, {
+    x: { get: () => e.pos.x },
+    y: { get: () => e.pos.y },
+    rot: { get: () => e.heading },
+    built: b('built'),
+    delivered: b('delivered'),
+    upgrade: b('upgrade'),
+    demolish: b('demolish'),
+    missing: b('missing'),
+    fixed: b('fixed'),
+  }) as FlatBuilding;
+}
+
+/** Everything built or planned in a world, oldest first, each readable flat. */
+export function structuresOf(world: World): FlatBuilding[] {
+  return [...buildings(world)].map(flatBuilding);
+}
 
 /** One player to follow: `local` is them, `player` the ship they sail, `character` their body. */
 export interface Viewpoint {

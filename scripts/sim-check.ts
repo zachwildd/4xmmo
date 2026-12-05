@@ -7,13 +7,13 @@ import { creatures, spawnCreature } from '../src/sim/components/creature.ts';
 import type { CreatureEntity } from '../src/sim/components/creature.ts';
 import { remove } from '../src/sim/entities.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/harbor.ts';
-import { counterpart, nearContainer, sources, STOREHOUSE_RANGE } from '../src/sim/structures.ts';
-import { demolishBlock } from '../src/sim/structures.ts';
+import { counterpart, nearContainer } from '../src/sim/components/storage.ts';
+import { sources, SUPPLY_RANGE, supplier } from '../src/sim/components/supply.ts';
 import { act, inspect, pickAt } from '../src/sim/inspect.ts';
 import { applyCommand, queueCommand } from '../src/sim/commands.ts';
 import { BLAST_RADIUS, STARTING_GRENADES, THROW_RANGE, THROW_TIME, throwGrenade } from '../src/sim/grenades.ts';
 import { pointInHull } from '../src/sim/game.ts';
-import { seenBy, soloGame } from './solo.ts';
+import { flatBuilding, seenBy, soloGame, structuresOf } from './solo.ts';
 import { dropItems } from '../src/sim/components/stack.ts';
 import { each } from '../src/sim/entities.ts';
 import type { Entity } from '../src/sim/entities.ts';
@@ -22,13 +22,22 @@ import type { World } from '../src/sim/game.ts';
 import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
-import { BUILD_REACH, cancelJob, checkPlacement, jobProgress, markDemolish, markUpgrade, placeGhost, STRUCTURES, SUPPLY_RANGE, supplier, upgradeBlock } from '../src/sim/structures.ts';
+import { BUILD_REACH, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { createShip, shipSpeed, stepShip, topSpeed } from '../src/sim/ship.ts';
 import { collideShip, getHarbor, HOME, islandInCell, islandRadius, nearIsland, onLand } from '../src/sim/islands.ts';
 
 const STEP = 1 / 60;
 /** The harbours of a world where nothing has been built, for checks that sail a ship with no world round it. */
 const HOME_ONLY = [HOME.harbor];
+
+/** How far a storehouse reaches. */
+const STOREHOUSE_RANGE = kindDef('storehouse').supply!.range;
+
+/** Leave a ghost, and hand it back readable flat. */
+const placeGhost = (...args: Parameters<typeof place>) => {
+  const e = place(...args);
+  return e && flatBuilding(e);
+};
 
 /** A kind of creature laid out flat, as the checks read one. */
 function flatKind(id: 'crab' | 'boar' | 'gull') {
@@ -992,14 +1001,14 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const c = g.character;
     const near = checkPlacement(g, 'chest', c.x - 3, c.y - 3, c);
     const far = checkPlacement(g, 'chest', c.x - 3, c.y - 12, c);
-    const before = g.structures.length;
+    const before = structuresOf(g).length;
     applyCommand(g, g.local, { c: 'place', kind: 'chest', x: c.x - 3, y: c.y - 12 });
-    const refused = g.structures.length === before;
+    const refused = structuresOf(g).length === before;
     applyCommand(g, g.local, { c: 'place', kind: 'chest', x: c.x - 3, y: c.y - 3 });
     // The home pier's own shore is spoken for, so try the harbour's reach on the east shore: from here it is far off.
     const harbour = checkPlacement(g, 'harbor-small', east.x, east.y, c);
     const onTheSpot = checkPlacement(g, 'harbor-small', east.x, east.y, { x: east.x - 3, y: east.y });
-    check('a structure can only be set out within reach of whoever places it', near.ok && !far.ok && far.reason === 'Too far away' && refused && g.structures.length === before + 1 && !harbour.ok && onTheSpot.ok, `${BUILD_REACH} m reach: chest 4 m off ${near.ok ? 'allowed' : 'refused'}, 12 m off "${far.reason}"; harbour across the island "${harbour.reason}", from its own shore ${onTheSpot.ok ? 'allowed' : 'refused'}`);
+    check('a structure can only be set out within reach of whoever places it', near.ok && !far.ok && far.reason === 'Too far away' && refused && structuresOf(g).length === before + 1 && !harbour.ok && onTheSpot.ok, `${BUILD_REACH} m reach: chest 4 m off ${near.ok ? 'allowed' : 'refused'}, 12 m off "${far.reason}"; harbour across the island "${harbour.reason}", from its own shore ${onTheSpot.ok ? 'allowed' : 'refused'}`);
   }
 
   // Placing is free and leaves a ghost; the moored ship's crew builds it from the hold.
@@ -1065,14 +1074,14 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const why = markUpgrade(s);
     run(g, 8);
     const big = getHarbor(g.harbors, s.id);
-    check('upgrading costs the difference and keeps moored ships in place', why === '' && s.kind === 'harbor-large' && s.upgrade === null && big?.berths.length === 4 && count(g, 'timber') === 4 && count(g, 'iron') === 2 && g.player.mooring?.berth === berth && Math.hypot(g.player.x - lying.x, g.player.y - lying.y) < 1e-6 && upgradeBlock(s) !== '', `now a ${STRUCTURES[s.kind].name} with ${big?.berths.length} berths; hold ${count(g, 'timber')} timber, ${count(g, 'iron')} iron`);
+    check('upgrading costs the difference and keeps moored ships in place', why === '' && s.kind === 'harbor-large' && s.upgrade === null && big?.berths.length === 4 && count(g, 'timber') === 4 && count(g, 'iron') === 2 && g.player.mooring?.berth === berth && Math.hypot(g.player.x - lying.x, g.player.y - lying.y) < 1e-6 && upgradeBlock(s) !== '', `now a ${kindDef(s.kind).name} with ${big?.berths.length} berths; hold ${count(g, 'timber')} timber, ${count(g, 'iron')} iron`);
 
     // Take it down: not while a ship is moored; afterwards the materials come back.
     const refused = markDemolish(g, s);
     castOff(g.player);
     const allowed = markDemolish(g, s);
     run(g, 1);
-    check('removing a structure returns its materials, but not from under a moored ship', refused !== '' && allowed === '' && !g.structures.includes(s) && g.harbors.length === 1 && getHarbor(g.harbors, s.id) === undefined && count(g, 'timber') === 24 && count(g, 'iron') === 8, `first try: "${refused}"; then removed, hold back to ${count(g, 'timber')} timber, ${count(g, 'iron')} iron`);
+    check('removing a structure returns its materials, but not from under a moored ship', refused !== '' && allowed === '' && !structuresOf(g).includes(s) && g.harbors.length === 1 && getHarbor(g.harbors, s.id) === undefined && count(g, 'timber') === 24 && count(g, 'iron') === 8, `first try: "${refused}"; then removed, hold back to ${count(g, 'timber')} timber, ${count(g, 'iron')} iron`);
   }
 
   // Cancelling a half-supplied ghost gives back what was delivered.
@@ -1084,9 +1093,9 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const part = jobProgress(s);
     const inHold = count(g, 'timber') + count(g, 'iron');
     cancelJob(g, s);
-    check('cancelling a ghost returns what was delivered', part > 0 && part < 1 && inHold < 32 && !g.structures.includes(s) && count(g, 'timber') === 24 && count(g, 'iron') === 8, `${Math.round(part * 100)}% supplied when cancelled; hold restored`);
+    check('cancelling a ghost returns what was delivered', part > 0 && part < 1 && inHold < 32 && !structuresOf(g).includes(s) && count(g, 'timber') === 24 && count(g, 'iron') === 8, `${Math.round(part * 100)}% supplied when cancelled; hold restored`);
     const g2 = soloGame();
-    check('a new game starts with only the home harbour', g2.harbors.length === 1 && g2.structures.length === 1 && g2.structures[0].fixed === true && demolishBlock(g2, g2.structures[0]) !== '', `${g2.harbors.length} harbour`);
+    check('a new game starts with only the home harbour', g2.harbors.length === 1 && structuresOf(g2).length === 1 && structuresOf(g2)[0].fixed === true && demolishBlock(g2, structuresOf(g2)[0]) !== '', `${g2.harbors.length} harbour`);
   }
 }
 
@@ -1151,7 +1160,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   dropItems(g, c.x + 3, c.y - 3, 'tusk', 1, 0);
   const d = drops(g)[drops(g).length - 1];
   const chest = placeGhost(g, 'chest', 340, 460)!;
-  const home = g.structures[0];
+  const home = structuresOf(g)[0];
 
   // One call finds whatever is at a point, whatever kind it is.
   const picks = [pickAt(g, m.x, m.y), pickAt(g, d.x, d.y), pickAt(g, enemy.x, enemy.y), pickAt(g, g.player.x, g.player.y), pickAt(g, chest.x, chest.y), pickAt(g, HOME.pier.x1, HOME.pier.y1 - 2), pickAt(g, c.x - 20, c.y - 20)];
@@ -1169,9 +1178,9 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const ghostActs = inspect(g, picks[4]!, g.local)!.actions.map((a) => a.id).join(',');
   const homeActs = inspect(g, picks[5]!, g.local)!.actions;
   const result = act(g, picks[4]!, 'cancel', g.local);
-  const gone = inspect(g, picks[4]!, g.local) === null && !g.structures.includes(chest);
+  const gone = inspect(g, picks[4]!, g.local) === null && !structuresOf(g).includes(chest);
   const refused = act(g, picks[5]!, 'remove', g.local);
-  check('actions come as data and are carried out by id; ones not on offer do nothing', ghostActs === 'cancel' && result.deselect === true && gone && homeActs.some((a) => a.id === 'remove' && !a.enabled) && refused.deselect === undefined && g.structures.includes(home) && !home.demolish, `ghost offers: ${ghostActs}; home harbour: "${homeActs.find((a) => a.id === 'remove')?.label}"`);
+  check('actions come as data and are carried out by id; ones not on offer do nothing', ghostActs === 'cancel' && result.deselect === true && gone && homeActs.some((a) => a.id === 'remove' && !a.enabled) && refused.deselect === undefined && structuresOf(g).includes(home) && !home.demolish, `ghost offers: ${ghostActs}; home harbour: "${homeActs.find((a) => a.id === 'remove')?.label}"`);
 
   // A storehouse offers to open only when you stand at it, and opening is handed back to the client.
   const house = placeGhost(g, 'storehouse', 350, 440)!;
@@ -1268,7 +1277,8 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   check('she can board any ship of hers, and the one she boards is the one she sails', stranger === null && offered === 'board' && took && shipSpeed(sloop) > 3 && sloop.heading !== h0 && shipSpeed(brig) < 0.2 && Math.hypot(brig.x - brigAt.x, brig.y - brigAt.y) < 1, `beside a stranger: ${stranger}; beside her sloop: ${offered}; sloop at ${shipSpeed(sloop).toFixed(1)} m/s, brig at ${shipSpeed(brig).toFixed(2)} m/s`);
 
   // She is told what is in every hold of hers, and each ship says whose it is.
-  const seenWorld = decode(JSON.parse(JSON.stringify(encode(g, me, 1, 0, [], true))), g.structures);
+  const sent = JSON.parse(JSON.stringify(encode(g, me, 1, 0, [], true)));
+  const seenWorld = decode(sent, sent.buildings);
   const seen = seenBy(seenWorld, playerById(seenWorld, me.id)!);
   const far = inspect(g, { kind: 'ship', id: brig.id }, g.local)!;
   check('both ships are hers on the wire and in the detail view, cargo and all', seen.local.ship.id === sloop.id && seen.ships.filter((s) => s.owner === me.id).length === 2 && seen.ships.find((s) => s.id === brig.id)!.hold.items.timber === 5 && seen.player.hold.items.rum === 2 && far.info.title.startsWith('Your ship') && far.info.lines.some((l) => l.t === 'text' && l.left === 'Timber') && far.info.lines.some((l) => l.t === 'text' && l.right === 'Nobody aboard'), `${far.info.title}; brig's timber as seen over the wire: ${seen.ships.find((s) => s.id === brig.id)!.hold.items.timber}`);

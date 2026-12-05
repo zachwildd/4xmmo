@@ -4,8 +4,8 @@ import type { GameEvent, World } from './sim/game.ts';
 import { inspect } from './sim/inspect.ts';
 import type { Ref } from './sim/inspect.ts';
 import { clamp } from './sim/math.ts';
-import { nearContainer } from './sim/structures.ts';
-import type { StructureKind } from './sim/structures.ts';
+import { nearContainer } from './sim/components/storage.ts';
+import type { KindId } from './sim/kinds.ts';
 import type { Hand, HoldKey, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
@@ -139,7 +139,7 @@ export function takeInHand(s: State, hand: Hand): State {
 }
 
 /** Choose what the hammer builds, which puts its list away. */
-export function pickPiece(s: State, piece: StructureKind): State {
+export function pickPiece(s: State, piece: KindId): State {
   return { ...s, piece, menu: false };
 }
 

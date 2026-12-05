@@ -2,7 +2,9 @@ import type { BuildView } from '../../build.ts';
 import type { Player, World } from '../../sim/game.ts';
 import type { Ship } from '../../sim/ship.ts';
 import { TAU } from '../../sim/math.ts';
-import { STRUCTURES, SUPPLY_RANGE, supplier } from '../../sim/structures.ts';
+import { buildings } from '../../sim/components/building.ts';
+import { SUPPLY_RANGE, supplier } from '../../sim/components/supply.ts';
+import { kindDef } from '../../sim/kinds.ts';
 import type { ThrowView } from '../../view.ts';
 import type { Frame } from '../frame.ts';
 import { drawGhost } from './construction.ts';
@@ -58,8 +60,9 @@ export function drawSupplyRanges(f: Frame, world: World, ship: Ship, build: Buil
     ctx.stroke();
   }
   ctx.strokeStyle = 'rgba(216, 169, 58, 0.6)';
-  const reach: { x: number; y: number; r: number }[] = world.structures.filter((s) => STRUCTURES[s.kind].supplyRange).map((s) => ({ x: s.x, y: s.y, r: STRUCTURES[s.kind].supplyRange! }));
-  if (STRUCTURES[build.piece].supplyRange) reach.push({ x: build.placement.x, y: build.placement.y, r: STRUCTURES[build.piece].supplyRange! });
+  const reach: { x: number; y: number; r: number }[] = [...buildings(world)].filter((s) => kindDef(s.kind).supply).map((s) => ({ x: s.pos.x, y: s.pos.y, r: kindDef(s.kind).supply!.range }));
+  const range = kindDef(build.piece).supply?.range;
+  if (range) reach.push({ x: build.placement.x, y: build.placement.y, r: range });
   for (const c of reach) {
     ctx.beginPath();
     ctx.arc(c.x, c.y, c.r, 0, TAU);

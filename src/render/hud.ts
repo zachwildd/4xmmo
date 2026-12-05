@@ -11,9 +11,12 @@ import { buildView, drawDetailView, holdFraction } from '../view.ts';
 import type { DetailView } from '../view.ts';
 import { TOAST_MS } from '../toasts.ts';
 import type { Toast } from '../toasts.ts';
-import { BUILDABLE, costEntries, hasJob, sources, STRUCTURES, SUPPLY_RANGE } from '../sim/structures.ts';
-import { counterpart, nearContainer } from '../sim/structures.ts';
-import type { Cost, Structure } from '../sim/structures.ts';
+import { BUILDABLE, buildings, costEntries, hasJob } from '../sim/components/building.ts';
+import type { Cost } from '../sim/components/building.ts';
+import { counterpart, nearContainer } from '../sim/components/storage.ts';
+import type { Container } from '../sim/components/storage.ts';
+import { sources, SUPPLY_RANGE } from '../sim/components/supply.ts';
+import { kindDef } from '../sim/kinds.ts';
 import { action as keyAction, holdAction } from '../sim/game.ts';
 import type { Tone } from '../sim/inspect.ts';
 import { dockCheck, freeBerths } from '../sim/harbor.ts';
@@ -105,7 +108,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   else if (action && action !== 'leave-helm') drawPrompt(ctx, w / 2, h - 72, 'F', ACTION_LABEL[action]);
 
   const box = !c.aboard ? nearContainer(world, me) : null;
-  if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 72, 'F', `Open ${STRUCTURES[box.kind].name.toLowerCase()}`);
+  if (box && !container && !(action && action !== 'leave-helm')) drawPrompt(ctx, w / 2, h - 72, 'F', `Open ${kindDef(box.kind).name.toLowerCase()}`);
   // The panels say where their buttons are as they draw them.
   const buttons: Button[] = [];
   if (detail) drawDetail(ctx, 16, 60, detail, container === null, buttons);
@@ -330,11 +333,11 @@ function drawFootPanel(
 // what the container holds. Click a row to move one across, shift-click to move
 // the whole stack, or use the buttons to move everything.
 
-function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, world: World, me: Player, s: Structure, buttons: Button[]): void {
+function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, world: World, me: Player, s: Container, buttons: Button[]): void {
   const other = counterpart(world, s, me);
   const sides = [
-    { name: other.name, storage: other.storage, to: s.storage! },
-    { name: STRUCTURES[s.kind].name, storage: s.storage!, to: other.storage },
+    { name: other.name, storage: other.storage, to: s.storage },
+    { name: kindDef(s.kind).name, storage: s.storage, to: other.storage },
   ];
   const COL = 250;
   const ROW = 26;
@@ -490,11 +493,11 @@ function costText(cost: Cost): string {
 
 /** One line on the state of construction: how many jobs are waiting, and on what. */
 function drawJobs(ctx: CanvasRenderingContext2D, cx: number, cy: number, world: World): void {
-  const jobs = world.structures.filter(hasJob);
+  const jobs = [...buildings(world)].filter(hasJob);
   if (!jobs.length) return;
-  const served = jobs.filter((s) => sources(world, s, s.demolish ? s : null).length > 0);
-  const missing = served.find((s) => s.missing)?.missing;
-  const working = served.some((s) => s.demolish || !s.missing);
+  const served = jobs.filter((s) => sources(world, s.pos, s.building.demolish ? s : null).length > 0);
+  const missing = served.find((s) => s.building.missing)?.building.missing;
+  const working = served.some((s) => s.building.demolish || !s.building.missing);
   const n = `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'}`;
   let text = `Crew at work · ${n} planned`;
   let color = TEXT;
@@ -565,10 +568,10 @@ function drawHammer(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Ca
     ctx.fill();
     ctx.fillStyle = TEXT;
     ctx.font = `700 13px ${FONT}`;
-    ctx.fillText(STRUCTURES[kind].name, x + PAD + 12, ry + 13);
+    ctx.fillText(kindDef(kind).name, x + PAD + 12, ry + 13);
     ctx.fillStyle = on ? TEXT : DIM;
     ctx.font = `11px ${FONT}`;
-    ctx.fillText(costText(STRUCTURES[kind].cost), x + PAD + 12, ry + 29);
+    ctx.fillText(costText(kindDef(kind).building!.cost), x + PAD + 12, ry + 29);
     buttons.push({ x: x + PAD, y: ry, w: W - PAD * 2, h: ROW - 6, press: { do: 'pick-piece', piece: kind } });
   });
 }

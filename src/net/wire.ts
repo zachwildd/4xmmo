@@ -8,8 +8,7 @@ import type { Game, GameEvent, Player, World } from '../sim/game.ts';
 import type { Storage } from '../sim/items.ts';
 import { wrapAngle } from '../sim/math.ts';
 import type { Ship } from '../sim/ship.ts';
-import { harborsOf } from '../sim/structures.ts';
-import type { Structure } from '../sim/structures.ts';
+import { harborsOf } from '../sim/components/pier.ts';
 import type { Harbor } from '../sim/islands.ts';
 
 // What travels between the server and a client, and how a client turns it back
@@ -18,7 +17,7 @@ import type { Harbor } from '../sim/islands.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -79,7 +78,7 @@ export interface Snapshot {
   /** The entities, each with the components this player may be shown (see PUBLIC and OWNER). */
   entities: Entity[];
   /** Sent only when something built or planned has changed; otherwise keep what you have. */
-  structures?: Structure[];
+  buildings?: Entity[];
   /** What is in the hold of each ship of yours, by ship id. Nobody is told what is in anyone else's. */
   holds: Record<number, Storage>;
   /** What has happened since the last snapshot. */
@@ -99,7 +98,7 @@ const CLASSES: Record<string, ShipClass> = Object.fromEntries(ENEMY_CLASSES.map(
 // A new kind needs nothing added. A new component is put in one of these lists, or in neither.
 
 /** Components everyone may be shown. */
-const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'stack', 'cannonball', 'bullet', 'creature'];
+const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'stack', 'storage', 'cannonball', 'bullet', 'creature', 'building'];
 /** Components shown only to the player the entity belongs to. */
 const OWNER: Component[] = [];
 // A component in neither list is the server's own, and is never sent.
@@ -117,7 +116,7 @@ function shown(e: Entity, who: Player): Entity {
 }
 
 /** The world as one player may see it. */
-export function encode(game: Game, who: Player, tick: number, ack: number, events: GameEvent[], withStructures: boolean): Snapshot {
+export function encode(game: Game, who: Player, tick: number, ack: number, events: GameEvent[], withBuildings: boolean): Snapshot {
   return {
     t: 'snap',
     tick,
@@ -126,8 +125,8 @@ export function encode(game: Game, who: Player, tick: number, ack: number, event
     ack,
     players: game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, character: p.character })),
     ships: game.ships.map(({ hold: _hold, ...s }) => ({ ...s, cls: s.cls.name })),
-    entities: [...each(game)].map((e) => shown(e, who)),
-    structures: withStructures ? game.structures : undefined,
+    entities: [...each(game)].filter((e) => !e.building).map((e) => shown(e, who)),
+    buildings: withBuildings ? [...each(game, 'building')].map((e) => shown(e, who)) : undefined,
     holds: Object.fromEntries(game.ships.filter((s) => s.owner === who.id).map((s) => [s.id, s.hold])),
     events,
   };
@@ -140,9 +139,10 @@ export function toText(msg: ServerMessage): string {
 
 /**
  * Rebuild the world for a client to draw and ask questions of. Who the client is in it is `snap.you`.
- * The harbours follow from the structures; a caller that already has them worked out can hand them in.
+ * What is built is sent only when it changes, so the caller hands in the buildings it last had. The
+ * harbours follow from them; a caller that already has them worked out can hand them in too.
  */
-export function decode(snap: Snapshot, structures: Structure[], harbors: Harbor[] = harborsOf(structures)): World {
+export function decode(snap: Snapshot, buildings: Entity[], harbors: Harbor[] = harborsOf(buildings)): World {
   const ships: Ship[] = snap.ships.map((w) => {
     const cls = CLASSES[w.cls] ?? ENEMY_CLASSES[0];
     return { ...w, cls, hold: { capacity: cls.holdCapacity, items: {} } };
@@ -154,8 +154,7 @@ export function decode(snap: Snapshot, structures: Structure[], harbors: Harbor[
     time: snap.time,
     players,
     ships,
-    entities: snap.entities,
-    structures,
+    entities: [...buildings, ...snap.entities],
     harbors,
   };
 }

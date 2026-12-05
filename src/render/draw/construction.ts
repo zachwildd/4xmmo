@@ -1,8 +1,11 @@
 import { berthTaken } from '../../sim/harbor.ts';
 import { TAU } from '../../sim/math.ts';
 import type { Ship } from '../../sim/ship.ts';
-import { harborOf, hasJob, jobProgress, STRUCTURES } from '../../sim/structures.ts';
-import type { Structure, StructureKind } from '../../sim/structures.ts';
+import { hasJob, jobProgress } from '../../sim/components/building.ts';
+import type { BuildingEntity } from '../../sim/components/building.ts';
+import { harborAt } from '../../sim/components/pier.ts';
+import { kindDef } from '../../sim/kinds.ts';
+import type { KindId } from '../../sim/kinds.ts';
 import type { Harbor, Pier } from '../../sim/islands.ts';
 import type { Frame } from '../frame.ts';
 
@@ -12,19 +15,19 @@ import type { Frame } from '../frame.ts';
 const GHOST = { plan: '110, 190, 255', ok: '130, 235, 140', bad: '255, 100, 90' };
 
 /** A plan of a structure: translucent, and coloured by what it is telling you. */
-export function drawGhost(f: Frame, kind: StructureKind, at: { x: number; y: number; rot: number }, tone: keyof typeof GHOST = 'plan'): void {
+export function drawGhost(f: Frame, kind: KindId, at: { x: number; y: number; rot: number }, tone: keyof typeof GHOST = 'plan'): void {
   const { ctx } = f;
   const rgb = GHOST[tone];
   ctx.fillStyle = `rgba(${rgb}, 0.35)`;
   ctx.strokeStyle = `rgba(${rgb}, 0.9)`;
-  if (STRUCTURES[kind].site === 'land') {
-    const [w, h] = STRUCTURES[kind].size ?? [1.2, 0.9];
+  if (kindDef(kind).building!.site === 'land') {
+    const [w, h] = kindDef(kind).footprint?.size ?? [1.2, 0.9];
     ctx.lineWidth = Math.max(0.08, w * 0.03);
     ctx.fillRect(at.x - w / 2, at.y - h / 2, w, h);
     ctx.strokeRect(at.x - w / 2, at.y - h / 2, w, h);
     return;
   }
-  const h = harborOf({ id: -1, kind, x: at.x, y: at.y, rot: at.rot } as Structure);
+  const h = harborAt(kind, at.x, at.y, at.rot);
   if (!h) return;
   const p = h.pier;
   const len = Math.hypot(p.x1 - p.x0, p.y1 - p.y0);
@@ -48,17 +51,20 @@ export function drawGhost(f: Frame, kind: StructureKind, at: { x: number; y: num
 }
 
 /** A planned harbour, or the bigger harbour an upgrade will make. These lie under the real piers. */
-export function drawHarborPlan(f: Frame, s: Structure): void {
-  if (STRUCTURES[s.kind].site === 'shore' && (!s.built || s.upgrade)) drawGhost(f, s.upgrade ?? s.kind, s);
+export function drawHarborPlan(f: Frame, e: BuildingEntity): void {
+  const { built, upgrade } = e.building;
+  if (kindDef(e.kind).building!.site === 'shore' && (!built || upgrade)) drawGhost(f, upgrade ?? e.kind, { ...e.pos, rot: e.heading });
 }
 
 /** A chest (built or planned), and the marks and progress of any job on a structure. */
-export function drawStructure(f: Frame, s: Structure): void {
+export function drawStructure(f: Frame, e: BuildingEntity): void {
   const { ctx, zoom } = f;
-  const land = STRUCTURES[s.kind].site === 'land';
-  const [sw, sh] = STRUCTURES[s.kind].size ?? [1.2, 0.9];
+  /** The building laid out flat, as the painting below reads it. */
+  const s = { kind: e.kind, x: e.pos.x, y: e.pos.y, rot: e.heading, ...e.building };
+  const land = kindDef(s.kind).building!.site === 'land';
+  const [sw, sh] = kindDef(s.kind).footprint?.size ?? [1.2, 0.9];
   if (land && !s.built) drawGhost(f, s.kind, s);
-  else if (land && STRUCTURES[s.kind].supplyRange) {
+  else if (land && kindDef(s.kind).supply) {
     // A storehouse: a long shed with a pitched roof and a wide door, bigger tiers gaining roof bands.
     if (s.upgrade) drawGhost(f, s.upgrade, { x: s.x, y: s.y, rot: 0 });
     const x = s.x - sw / 2;
@@ -102,7 +108,7 @@ export function drawStructure(f: Frame, s: Structure): void {
     ctx.fillStyle = '#d8a93a';
     ctx.fillRect(s.x - 0.1, s.y - 0.16, 0.2, 0.26);
   }
-  if (!hasJob(s)) return;
+  if (!hasJob(e)) return;
   // Marks sit at a readable size whatever the zoom.
   const u = Math.max(0.5, 9 / zoom);
   const my = s.y - (land ? sh / 2 + 0.45 : 0) - u * 0.9;
@@ -123,7 +129,7 @@ export function drawStructure(f: Frame, s: Structure): void {
   ctx.fillStyle = 'rgba(8, 24, 36, 0.75)';
   ctx.fillRect(s.x - w / 2 - u * 0.06, my - u * 0.06, w + u * 0.12, u * 0.37);
   ctx.fillStyle = s.upgrade ? '#8fe38a' : '#6ebeff';
-  ctx.fillRect(s.x - w / 2, my, w * jobProgress(s), u * 0.25);
+  ctx.fillRect(s.x - w / 2, my, w * jobProgress(e), u * 0.25);
 }
 
 /** Each berth: a dashed outline on the water for a free slot, and bollards on the pier edge. */

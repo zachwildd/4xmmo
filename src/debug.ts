@@ -1,6 +1,6 @@
 import { fixZoom, openContainer, pickPiece, pinPointer, select, showMenu, takeInHand } from './actions.ts';
-import { BUILDABLE } from './sim/structures.ts';
-import type { StructureKind } from './sim/structures.ts';
+import { BUILDABLE } from './sim/components/building.ts';
+import type { KindId } from './sim/kinds.ts';
 import { soundCheck } from './audio/sound.ts';
 import type { State } from './state.ts';
 import { pick } from './view.ts';
@@ -41,7 +41,7 @@ export function debugJoin(s: State, params: URLSearchParams): State {
   // &build=<piece> starts with the hammer in hand, set to build that piece. With it or &grenade, &cursor=x,y puts the cursor at a world point.
   if (params.has('build')) {
     s = takeInHand(s, 'hammer');
-    if (BUILDABLE.includes(params.get('build') as StructureKind)) s = pickPiece(s, params.get('build') as StructureKind);
+    if (BUILDABLE.includes(params.get('build') as KindId)) s = pickPiece(s, params.get('build') as KindId);
   }
   // &menu=1 opens the hammer's list of pieces.
   if (params.has('menu')) s = showMenu(s, true);

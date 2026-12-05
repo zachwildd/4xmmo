@@ -7,8 +7,9 @@ import type { Game, Player } from './game.ts';
 import { act } from './inspect.ts';
 import type { Ref } from './inspect.ts';
 import { SAIL_NOTCHES } from './ship.ts';
-import { BUILDABLE, cancelJob, counterpart, hasJob, markDemolish, markUpgrade, nearContainer, placeGhost } from './structures.ts';
-import type { StructureKind } from './structures.ts';
+import { BUILDABLE, buildings, cancelJob, hasJob, markDemolish, markUpgrade, placeGhost } from './components/building.ts';
+import { counterpart, nearContainer } from './components/storage.ts';
+import type { KindId } from './kinds.ts';
 
 // Commands: everything a player can do besides holding the controls. A client
 // sends them to the server, which applies them here on that player's behalf.
@@ -23,7 +24,7 @@ export type Command =
   | { c: 'hold' }
   /** Throw a grenade at a spot in the world. */
   | { c: 'throw'; x: number; y: number }
-  | { c: 'place'; kind: StructureKind; x: number; y: number }
+  | { c: 'place'; kind: KindId; x: number; y: number }
   | { c: 'upgrade' | 'demolish' | 'cancel'; id: number }
   /** One of the actions the detail view offered on something. */
   | { c: 'act'; ref: Ref; id: string }
@@ -73,12 +74,12 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       if (num(cmd.x) && num(cmd.y)) throwGrenade(game, who, cmd.x, cmd.y);
       return;
     case 'place':
-      if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as StructureKind)) placeGhost(game, cmd.kind as StructureKind, cmd.x, cmd.y, who.character);
+      if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as KindId)) placeGhost(game, cmd.kind as KindId, cmd.x, cmd.y, who.character);
       return;
     case 'upgrade':
     case 'demolish':
     case 'cancel': {
-      const s = game.structures.find((o) => o.id === cmd.id);
+      const s = [...buildings(game)].find((o) => o.id === cmd.id);
       if (!s) return;
       if (cmd.c === 'upgrade') markUpgrade(s);
       else if (cmd.c === 'demolish') markDemolish(game, s);

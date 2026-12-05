@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import pg from 'pg';
 import type { ItemId } from '../src/sim/items.ts';
-import type { Structure } from '../src/sim/structures.ts';
+import type { Entity } from '../src/sim/entities.ts';
+import type { KindId } from '../src/sim/kinds.ts';
 
 // What outlives a server restart, and where it is kept. The game runs from
 // memory; this is read when the server starts and when someone signs in, and
@@ -41,7 +42,38 @@ function upgrade(state: unknown): SavedPlayer | null {
 /** The parts of the world that players have changed. */
 export interface SavedWorld {
   nextId: number;
-  structures: Structure[];
+  /** Everything built or planned, as entities. */
+  buildings: Entity[];
+}
+
+/** A building as it was saved before buildings were entities. */
+interface OldStructure {
+  id: number;
+  kind: KindId;
+  x: number;
+  y: number;
+  rot: number;
+  built: boolean;
+  delivered: Partial<Record<ItemId, number>>;
+  upgrade: KindId | null;
+  demolish: boolean;
+  missing: ItemId | null;
+  storage: Entity['storage'] | null;
+  fixed?: boolean;
+}
+
+/** A world saved when what was built was kept as a list of structures is read as the same buildings. */
+function upgradeWorld(data: unknown): SavedWorld | null {
+  if (!data) return null;
+  const w = data as Partial<SavedWorld> & { structures?: OldStructure[] };
+  if (w.buildings) return w as SavedWorld;
+  const buildings = (w.structures ?? []).map((s): Entity => {
+    const e: Entity = { id: s.id, kind: s.kind, pos: { x: s.x, y: s.y }, heading: s.rot, building: { built: s.built, delivered: s.delivered, upgrade: s.upgrade, demolish: s.demolish, missing: s.missing } };
+    if (s.fixed) e.building!.fixed = true;
+    if (s.storage) e.storage = s.storage;
+    return e;
+  });
+  return { nextId: w.nextId ?? 1, buildings };
 }
 
 export interface Account {
@@ -66,7 +98,7 @@ const fingerprint = (token: string) => createHash('sha256').update(token).digest
 /** Forgets everything when the process ends. For tests. */
 export class MemoryStore implements Store {
   private accounts = new Map<string, Account>();
-  private world: SavedWorld | null = null;
+  private world: unknown = null;
   async init(): Promise<void> {}
   async account(token: string, name: string): Promise<Account> {
     const key = fingerprint(token);
@@ -78,9 +110,10 @@ export class MemoryStore implements Store {
     for (const a of this.accounts.values()) if (a.id === id) a.state = structuredClone(state);
   }
   async loadWorld(): Promise<SavedWorld | null> {
-    return this.world;
+    return upgradeWorld(this.world);
   }
-  async saveWorld(world: SavedWorld): Promise<void> {
+  /** Kept as whatever it was given, so a check can hand it a world in an old form. */
+  async saveWorld(world: unknown): Promise<void> {
     this.world = structuredClone(world);
   }
   async close(): Promise<void> {}
@@ -126,7 +159,7 @@ export class PostgresStore implements Store {
 
   async loadWorld(): Promise<SavedWorld | null> {
     const r = await this.pool.query("SELECT data FROM world WHERE key = 'main'");
-    return r.rows[0]?.data ?? null;
+    return upgradeWorld(r.rows[0]?.data);
   }
 
   async saveWorld(world: SavedWorld): Promise<void> {

@@ -1,16 +1,22 @@
 import type { BodyDef } from './components/body.ts';
+import type { BuildingDef } from './components/building.ts';
 import type { BurstDef } from './components/burst.ts';
 import type { CannonballDef } from './components/cannonball.ts';
 import type { CreatureDef } from './components/creature.ts';
 import type { DriftDef } from './components/drift.ts';
+import type { FootprintDef } from './components/footprint.ts';
 import type { HealthDef } from './components/health.ts';
 import type { LootDef } from './components/loot.ts';
+import type { PierDef } from './components/pier.ts';
+import type { StorageDef } from './components/storage.ts';
+import type { SupplyDef } from './components/supply.ts';
 import type { StackDef } from './components/stack.ts';
 import type { Entity } from './entities.ts';
 import { each } from './entities.ts';
 import type { Component, With } from './entities.ts';
 import type { World } from './game.ts';
 import { ITEMS } from './items.ts';
+import { BUILDINGS } from './kinds/buildings.ts';
 import { CREATURES } from './kinds/creatures.ts';
 import { DROPS } from './kinds/drops.ts';
 import { PROJECTILES } from './kinds/projectiles.ts';
@@ -20,7 +26,7 @@ import { PROJECTILES } from './kinds/projectiles.ts';
 // A new kind is a new row in one of the tables in kinds/; no rule needs to change for it.
 
 /** Which painter draws it, on the client. Nothing else about how a kind looks is kept here. */
-export type Family = 'drop' | 'cannonball' | 'shot' | 'grenade' | 'creature';
+export type Family = 'drop' | 'cannonball' | 'shot' | 'grenade' | 'creature' | 'building';
 
 export interface KindDef {
   /** What to call one of them. */
@@ -29,17 +35,22 @@ export interface KindDef {
 
   // One optional field for each component that has numbers. Each is described in its own file in components/.
   body?: BodyDef;
+  building?: BuildingDef;
   burst?: BurstDef;
   cannonball?: CannonballDef;
   creature?: CreatureDef;
   drift?: DriftDef;
+  footprint?: FootprintDef;
   health?: HealthDef;
   loot?: LootDef;
+  pier?: PierDef;
+  storage?: StorageDef;
+  supply?: SupplyDef;
   stack?: StackDef;
 }
 
 /** Every kind there is, by id. */
-export const KINDS = { ...DROPS, ...PROJECTILES, ...CREATURES } satisfies Record<string, KindDef>;
+export const KINDS = { ...DROPS, ...PROJECTILES, ...CREATURES, ...BUILDINGS } satisfies Record<string, KindDef>;
 export type KindId = keyof typeof KINDS;
 
 /** A kind, by id, as any kind: every component it might have is there to ask for. */
@@ -89,6 +100,21 @@ export function checkKinds(): string[] {
       if (!(roll.chance > 0 && roll.chance <= 1)) say(`loot of ${roll.item}: chance must be more than 0 and at most 1`);
       if (!(Number.isInteger(roll.min) && Number.isInteger(roll.max) && roll.min >= 1 && roll.max >= roll.min)) say(`loot of ${roll.item}: min and max must be whole numbers, 1 or more, min no more than max`);
     }
+    if (kind.building) {
+      const { cost, site, upgradeTo } = kind.building;
+      for (const [item, n] of Object.entries(cost)) {
+        if (!(item in ITEMS)) say(`building.cost names an item that does not exist: ${item}`);
+        if (!(Number.isInteger(n) && n! >= 1)) say(`building.cost of ${item} must be a whole number, 1 or more`);
+      }
+      if (site === 'shore' && !kind.pier) say('a building on a shore needs a pier');
+      if (site === 'land' && !kind.footprint) say('a building on land needs a footprint');
+      const to = upgradeTo === undefined ? undefined : (KINDS as Record<string, KindDef>)[upgradeTo];
+      if (upgradeTo !== undefined && !to?.building) say(`building.upgradeTo names a kind that is not a building: ${upgradeTo}`);
+      else if (to && to.building!.site !== site) say(`building.upgradeTo names a kind that stands somewhere else: ${upgradeTo}`);
+    }
+    if (kind.storage && !(kind.storage.capacity > 0)) say('storage.capacity must be more than 0');
+    if (kind.supply && !(kind.supply.range > 0)) say('supply.range must be more than 0');
+    if (kind.footprint && !(kind.footprint.radius > 0 && kind.footprint.size.every((n) => n > 0))) say('footprint.size and footprint.radius must be more than 0');
     if (kind.burst && !(kind.burst.radius > 0 && kind.burst.damage > 0)) say('burst.radius and burst.damage must be more than 0');
     if (kind.cannonball && !(kind.cannonball.damage > 0)) say('cannonball.damage must be more than 0');
     if (kind.drift && !(kind.drift.drag >= 0)) say('drift.drag must be 0 or more');

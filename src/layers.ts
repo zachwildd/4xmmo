@@ -2,7 +2,7 @@ import { attack, closeContainer, openContainer, select, showMenu, startHold, tak
 import { step } from './orders.ts';
 import type { Order, Step } from './orders.ts';
 import { action as keyAction } from './sim/game.ts';
-import { nearContainer } from './sim/structures.ts';
+import { nearContainer } from './sim/components/storage.ts';
 import type { Hand, State } from './state.ts';
 import { handsFree, hasGrenade, pick, planAt, pointerWorld } from './view.ts';
 

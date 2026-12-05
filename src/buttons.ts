@@ -1,6 +1,6 @@
 import type { Ref } from './sim/inspect.ts';
 import type { ItemId } from './sim/items.ts';
-import type { StructureKind } from './sim/structures.ts';
+import type { KindId } from './sim/kinds.ts';
 
 // Buttons: the parts of the HUD that take a click. The HUD says where each one is and
 // what pressing it means as it draws them; main.ts keeps them from one frame to the next, and
@@ -20,7 +20,7 @@ export type Press =
   /** A panel's backing: takes the click so it does not reach the world behind. */
   | { do: 'nothing' }
   /** A piece in the hammer's list: the hammer builds that from now on. */
-  | { do: 'pick-piece'; piece: StructureKind }
+  | { do: 'pick-piece'; piece: KindId }
   /** The detail view's close button. */
   | { do: 'deselect' }
   /** One of the detail view's actions on the thing selected. */
