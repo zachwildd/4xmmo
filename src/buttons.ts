@@ -26,9 +26,9 @@ export type Press =
   /** One of the detail view's actions on the thing selected. */
   | { do: 'act'; ref: Ref; id: string }
   /** A row in an open container: moves one across, or the whole stack (`qty`) on a shift-click. `in` puts them into the container. */
-  | { do: 'move'; structure: number; dir: 'in' | 'out'; item: ItemId; qty: number }
+  | { do: 'move'; building: number; dir: 'in' | 'out'; item: ItemId; qty: number }
   /** "Store everything" or "Take everything": moves every stack that was listed when it was drawn. */
-  | { do: 'move-all'; structure: number; dir: 'in' | 'out'; stacks: { item: ItemId; qty: number }[] };
+  | { do: 'move-all'; building: number; dir: 'in' | 'out'; stacks: { item: ItemId; qty: number }[] };
 
 /** The button at a point on screen, if there is one. Later ones are drawn on top, so they come first. */
 export function buttonAt(buttons: readonly Button[], x: number, y: number): Button | null {

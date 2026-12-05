@@ -54,7 +54,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, state: State): Button[] {
   const { width: w, height: h, dpr } = state.viewport;
   /** 0..1 progress of the hold-to-jump-overboard gesture. */
   const hold = holdFraction(state, 'KeyF');
-  /** The structure the player clicked on, for the detail view. */
+  /** Whatever the player clicked on, for the detail view. */
   const detail = drawDetailView(state);
   /** With the hammer in hand: its piece where the cursor is. */
   const hammer = buildView(state);
@@ -393,7 +393,7 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, world
       ctx.fillText(ITEMS[st.id].name, x + 28, y + ROW / 2 - 1);
       ctx.textAlign = 'right';
       ctx.fillText(`${st.qty}  ${i === 0 ? '›' : '‹'}`, x + COL - 8, y + ROW / 2 - 1);
-      buttons.push({ x, y, w: COL, h: ROW - 3, press: { do: 'move', structure: s.id, dir: i === 0 ? 'in' : 'out', item: st.id, qty: st.qty } });
+      buttons.push({ x, y, w: COL, h: ROW - 3, press: { do: 'move', building: s.id, dir: i === 0 ? 'in' : 'out', item: st.id, qty: st.qty } });
     });
 
     // Move everything across.
@@ -406,7 +406,7 @@ function drawTransfer(ctx: CanvasRenderingContext2D, w: number, h: number, world
     ctx.textAlign = 'center';
     ctx.font = `600 13px ${FONT}`;
     ctx.fillText(i === 0 ? 'Store everything  ›' : '‹  Take everything', x + COL / 2, by + 14);
-    buttons.push({ x, y: by, w: COL, h: 28, press: { do: 'move-all', structure: s.id, dir: i === 0 ? 'in' : 'out', stacks: stacks.map((st) => ({ item: st.id, qty: st.qty })) } });
+    buttons.push({ x, y: by, w: COL, h: 28, press: { do: 'move-all', building: s.id, dir: i === 0 ? 'in' : 'out', stacks: stacks.map((st) => ({ item: st.id, qty: st.qty })) } });
   });
 }
 

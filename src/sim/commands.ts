@@ -29,9 +29,9 @@ export type Command =
   /** One of the actions the detail view offered on something. */
   | { c: 'act'; ref: Ref; id: string }
   /** Move items between an open container and whatever it trades with: `in` puts them into the container. */
-  | { c: 'transfer'; structure: number; item: ItemId; qty: number; dir: 'in' | 'out' };
+  | { c: 'transfer'; building: number; item: ItemId; qty: number; dir: 'in' | 'out' };
 
-const REF_KINDS = ['creature', 'drop', 'ship', 'structure'];
+const REF_KINDS = ['creature', 'drop', 'ship', 'building'];
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /**
@@ -95,7 +95,7 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
     case 'transfer': {
       // Only with the container you are standing at.
       const s = nearContainer(game, who);
-      if (!s || s.id !== cmd.structure || !s.storage) return;
+      if (!s || s.id !== cmd.building || !s.storage) return;
       if (typeof cmd.item !== 'string' || !(cmd.item in ITEMS) || !num(cmd.qty) || cmd.qty < 1) return;
       const other = counterpart(game, s, who).storage;
       const qty = Math.floor(cmd.qty);

@@ -77,9 +77,9 @@ function pressButton(s: State, shift: boolean, buttons: readonly Button[]): Step
       if (press.id === 'open') return step(openContainer(s));
       return step(s, { send: { c: 'act', ref: press.ref, id: press.id } });
     case 'move':
-      return step(s, { send: { c: 'transfer', structure: press.structure, item: press.item, qty: shift ? press.qty : 1, dir: press.dir } });
+      return step(s, { send: { c: 'transfer', building: press.building, item: press.item, qty: shift ? press.qty : 1, dir: press.dir } });
     case 'move-all':
-      return step(s, ...press.stacks.map((st) => ({ send: { c: 'transfer', structure: press.structure, item: st.item, qty: st.qty, dir: press.dir } }) as const));
+      return step(s, ...press.stacks.map((st) => ({ send: { c: 'transfer', building: press.building, item: st.item, qty: st.qty, dir: press.dir } }) as const));
   }
 }
 

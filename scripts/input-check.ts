@@ -124,7 +124,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 {
   const s = ashore();
   const ghost = placeGhost(s.world, 'chest', s.me.character.x - 3, s.me.character.y - 3)!;
-  const all: State = frozen({ ...s, container: ghost, selected: { kind: 'structure', id: ghost.id }, hand: 'hammer', menu: true });
+  const all: State = frozen({ ...s, container: ghost, selected: { kind: 'building', id: ghost.id }, hand: 'hammer', menu: true });
   const seen: string[] = [];
   let st = all;
   for (let i = 0; i < 4; i++) {
@@ -149,11 +149,11 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 
   const ghost = placeGhost(s.world, 'chest', c.x - 3, c.y - 3)!;
   const looked = play(at(s, ghost.pos.x, ghost.pos.y), [click()]);
-  check('a click on a structure opens its details and does not swing', looked.state.selected?.kind === 'structure' && looked.state.selected.id === ghost.id && !looked.state.attacking && played(looked)[0] === 'click', `selected ${JSON.stringify(looked.state.selected)}; attacking: ${looked.state.attacking}`);
+  check('a click on a building opens its details and does not swing', looked.state.selected?.kind === 'building' && looked.state.selected.id === ghost.id && !looked.state.attacking && played(looked)[0] === 'click', `selected ${JSON.stringify(looked.state.selected)}; attacking: ${looked.state.attacking}`);
 
   const panel: Button[] = [
     { x: 0, y: 0, w: 300, h: 300, press: { do: 'nothing' } },
-    { x: 10, y: 10, w: 50, h: 20, press: { do: 'act', ref: { kind: 'structure', id: ghost.id }, id: 'cancel' } },
+    { x: 10, y: 10, w: 50, h: 20, press: { do: 'act', ref: { kind: 'building', id: ghost.id }, id: 'cancel' } },
     { x: 200, y: 10, w: 20, h: 20, press: { do: 'deselect' } },
   ];
   const acted = play(looked.state, [{ on: 'mouse', x: 20, y: 20 }, click()], panel);
@@ -162,7 +162,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const a = sent(acted)[0];
   check('a click on a panel presses its button, and its backing keeps the click from the world', a?.c === 'act' && a.id === 'cancel' && closed.state.selected === null && backing.state.selected !== null && !backing.state.attacking && sent(backing).length === 0, `button: sent ${JSON.stringify(a)}; close: selected ${closed.state.selected}; backing: still selected, attacking ${backing.state.attacking}`);
 
-  const rows: Button[] = [{ x: 0, y: 0, w: 50, h: 20, press: { do: 'move', structure: 7, dir: 'in', item: 'timber', qty: 12 } }];
+  const rows: Button[] = [{ x: 0, y: 0, w: 50, h: 20, press: { do: 'move', building: 7, dir: 'in', item: 'timber', qty: 12 } }];
   const withBox: State = frozen({ ...s, container: ghost });
   const one = sent(play(withBox, [{ on: 'mouse', x: 5, y: 5 }, click()], rows))[0] as { qty: number };
   const stack = sent(play(withBox, [{ on: 'mouse', x: 5, y: 5 }, click(0, true)], rows))[0] as { qty: number };

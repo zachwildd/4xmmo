@@ -6,7 +6,7 @@ import { onLand } from '../sim/islands.ts';
 import { eachOf } from '../sim/kinds.ts';
 import { buildView, selectionRing, throwView } from '../view.ts';
 import { drawCharacter } from './draw/character.ts';
-import { drawBerths, drawHarborPlan, drawPier, drawStructure } from './draw/construction.ts';
+import { drawBerths, drawHarborPlan, drawPier, drawBuilding } from './draw/construction.ts';
 import { drawDrop } from './draw/drop.ts';
 import { drawCreature } from './draw/creature.ts';
 import { drawBuildCursor, drawNames, drawSelection, drawSupplyRanges, drawThrow } from './draw/overlay.ts';
@@ -50,7 +50,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   for (const s of buildings(world)) drawHarborPlan(f, s);
   for (const harbor of world.harbors) drawBerths(f, harbor, world.ships);
   for (const harbor of world.harbors) drawPier(f, harbor.pier);
-  for (const s of buildings(world)) drawStructure(f, s);
+  for (const s of buildings(world)) drawBuilding(f, s);
   if (build) drawBuildCursor(f, build);
   if (selected) drawSelection(f, selected);
   if (thrown) drawThrow(f, thrown);

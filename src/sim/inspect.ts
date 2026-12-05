@@ -27,7 +27,7 @@ import { getHarbor, HARBOR_TIERS, pierClosest } from './islands.ts';
 // Descriptions and actions are plain data, and an action is carried out by
 // `act(game, ref, id)`, so a server can answer the same three questions.
 
-export type EntityKind = 'creature' | 'drop' | 'ship' | 'structure';
+export type EntityKind = 'creature' | 'drop' | 'ship' | 'building';
 
 /** A selection: which thing, by kind and id. Never a live object. */
 export interface Ref {
@@ -185,9 +185,9 @@ const ship: Inspectable<Ship> = {
   },
 };
 
-// --- Structures (and their ghosts) ---------------------------------------------------------
+// --- Buildings (and their ghosts) ----------------------------------------------------------
 
-const structure: Inspectable<BuildingEntity> = {
+const building: Inspectable<BuildingEntity> = {
   all: (world) => [...buildings(world)],
   hit: (world, s, x, y) => buildingAt(world, x, y) === s,
   bounds: (_g, s) => {
@@ -293,7 +293,7 @@ const KINDS: [EntityKind, Inspectable<{ id: number }>][] = [
   ['creature', creature as unknown as Inspectable<{ id: number }>],
   ['drop', drop as unknown as Inspectable<{ id: number }>],
   ['ship', ship as unknown as Inspectable<{ id: number }>],
-  ['structure', structure as unknown as Inspectable<{ id: number }>],
+  ['building', building as unknown as Inspectable<{ id: number }>],
 ];
 const BY_KIND = new Map(KINDS);
 
@@ -320,7 +320,7 @@ export function inspect(world: World, ref: Ref, who: Player): { info: Info; acti
   // Distance is common to everything: from the ship if you are aboard her, else from you.
   const me = who.character.aboard ? who.ship : who.character;
   let dist = Math.hypot(b.x - me.x, b.y - me.y);
-  if (ref.kind === 'structure') {
+  if (ref.kind === 'building') {
     const h = getHarbor(world.harbors, ref.id);
     if (h) dist = pierClosest(h.pier, me.x, me.y).d;
   }

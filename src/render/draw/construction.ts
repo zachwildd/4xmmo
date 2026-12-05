@@ -14,7 +14,7 @@ import type { Frame } from '../frame.ts';
 /** Ghost colours as "r, g, b": a plan waiting to be built, and a placement that would or would not be allowed. */
 const GHOST = { plan: '110, 190, 255', ok: '130, 235, 140', bad: '255, 100, 90' };
 
-/** A plan of a structure: translucent, and coloured by what it is telling you. */
+/** A plan of a building: translucent, and coloured by what it is telling you. */
 export function drawGhost(f: Frame, kind: KindId, at: { x: number; y: number; rot: number }, tone: keyof typeof GHOST = 'plan'): void {
   const { ctx } = f;
   const rgb = GHOST[tone];
@@ -56,8 +56,8 @@ export function drawHarborPlan(f: Frame, e: BuildingEntity): void {
   if (kindDef(e.kind).building!.site === 'shore' && (!built || upgrade)) drawGhost(f, upgrade ?? e.kind, { ...e.pos, rot: e.heading });
 }
 
-/** A chest (built or planned), and the marks and progress of any job on a structure. */
-export function drawStructure(f: Frame, e: BuildingEntity): void {
+/** A chest (built or planned), and the marks and progress of any job on a building. */
+export function drawBuilding(f: Frame, e: BuildingEntity): void {
   const { ctx, zoom } = f;
   /** The building laid out flat, as the painting below reads it. */
   const s = { kind: e.kind, x: e.pos.x, y: e.pos.y, rot: e.heading, ...e.building };

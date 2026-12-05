@@ -6,7 +6,7 @@ import type { ServerMessage, Snapshot, Welcome } from '../src/net/wire.ts';
 import type { Command } from '../src/sim/commands.ts';
 import type { World } from '../src/sim/game.ts';
 import { addShip, playerById, stepGame } from '../src/sim/game.ts';
-import { seenBy, structuresOf } from './solo.ts';
+import { seenBy, buildingsOf } from './solo.ts';
 import type { Viewpoint } from './solo.ts';
 import { SLOOP } from '../src/sim/classes.ts';
 import { addItem } from '../src/sim/items.ts';
@@ -147,16 +147,16 @@ const b = await connect('Bart');
   const sail = b.game().player.sailNotch;
   b.cmd({ c: 'sail', d: 1 });
   b.cmd({ c: 'fire', side: 0 });
-  b.cmd({ c: 'transfer', structure: 0, item: 'timber', qty: 5, dir: 'in' });
+  b.cmd({ c: 'transfer', building: 0, item: 'timber', qty: 5, dir: 'in' });
   b.cmd({ c: 'place', kind: 'harbor-large', x: 350, y: 440 });
   b.cmd({ c: 'nonsense' });
-  b.cmd({ c: 'act', ref: { kind: 'structure', id: 0 }, id: 'remove' });
+  b.cmd({ c: 'act', ref: { kind: 'building', id: 0 }, id: 'remove' });
   b.ws.send('not json at all');
   b.input({ turn: 99, moveX: 1e9, moveY: NaN as unknown as number });
   await sleep(300);
   const g = b.game();
   const speed = Math.hypot(g.character.vx, g.character.vy);
-  check('commands that are not allowed, or make no sense, change nothing', g.player.sailNotch === sail && structuresOf(g).length === 1 && !structuresOf(g)[0].demolish && b.errors.includes('not JSON') && speed < 8, `sail still ${g.player.sailNotch}; ${structuresOf(g).length} structure; walking at ${speed.toFixed(1)} m/s after asking for a billion`);
+  check('commands that are not allowed, or make no sense, change nothing', g.player.sailNotch === sail && buildingsOf(g).length === 1 && !buildingsOf(g)[0].demolish && b.errors.includes('not JSON') && speed < 8, `sail still ${g.player.sailNotch}; ${buildingsOf(g).length} building; walking at ${speed.toFixed(1)} m/s after asking for a billion`);
   b.input({});
 
   // Nobody is told what is in another's hold.
@@ -170,8 +170,8 @@ const b = await connect('Bart');
   const bart = b.game().character;
   b.cmd({ c: 'place', kind: 'chest', x: bart.x - 4, y: bart.y - 3 });
   await sleep(2500);
-  const mine = structuresOf(b.game()).find((s) => s.kind === 'chest');
-  const hers = structuresOf(a.game()).find((s) => s.kind === 'chest');
+  const mine = buildingsOf(b.game()).find((s) => s.kind === 'chest');
+  const hers = buildingsOf(a.game()).find((s) => s.kind === 'chest');
   check('one player plans a chest, a crew builds it, and the other sees it', !!mine?.built && !!hers?.built && mine.id === hers.id, `built: ${mine?.built}; Anne sees it: ${!!hers}`);
 }
 
@@ -200,7 +200,7 @@ const b = await connect('Bart');
   const hers = g2.ships.filter((s) => s.owner === g2.local.id);
   const sloop = hers.find((s) => s.cls === SLOOP);
   check('and so is her second ship, with what was in it', hers.length === 2 && g2.player.cls !== SLOOP && sloop?.hold.items.rum === 3 && sloop.mooring?.harbor === HOME.harbor.id, `${hers.map((s) => s.cls.name).join(' and ')}; ${sloop?.hold.items.rum} rum in the sloop`);
-  check('and what was built is still standing', structuresOf(g2).some((s) => s.kind === 'chest' && s.built) && structuresOf(g2).filter((s) => s.fixed).length === 1, `${structuresOf(g2).length} structures`);
+  check('and what was built is still standing', buildingsOf(g2).some((s) => s.kind === 'chest' && s.built) && buildingsOf(g2).filter((s) => s.fixed).length === 1, `${buildingsOf(g2).length} buildings`);
 
   // Signing in twice: the newer connection takes over.
   const a3 = await connect('Anne');
@@ -269,7 +269,7 @@ const b = await connect('Bart');
     ],
   });
   const again = await startServer(PORT + 2, old);
-  const built = structuresOf(again.game);
+  const built = buildingsOf(again.game);
   const chest = built.find((s) => s.id === 41);
   const plan = built.find((s) => s.id === 42);
   check('a world saved in the old form comes back as the same buildings', built.length === 3 && built.filter((s) => s.fixed).length === 1 && chest?.built === true && chest.storage?.items.timber === 3 && chest.x === 340 && plan?.built === false && plan.delivered.timber === 4 && again.game.nextId >= 77 && again.game.harbors.length === 1, `${built.length} buildings, ${built.filter((s) => s.fixed).length} of them the home harbour; chest holds ${chest?.storage?.items.timber} timber; the plan has ${plan?.delivered.timber} delivered`);

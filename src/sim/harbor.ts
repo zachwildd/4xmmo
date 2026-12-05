@@ -4,7 +4,7 @@ import type { Ship } from './ship.ts';
 import { getHarbor, pierClosest } from './islands.ts';
 import type { Berth, Harbor } from './islands.ts';
 
-// Harbours: structures with a fixed number of berths. A ship that comes close
+// Harbours: buildings with a fixed number of berths. A ship that comes close
 // can dock if a berth is free and long enough for it. A docked ship is moored:
 // it stays put in its berth until it casts off.
 

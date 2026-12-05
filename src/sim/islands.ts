@@ -101,7 +101,7 @@ export interface Berth {
   maxLength: number;
 }
 
-/** A structure with a limited number of berths where ships can be kept. */
+/** A building with a limited number of berths where ships can be kept. */
 export interface Harbor {
   id: number;
   name: string;

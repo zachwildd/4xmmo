@@ -13,7 +13,7 @@ import { act, inspect, pickAt } from '../src/sim/inspect.ts';
 import { applyCommand, queueCommand } from '../src/sim/commands.ts';
 import { BLAST_RADIUS, STARTING_GRENADES, THROW_RANGE, THROW_TIME, throwGrenade } from '../src/sim/grenades.ts';
 import { pointInHull } from '../src/sim/game.ts';
-import { flatBuilding, seenBy, soloGame, structuresOf } from './solo.ts';
+import { flatBuilding, seenBy, soloGame, buildingsOf } from './solo.ts';
 import { dropItems } from '../src/sim/components/stack.ts';
 import { each } from '../src/sim/entities.ts';
 import type { Entity } from '../src/sim/entities.ts';
@@ -1001,14 +1001,14 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const c = g.character;
     const near = checkPlacement(g, 'chest', c.x - 3, c.y - 3, c);
     const far = checkPlacement(g, 'chest', c.x - 3, c.y - 12, c);
-    const before = structuresOf(g).length;
+    const before = buildingsOf(g).length;
     applyCommand(g, g.local, { c: 'place', kind: 'chest', x: c.x - 3, y: c.y - 12 });
-    const refused = structuresOf(g).length === before;
+    const refused = buildingsOf(g).length === before;
     applyCommand(g, g.local, { c: 'place', kind: 'chest', x: c.x - 3, y: c.y - 3 });
     // The home pier's own shore is spoken for, so try the harbour's reach on the east shore: from here it is far off.
     const harbour = checkPlacement(g, 'harbor-small', east.x, east.y, c);
     const onTheSpot = checkPlacement(g, 'harbor-small', east.x, east.y, { x: east.x - 3, y: east.y });
-    check('a structure can only be set out within reach of whoever places it', near.ok && !far.ok && far.reason === 'Too far away' && refused && structuresOf(g).length === before + 1 && !harbour.ok && onTheSpot.ok, `${BUILD_REACH} m reach: chest 4 m off ${near.ok ? 'allowed' : 'refused'}, 12 m off "${far.reason}"; harbour across the island "${harbour.reason}", from its own shore ${onTheSpot.ok ? 'allowed' : 'refused'}`);
+    check('a building can only be set out within reach of whoever places it', near.ok && !far.ok && far.reason === 'Too far away' && refused && buildingsOf(g).length === before + 1 && !harbour.ok && onTheSpot.ok, `${BUILD_REACH} m reach: chest 4 m off ${near.ok ? 'allowed' : 'refused'}, 12 m off "${far.reason}"; harbour across the island "${harbour.reason}", from its own shore ${onTheSpot.ok ? 'allowed' : 'refused'}`);
   }
 
   // Placing is free and leaves a ghost; the moored ship's crew builds it from the hold.
@@ -1081,7 +1081,7 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     castOff(g.player);
     const allowed = markDemolish(g, s);
     run(g, 1);
-    check('removing a structure returns its materials, but not from under a moored ship', refused !== '' && allowed === '' && !structuresOf(g).includes(s) && g.harbors.length === 1 && getHarbor(g.harbors, s.id) === undefined && count(g, 'timber') === 24 && count(g, 'iron') === 8, `first try: "${refused}"; then removed, hold back to ${count(g, 'timber')} timber, ${count(g, 'iron')} iron`);
+    check('removing a building returns its materials, but not from under a moored ship', refused !== '' && allowed === '' && !buildingsOf(g).includes(s) && g.harbors.length === 1 && getHarbor(g.harbors, s.id) === undefined && count(g, 'timber') === 24 && count(g, 'iron') === 8, `first try: "${refused}"; then removed, hold back to ${count(g, 'timber')} timber, ${count(g, 'iron')} iron`);
   }
 
   // Cancelling a half-supplied ghost gives back what was delivered.
@@ -1093,9 +1093,9 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
     const part = jobProgress(s);
     const inHold = count(g, 'timber') + count(g, 'iron');
     cancelJob(g, s);
-    check('cancelling a ghost returns what was delivered', part > 0 && part < 1 && inHold < 32 && !structuresOf(g).includes(s) && count(g, 'timber') === 24 && count(g, 'iron') === 8, `${Math.round(part * 100)}% supplied when cancelled; hold restored`);
+    check('cancelling a ghost returns what was delivered', part > 0 && part < 1 && inHold < 32 && !buildingsOf(g).includes(s) && count(g, 'timber') === 24 && count(g, 'iron') === 8, `${Math.round(part * 100)}% supplied when cancelled; hold restored`);
     const g2 = soloGame();
-    check('a new game starts with only the home harbour', g2.harbors.length === 1 && structuresOf(g2).length === 1 && structuresOf(g2)[0].fixed === true && demolishBlock(g2, structuresOf(g2)[0]) !== '', `${g2.harbors.length} harbour`);
+    check('a new game starts with only the home harbour', g2.harbors.length === 1 && buildingsOf(g2).length === 1 && buildingsOf(g2)[0].fixed === true && demolishBlock(g2, buildingsOf(g2)[0]) !== '', `${g2.harbors.length} harbour`);
   }
 }
 
@@ -1160,12 +1160,12 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   dropItems(g, c.x + 3, c.y - 3, 'tusk', 1, 0);
   const d = drops(g)[drops(g).length - 1];
   const chest = placeGhost(g, 'chest', 340, 460)!;
-  const home = structuresOf(g)[0];
+  const home = buildingsOf(g)[0];
 
   // One call finds whatever is at a point, whatever kind it is.
   const picks = [pickAt(g, m.x, m.y), pickAt(g, d.x, d.y), pickAt(g, enemy.x, enemy.y), pickAt(g, g.player.x, g.player.y), pickAt(g, chest.x, chest.y), pickAt(g, HOME.pier.x1, HOME.pier.y1 - 2), pickAt(g, c.x - 20, c.y - 20)];
   const kinds = picks.map((r) => r?.kind ?? 'nothing').join(', ');
-  check('a click finds creatures, loot, ships, structures and the home harbour alike', kinds === 'creature, drop, ship, ship, structure, structure, nothing' && picks[0]?.id === m.id && picks[3]?.id === g.player.id && picks[5]?.id === home.id, kinds);
+  check('a click finds creatures, loot, ships, buildings and the home harbour alike', kinds === 'creature, drop, ship, ship, building, building, nothing' && picks[0]?.id === m.id && picks[3]?.id === g.player.id && picks[5]?.id === home.id, kinds);
 
   // Every kind describes itself in the same shape, with its distance.
   const all = picks.slice(0, 6).map((r) => inspect(g, r!, g.local)!);
@@ -1178,14 +1178,14 @@ check('out of range falls short', far.hulk.hp === far.hulk.maxHp, `target hp ${f
   const ghostActs = inspect(g, picks[4]!, g.local)!.actions.map((a) => a.id).join(',');
   const homeActs = inspect(g, picks[5]!, g.local)!.actions;
   const result = act(g, picks[4]!, 'cancel', g.local);
-  const gone = inspect(g, picks[4]!, g.local) === null && !structuresOf(g).includes(chest);
+  const gone = inspect(g, picks[4]!, g.local) === null && !buildingsOf(g).includes(chest);
   const refused = act(g, picks[5]!, 'remove', g.local);
-  check('actions come as data and are carried out by id; ones not on offer do nothing', ghostActs === 'cancel' && result.deselect === true && gone && homeActs.some((a) => a.id === 'remove' && !a.enabled) && refused.deselect === undefined && structuresOf(g).includes(home) && !home.demolish, `ghost offers: ${ghostActs}; home harbour: "${homeActs.find((a) => a.id === 'remove')?.label}"`);
+  check('actions come as data and are carried out by id; ones not on offer do nothing', ghostActs === 'cancel' && result.deselect === true && gone && homeActs.some((a) => a.id === 'remove' && !a.enabled) && refused.deselect === undefined && buildingsOf(g).includes(home) && !home.demolish, `ghost offers: ${ghostActs}; home harbour: "${homeActs.find((a) => a.id === 'remove')?.label}"`);
 
   // A storehouse offers to open only when you stand at it, and opening is handed back to the client.
   const house = placeGhost(g, 'storehouse', 350, 440)!;
   for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 0 }, STEP);
-  const ref = { kind: 'structure' as const, id: house.id };
+  const ref = { kind: 'building' as const, id: house.id };
   const farOpen = inspect(g, ref, g.local)!.actions.find((a) => a.id === 'open');
   c.x = house.x; c.y = house.y + 5;
   const nearOpen = inspect(g, ref, g.local)!.actions.find((a) => a.id === 'open');

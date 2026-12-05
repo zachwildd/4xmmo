@@ -1,6 +1,6 @@
 # Entities, components and systems: implementation plan
 
-Written 2026-12-04. Changes 1 to 10 are done. Nothing else has been started.
+Written 2026-12-04. Changes 1 to 11 are done, except that construction is still one queue for the whole world (see the open decisions). Nothing else has been started.
 
 ## Goal
 
@@ -342,7 +342,7 @@ After each of these the old array for that family is gone, and all checks pass.
 8. **Entities on the wire.** Done. The snapshot carries `entities`, and `PUBLIC` and `OWNER` in `wire.ts` say which components a player is shown. Drops are sent and drawn between snapshots through it. The other families keep their arrays until their change.
 9. **Projectiles and the weapons table.** Cannonballs, shots and grenades are entities with `flight`, each with a component of its own for what it does: `cannonball`, `bullet` and `burst`. Each keeps its own system, at the place in the tick it had before, so nothing about a fight changes. Hand weapons are a table of their own, `WEAPONS` in `kinds/weapons.ts`, and an item that is a weapon names its row. A ship's guns will name one too when ships become entities (change 12); until then the cannon's numbers stay in `game.ts`.
 10. **Creatures.** Done. The crab, boar and gull are rows in `kinds/creatures.ts`, built from `health`, `body`, `creature` and `loot`. The states a creature goes through are the `creature` component, not `ai`: what a ship on patrol does is different enough to be its own. `monsters.ts` is now `fighting.ts`, and holds only a person fighting on foot.
-11. **Buildings.** `StructureDef` becomes rows in `kinds/buildings.ts`. A ghost is an entity with `site`. This is also where construction stops being one queue for the whole world.
+11. **Buildings.** Done, but for the queue. The six kinds are rows in `kinds/buildings.ts`, built from `building`, `footprint`, `pier`, `storage` and `supply`. A ghost is an entity whose `building` is not yet built; there is no separate `site` component. What is built is still sent only when it changes. Construction is still one queue for the whole world: what should replace it is an open decision.
 12. **Ships.** `ShipClass` becomes rows in `kinds/ships.ts`. `ship.ts` splits into `hull.ts` and `sails.ts`; gunnery leaves `game.ts` for `guns.ts`; `ai.ts` becomes the `ai` component.
 13. **Bodies.** A player's character becomes an entity, with `place` as one component. Saved players are read from both the old and new form.
 
@@ -388,6 +388,7 @@ After each of these the old array for that family is gone, and all checks pass.
 
 ## Open decisions
 
+0. **What construction waits on.** Today one unit of material is carried somewhere in the world every 0.35 seconds, to the oldest site that can be served, so every player's sites wait behind everyone else's. Three ways to change it: a queue for each site (several sites then build at once, which also speeds up a player on their own); a queue for each ship and storehouse doing the supplying (the nearest to a crew); or a queue for each player (buildings would need an owner). It changes how fast building feels, so it is a decision about the game, not about the code.
 1. **How a kind's parents combine.** Spreading replaces a whole component definition: a sloop that only changes `hull.length` must restate `beam`. A small `extend(parent, changes)` that merges one level deeper would avoid that, at the cost of one helper to learn. The plan uses plain spreading until it hurts.
 2. **Whether to adopt conditions.** "Cannot move while loading" is today a line of code. With conditions it is two lines of data and no code, for every kind at once. Worth deciding at change 14, when the first such rules are moved.
 3. **Where a body aboard a ship is kept.** The plan puts the deck position in `place`. The other way is a `riding` component on the body and a list of riders on the ship, which suits garrisons and transports later. To be settled before change 13.

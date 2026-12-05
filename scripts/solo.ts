@@ -35,7 +35,7 @@ export function flatBuilding(e: BuildingEntity): FlatBuilding {
 }
 
 /** Everything built or planned in a world, oldest first, each readable flat. */
-export function structuresOf(world: World): FlatBuilding[] {
+export function buildingsOf(world: World): FlatBuilding[] {
   return [...buildings(world)].map(flatBuilding);
 }
 
