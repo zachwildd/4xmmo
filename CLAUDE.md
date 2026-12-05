@@ -39,6 +39,7 @@ src/sim/        the rules of the world; shared by client and server; no DOM, no 
   kinds.ts      KindDef, KINDS and the start-up check
   kinds/        one file per family of kind: ships, people, creatures, buildings, projectiles, drops, weapons
   components/   one file per component: its numbers, its state, its system, its questions
+  orders/       one file per kind of order a unit can be given
 src/net/        wire format and the client's connection
 server/         the game server and its store
 src/render/     drawing
@@ -82,11 +83,12 @@ An entity component system, written by hand. `docs/ecs-plan.md` has the reasonin
 5. **A system** is a function named `step…` that goes through the entities with the components it works on, found with `each(world, 'pos', 'motion')`.
 6. **The tick is one literal list** of systems in `stepGame`. A new system is a new line, and its place in the list says what has already happened when it runs.
 7. **Intent separates deciding from acting.** `stepPilots` and `stepPatrols` write each entity's `intent`; the systems that move and fight read it and do not know who wrote it.
-8. **A player changes the world only through `applyCommand`**, which checks everything it is handed. Commands wait in a queue and are carried out at the start of the next tick.
+8. **An order is what a player has told a unit to do**, queued on the unit in its `orders`. Each kind of order is one file in `src/sim/orders/`, saying whether it may be given and how it is carried out; `stepOrders` runs the first in each queue, which writes the unit's intent.
+9. **A player changes the world only through `applyCommand`**, which checks everything it is handed. Commands wait in a queue and are carried out at the start of the next tick.
 
 Supporting conventions:
 
-- Each word has one meaning. The glossary is under "Terms" in `docs/ecs-plan.md`: entity, component, system, kind, tick, intent, command, storage, World, Game.
+- Each word has one meaning. The glossary is under "Terms" in `docs/ecs-plan.md`: entity, component, system, kind, tick, intent, order, command, storage, World, Game.
 - `World` is what a client may be shown. `Game` is the world and what only the server needs to step it.
 - What a client is told is decided in `src/net/wire.ts`, a component at a time: a new component goes in `PUBLIC`, in `OWNER`, or in neither.
 - A new component also gets a field on `Entity` and on `KindDef`, and a line in `checkKinds` for anything the compiler cannot check.

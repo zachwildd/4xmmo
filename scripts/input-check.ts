@@ -7,6 +7,7 @@ import type { Press } from '../src/events.ts';
 import { handle } from '../src/handle.ts';
 import type { Output, Step } from '../src/outputs.ts';
 import type { Command } from '../src/sim/commands.ts';
+import { addShip } from '../src/sim/game.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
 import { placeGhost } from '../src/sim/components/building.ts';
 import { nearIsland } from '../src/sim/islands.ts';
@@ -85,6 +86,24 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const spent = grenade.state;
   spent.me.person.storage.items.grenade = 0;
   check('a grenade is only in hand while there is one', refused.state.hand === 'weapon' && played(refused)[0] === 'error' && closeStale(spent).hand === 'weapon', `3 with none: holding the ${refused.state.hand}; the last one thrown: holding the ${closeStale(spent).hand}`);
+}
+
+// --- Orders --------------------------------------------------------------------------
+{
+  const g = soloGame();
+  const sloop = addShip(g, g.local, 'sloop');
+  const enemy = g.ships.find((o) => o.owner === undefined)!;
+  const s = client(g);
+  const c = s.me.person;
+  const chosen = play(at(s, sloop.pos.x, sloop.pos.y), [click()]).state;
+  const there = { x: c.pos.x + 40, y: c.pos.y + 300 };
+  const sentTo = play(at(chosen, there.x, there.y), [click(2)]);
+  const added = play(at(chosen, there.x, there.y), [click(2, true)]);
+  const order = sent(sentTo)[0] as Extract<Command, { c: 'order' }> | undefined;
+  const nothing = play(at(s, there.x, there.y), [click(2)]);
+  const theirs = play(at(play(at(s, enemy.pos.x, enemy.pos.y), [click()]).state, there.x, there.y), [click(2)]);
+  const hammer = play(at(play(chosen, [key('Digit2')]).state, there.x, there.y), [click(2)]);
+  check('a right click with a ship of yours selected sends her to the cursor', chosen.selected?.id === sloop.id && order?.c === 'order' && order.unit === sloop.id && order.order.x === there.x && order.order.y === there.y && !order.queue && (sent(added)[0] as { queue?: boolean }).queue === true && played(sentTo)[0] === 'click' && sent(nothing).length === 0 && sent(theirs).length === 0 && sent(hammer).length === 0 && hammer.state.menu, `sent ${JSON.stringify(order)}; with shift, queue: ${(sent(added)[0] as { queue?: boolean })?.queue}; nothing selected: ${sent(nothing).length} sent; an enemy selected: ${sent(theirs).length} sent; hammer in hand: list open ${hammer.state.menu}`);
 }
 
 // --- The hammer ----------------------------------------------------------------------

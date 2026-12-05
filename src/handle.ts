@@ -7,7 +7,7 @@ import { step } from './outputs.ts';
 import type { Step } from './outputs.ts';
 import { buildingAt, demolishBlock } from './sim/components/building.ts';
 import type { State } from './state.ts';
-import { dueHolds, pointerWorld } from './view.ts';
+import { dueHolds, orderable, pointerWorld } from './view.ts';
 import { isAboard } from './sim/components/place.ts';
 
 // What the keyboard, the mouse and the buttons on screen lead to. Each function here decides
@@ -46,8 +46,15 @@ export function handle(s: State, press: Press, buttons: readonly Button[]): Step
 
 /** A mouse button went down on the canvas. */
 function click(s: State, button: 0 | 1 | 2, shift: boolean, buttons: readonly Button[]): Step {
-  // With the hammer in hand, a right click opens its list of pieces, or puts it away.
-  if (button === 2) return s.hand === 'hammer' ? step(showMenu(s, !s.menu), { play: 'click' }) : step(s);
+  if (button === 2) {
+    // With the hammer in hand, a right click opens its list of pieces, or puts it away.
+    if (s.hand === 'hammer') return step(showMenu(s, !s.menu), { play: 'click' });
+    // With a ship of theirs selected, it sends her to where the mouse is. With shift, after whatever she has already been told.
+    const unit = orderable(s);
+    if (!unit) return step(s);
+    const { x, y } = pointerWorld(s);
+    return step(s, { play: 'click' }, { send: { c: 'order', unit: unit.id, order: { do: 'move', x, y }, queue: shift } });
+  }
   // With the hammer in hand, the middle button takes down what is under the cursor, or calls off a plan.
   if (button === 1) {
     if (s.hand !== 'hammer' || s.menu) return step(s);

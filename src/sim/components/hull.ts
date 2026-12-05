@@ -56,6 +56,8 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
     sails: furled(),
     guns: loaded(),
     intent: idle(),
+    // Only a ship that is someone's can be given orders.
+    ...(owner === undefined ? {} : { orders: [] }),
   }) as Ship;
 }
 

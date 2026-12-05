@@ -16,7 +16,7 @@ import { def, kindDef } from '../sim/kinds.ts';
 // Client -> server:  hello, then input (the held controls) and cmd (one-off actions).
 // Server -> client:  welcome, then snap (the world as you may see it) several times a second.
 
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -94,7 +94,7 @@ export type ServerMessage = Welcome | Snapshot | ErrorMessage;
 /** Components everyone may be shown. */
 const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'stack', 'cannonball', 'bullet', 'creature', 'building', 'hull', 'sails', 'guns', 'mooring', 'place', 'fighter'];
 /** Components shown only to the player the entity belongs to. */
-const OWNER: Component[] = ['storage', 'thrower'];
+const OWNER: Component[] = ['storage', 'thrower', 'orders'];
 // A component in neither list is the server's own, and is never sent.
 // One thing is decided by kind: what is kept in a kind that anyone may open is shown to everyone.
 

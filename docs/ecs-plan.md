@@ -1,6 +1,6 @@
 # Entities, components and systems: implementation plan
 
-Written 2026-12-04. Changes 1 to 14 and 16 are done, except that construction is still one queue for the whole world (see the open decisions). Change 15, orders, has not been started.
+Written 2026-12-04. All sixteen changes are done, except that construction is still one queue for the whole world (see the open decisions). Of the orders, only `move` is written; `gather`, `attack` and `trade` are each a change of their own.
 
 ## Goal
 
@@ -349,11 +349,11 @@ After each of these the old array for that family is gone, and all checks pass.
 ### Control
 
 14. **Intents.** Done. `intent` is a component on ships and people, never sent. `clearIntents`, `stepPilots` and `stepPatrols` write it at the top of the tick; `stepSails`, `stepWalking` and `stepFighters` read it and do not know who wrote it. `stepShips` and its branch are gone: sinking, moorings, sailing, grounding and guns are a system each. The patrol's system is `stepPatrols`, not `stepAi`, and creatures keep their own states in `stepCreatures`. Walking and fighting now go through every person in the world, not through the list of players. Conditions were not adopted: the two rules that would use them are still a line of code each.
-15. **Orders.** Add `orders`, `stepOrders`, and the `move` order, with the first unit a player can direct. `gather`, `attack` and `trade` follow, one file and one change each.
+15. **Orders.** Done for `move`. `orders` is a component on every ship that is someone's, told only to her owner. `stepOrders` runs between `stepPilots` and `stepPatrols` and writes the intent of the first order in the queue; `src/sim/orders/move.ts` says whether a move may be given and how it is carried out. The first unit a player can direct is a ship of their own with nobody aboard: select her and right-click the sea, with shift to add to her orders. She steers straight for the point and turns away from land, but does not find her way round an island, and her orders are not saved. The client's own "orders" were renamed outputs first, so the word means one thing. `gather`, `attack` and `trade` follow, one file and one change each.
 
 ### Afterwards
 
-16. **Rewrite the notes.** Done, but for orders. `CLAUDE.md` has a "Rules design" section and the layout of `src/sim`. Where an order goes is to be added with change 15.
+16. **Rewrite the notes.** Done. `CLAUDE.md` has a "Rules design" section and the layout of `src/sim`.
 
 ## How this meets the other plan
 

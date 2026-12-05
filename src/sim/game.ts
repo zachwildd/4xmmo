@@ -23,6 +23,7 @@ import { face } from './components/heading.ts';
 import { mend } from './components/health.ts';
 import { createShip, raise, separateShips, ships, SINK_TIME, stepGrounding, stepSinking } from './components/hull.ts';
 import { clearIntents, stepPilots } from './components/intent.ts';
+import { stepOrders } from './components/orders.ts';
 import type { Ship } from './components/hull.ts';
 import { berthPose, berthTaken, castOff, dockCheck, moor, stepMoorings } from './components/mooring.ts';
 import type { DockRefusal } from './components/mooring.ts';
@@ -330,6 +331,7 @@ export function stepGame(game: Game, dt: number): void {
   // Decide: everything that acts is given its intent, by whoever is in charge of it.
   clearIntents(game);
   stepPilots(game);
+  stepOrders(game);
   stepPatrols(game, dt);
 
   // Act.

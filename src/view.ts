@@ -1,5 +1,8 @@
 import type { BuildView } from './build.ts';
+import { crewed } from './sim/game.ts';
 import type { Player, PlayerInput, World } from './sim/game.ts';
+import { ships } from './sim/components/hull.ts';
+import type { Ship } from './sim/components/hull.ts';
 import { BLAST_RADIUS, canThrow, landing, THROW_RANGE } from './sim/components/thrower.ts';
 import { inspect, pickAt } from './sim/inspect.ts';
 import type { ActionDef, Info, Ref } from './sim/inspect.ts';
@@ -60,6 +63,17 @@ export function selectionRing(s: State): { x: number; y: number; r: number } | n
   const found = s.selected && inspect(s.world, s.selected, s.me);
   if (!found) return null;
   return { x: found.info.x, y: found.info.y, r: Math.max(found.info.r, 10 / s.cam.zoom) };
+}
+
+/**
+ * The unit a right click would give an order to: the ship of the player's own whose detail view
+ * is open, unless they are aboard her. None if nothing of the kind is selected.
+ */
+export function orderable(s: State): Ship | null {
+  if (s.selected?.kind !== 'ship') return null;
+  const ship = ships(s.world).find((o) => o.id === s.selected!.id);
+  if (!ship || ship.owner !== s.me.id || ship.hull.sinking > 0 || crewed(s.world, ship)) return null;
+  return ship;
 }
 
 /** Are the player's hands their own? Not at the wheel, and not swimming. */

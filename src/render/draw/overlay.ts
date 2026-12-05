@@ -30,6 +30,28 @@ export function drawSelection(f: Frame, at: { x: number; y: number; r: number })
   ctx.setLineDash([]);
 }
 
+/** Where each of the player's ships has been told to go: a dashed line from her through each point in turn, and a ring at each. */
+export function drawOrders(f: Frame, fleet: Ship[]): void {
+  const { ctx, zoom } = f;
+  ctx.strokeStyle = 'rgba(110, 190, 255, 0.75)';
+  for (const ship of fleet) {
+    if (!ship.orders?.length) continue;
+    ctx.lineWidth = 1.5 / zoom;
+    ctx.setLineDash([8 / zoom, 6 / zoom]);
+    ctx.beginPath();
+    ctx.moveTo(ship.pos.x, ship.pos.y);
+    for (const order of ship.orders) ctx.lineTo(order.x, order.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 2 / zoom;
+    for (const order of ship.orders) {
+      ctx.beginPath();
+      ctx.arc(order.x, order.y, Math.max(3, 6 / zoom), 0, TAU);
+      ctx.stroke();
+    }
+  }
+}
+
 /** With a grenade in hand: a faint ring at the end of a throw, and a ring where this one would land as wide as its blast. */
 export function drawThrow(f: Frame, view: ThrowView): void {
   const { ctx, zoom } = f;

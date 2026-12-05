@@ -11,6 +11,7 @@ import { def as componentDef, kindDef } from './kinds.ts';
 import { ships } from './components/hull.ts';
 import type { Ship } from './components/hull.ts';
 import { speed } from './components/motion.ts';
+import { clearOrders } from './components/orders.ts';
 import { buildingAt, buildings, cancelJob, costEntries, demolishBlock, hasJob, jobCost, jobProgress, markDemolish, markUpgrade } from './components/building.ts';
 import type { BuildingEntity, Cost } from './components/building.ts';
 import { harborOf } from './components/pier.ts';
@@ -164,10 +165,12 @@ const ship: Inspectable<Ship> = {
     const owner = ownerOf(world, s);
     const moored = s.mooring ? getHarbor(world.harbors, s.mooring.harbor) : null;
     const lines: Line[] = [];
+    const order = mine ? s.orders?.[0] : undefined;
     if (mine) lines.push({ t: 'text', left: 'Crew', right: s === who.ship && isAboard(who.person) ? 'You are aboard' : 'Nobody aboard', tone: s === who.ship && isAboard(who.person) ? undefined : 'dim' });
     lines.push(
       { t: 'text', left: 'Status', right: s.hull.sinking > 0 ? 'Sinking' : moored ? `Moored at ${moored.name}` : speed(s.motion) < 0.3 ? 'Stopped' : 'Under way', tone: s.hull.sinking > 0 ? 'bad' : undefined },
       { t: 'text', left: 'Speed', right: `${(speed(s.motion) * 1.944).toFixed(1)} kn` },
+      ...(order ? [{ t: 'text' as const, left: 'Orders', right: `Sailing to a point ${Math.hypot(order.x - s.pos.x, order.y - s.pos.y).toFixed(0)} m off${s.orders!.length > 1 ? `, then ${s.orders!.length - 1} more` : ''}` }] : []),
       { t: 'head', text: 'HULL' },
       { t: 'bar', frac: s.health.hp / componentDef(s, 'health').max, tone: s.health.hp / componentDef(s, 'health').max < 0.35 ? 'bad' : 'good' },
       { t: 'text', left: 'Hull', right: `${Math.max(0, Math.ceil(s.health.hp))} / ${componentDef(s, 'health').max}` },
@@ -180,9 +183,16 @@ const ship: Inspectable<Ship> = {
     else lines.push({ t: 'text', left: 'Cargo unknown until she is sunk', tone: 'dim' });
     return { title: mine ? `Your ship · ${kindDef(s.kind).name}` : owner ? `${owner.name} · ${kindDef(s.kind).name}` : kindDef(s.kind).name, lines };
   },
-  actions: (_g, s, who) => (s.owner === who.id && canBoard(who.person, s) ? [{ id: 'board', label: 'Climb aboard', enabled: true }] : []),
+  actions: (_g, s, who) => {
+    if (s.owner !== who.id) return [];
+    const out: ActionDef[] = [];
+    if (canBoard(who.person, s)) out.push({ id: 'board', label: 'Climb aboard', enabled: true });
+    if (s.orders?.length) out.push({ id: 'stop', label: 'Call off her orders', enabled: true });
+    return out;
+  },
   act: (game, s, id, who) => {
     if (id === 'board') board(who, s, game.harbors);
+    if (id === 'stop') clearOrders(s);
     return {};
   },
 };

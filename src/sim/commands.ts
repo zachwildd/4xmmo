@@ -2,7 +2,10 @@ import { transfer } from './items.ts';
 import type { ItemId } from './items.ts';
 import { ITEMS } from './items.ts';
 import { orderFire } from './components/guns.ts';
+import { canOrder, giveOrder, readOrder } from './components/orders.ts';
+import type { Order } from './components/orders.ts';
 import { orderSail } from './components/sails.ts';
+import { byId } from './entities.ts';
 import { holdInteract, interact } from './game.ts';
 import { throwGrenade } from './components/thrower.ts';
 import type { Game, Player } from './game.ts';
@@ -30,6 +33,8 @@ export type Command =
   | { c: 'upgrade' | 'demolish' | 'cancel'; id: number }
   /** One of the actions the detail view offered on something. */
   | { c: 'act'; ref: Ref; id: string }
+  /** Give a unit of yours an order: after those it has, or in place of them. */
+  | { c: 'order'; unit: number; order: Order; queue?: boolean }
   /** Move items between an open container and whatever it trades with: `in` puts them into the container. */
   | { c: 'transfer'; building: number; item: ItemId; qty: number; dir: 'in' | 'out' };
 
@@ -86,6 +91,13 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       if (cmd.c === 'upgrade') markUpgrade(s);
       else if (cmd.c === 'demolish') markDemolish(game, s);
       else if (hasJob(s)) cancelJob(game, s);
+      return;
+    }
+    case 'order': {
+      const unit = num(cmd.unit) ? byId(game, cmd.unit) : undefined;
+      const order = readOrder(cmd.order);
+      if (!unit?.orders || unit.owner !== who.id || !order || !canOrder(game, unit, order)) return;
+      giveOrder(unit as typeof unit & { orders: Order[] }, order, cmd.queue === true);
       return;
     }
     case 'act': {

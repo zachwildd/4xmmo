@@ -9,7 +9,7 @@ import { drawPerson } from './draw/person.ts';
 import { drawBerths, drawHarborPlan, drawPier, drawBuilding } from './draw/construction.ts';
 import { drawDrop } from './draw/drop.ts';
 import { drawCreature } from './draw/creature.ts';
-import { drawBuildCursor, drawNames, drawSelection, drawSupplyRanges, drawThrow } from './draw/overlay.ts';
+import { drawBuildCursor, drawNames, drawOrders, drawSelection, drawSupplyRanges, drawThrow } from './draw/overlay.ts';
 import { drawBalls, drawGrenades, drawShots } from './draw/projectiles.ts';
 import { drawFiringArcs, drawShip } from './draw/ship.ts';
 import { drawLand, drawShallows, drawWaves, islandsInView, WATER } from './draw/terrain.ts';
@@ -54,6 +54,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   for (const harbor of world.harbors) drawPier(f, harbor.pier);
   for (const s of buildings(world)) drawBuilding(f, s);
   if (build) drawBuildCursor(f, build);
+  drawOrders(f, ships(world).filter((ship) => ship.owner === me.id));
   if (selected) drawSelection(f, selected);
   if (thrown) drawThrow(f, thrown);
   if (build) drawSupplyRanges(f, world, me.ship, build);

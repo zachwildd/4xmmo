@@ -11,6 +11,7 @@ import type { Hull } from './components/hull.ts';
 import type { Intent } from './components/intent.ts';
 import type { Mooring } from './components/mooring.ts';
 import type { Motion } from './components/motion.ts';
+import type { Orders } from './components/orders.ts';
 import type { Patrol } from './components/patrol.ts';
 import type { Place } from './components/place.ts';
 import type { Pos } from './components/pos.ts';
@@ -53,6 +54,7 @@ export interface Entity {
   intent?: Intent;
   mooring?: Mooring;
   motion?: Motion;
+  orders?: Orders;
   patrol?: Patrol;
   place?: Place;
   pos?: Pos;

@@ -26,6 +26,7 @@ import { GUN_RANGE, orderFire } from '../src/sim/components/guns.ts';
 import { collideShip, pointInHull, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
+import { ARRIVE } from '../src/sim/orders/move.ts';
 import { ENEMY_KINDS } from '../src/sim/components/patrol.ts';
 import { sail, stow, topSpeed } from '../src/sim/components/sails.ts';
 import { getHarbor, HOME, islandInCell, islandRadius, nearIsland, onLand } from '../src/sim/islands.ts';
@@ -1441,6 +1442,62 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const seen = decode(snap, snap.buildings!);
   const them = playerById(seen, other.id)!.person;
   check('a person is sent as an entity, and only they are told what they carry', people.length === 2 && (mine?.storage?.items.grenade ?? 0) === STARTING_GRENADES && !!mine?.thrower && !!theirs && !theirs.storage && !theirs.thrower && theirs.fighter?.wielding === 'cutlass' && them.id === other.person.id && storageUsed(them.storage) === 0 && them.place.at === 'ashore', `${people.length} people sent; the other's pack told: ${!!theirs?.storage}; seen holding a ${theirs?.fighter?.wielding}`);
+}
+
+// --- Orders ---------------------------------------------------------------------------
+// A ship of the player's with nobody aboard can be sent somewhere. She casts off, sails there and stops.
+{
+  const g = soloGame();
+  g.maxEnemies = 0; g.ships = [g.player];
+  const me = g.local;
+  const sloop = addShip(g, me, 'sloop');
+  const other = addPlayer(g, 'Other');
+  const out = HOME.spawn.facing;
+  const head = { x: HOME.pier.x1, y: HOME.pier.y1 };
+  const off = (along: number, across: number) => ({ x: head.x + Math.cos(out) * along - Math.sin(out) * across, y: head.y + Math.sin(out) * along + Math.cos(out) * across });
+  const a = off(260, 0);
+  const b = off(260, 160);
+  const run = (sec: number) => { for (let i = 0; i < sec / STEP; i++) tick(g, { turn: 0 }, STEP); };
+  const far = (p: { x: number; y: number }) => Math.hypot(sloop.pos.x - p.x, sloop.pos.y - p.y);
+
+  // What may not be ordered.
+  applyCommand(g, other, { c: 'order', unit: sloop.id, order: { do: 'move', ...a } });
+  const stranger = sloop.orders!.length;
+  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', x: HOME.island.x, y: HOME.island.y } });
+  const ashore = sloop.orders!.length;
+  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'dance' } });
+  applyCommand(g, me, { c: 'order', unit: g.ships.find((s) => s.owner === other.id)!.id, order: { do: 'move', ...a } });
+  const theirs = g.ships.find((s) => s.owner === other.id)!.orders!.length;
+  check('only her owner can order a ship, and only to open water', stranger === 0 && ashore === 0 && sloop.orders!.length === 0 && theirs === 0, `orders taken from a stranger: ${stranger}; to the middle of the island: ${ashore}; for someone else's ship: ${theirs}`);
+
+  // There and stopped, then on to a second point given with the first still to do.
+  const wasMoored = !!sloop.mooring;
+  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...a } });
+  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...b }, queue: true });
+  const given = sloop.orders!.length;
+  const told = inspect(g, { kind: 'ship', id: sloop.id }, me)!;
+  const snap = structuredClone(encode(g, me, 1, 0, [], false));
+  const seenByOther = structuredClone(encode(g, other, 1, 0, [], false));
+  let atA = false;
+  for (let i = 0; i < 240 / STEP && sloop.orders!.length > 0; i++) { tick(g, { turn: 0 }, STEP); if (sloop.orders!.length === 1 && !atA) atA = far(a) < ARRIVE + 1; }
+  run(10);
+  check('a ship under orders casts off, sails to each point in turn and stops at the last', wasMoored && given === 2 && atA && !sloop.mooring && far(b) < ARRIVE + 15 && speed(sloop.motion) < 0.5 && sloop.orders!.length === 0, `given ${given} orders while ${wasMoored ? 'moored' : 'adrift'}; passed the first: ${atA}; ended ${far(b).toFixed(0)} m from the second at ${speed(sloop.motion).toFixed(2)} m/s`);
+  check('her owner is told her orders, in the detail view and on the wire, and nobody else is', told.info.lines.some((l) => l.t === 'text' && l.left === 'Orders') && told.actions.some((x) => x.id === 'stop') && snap.entities.find((e) => e.id === sloop.id)?.orders?.length === 2 && seenByOther.entities.find((e) => e.id === sloop.id)?.orders === undefined, `detail view: ${told.info.lines.some((l) => l.t === 'text' && l.left === 'Orders')}; sent to her owner: ${snap.entities.find((e) => e.id === sloop.id)?.orders?.length}; to another: ${seenByOther.entities.find((e) => e.id === sloop.id)?.orders?.length}`);
+
+  // Calling them off, and taking the wheel, both end her orders.
+  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...a } });
+  run(1);
+  applyCommand(g, me, { c: 'act', ref: { kind: 'ship', id: sloop.id }, id: 'stop' });
+  const calledOff = sloop.orders!.length;
+  run(15);
+  const lying = speed(sloop.motion);
+  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...a } });
+  putAshore(me.person, sloop.pos.x, sloop.pos.y + def(sloop, 'hull').beam / 2 + 1, 0);
+  me.person.place = { at: 'swimming' };
+  const boarded = interact(g, me);
+  run(0.1);
+  applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...a } });
+  check('calling off her orders stops her, and she takes none with her owner aboard', calledOff === 0 && lying < 0.5 && boarded === 'board' && me.ship === sloop && sloop.orders!.length === 0, `orders after calling off: ${calledOff}, then lying at ${lying.toFixed(2)} m/s; ${boarded}; orders with her owner aboard: ${sloop.orders!.length}`);
 }
 
 // --- Commands wait for the next step -------------------------------------------------
