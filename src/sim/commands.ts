@@ -1,12 +1,13 @@
 import { transfer } from './items.ts';
 import type { ItemId } from './items.ts';
 import { ITEMS } from './items.ts';
-import { holdInteract, interact, orderFire } from './game.ts';
+import { orderFire } from './components/guns.ts';
+import { orderSail } from './components/sails.ts';
+import { holdInteract, interact } from './game.ts';
 import { throwGrenade } from './grenades.ts';
 import type { Game, Player } from './game.ts';
 import { act } from './inspect.ts';
 import type { Ref } from './inspect.ts';
-import { SAIL_NOTCHES } from './ship.ts';
 import { BUILDABLE, buildings, cancelJob, hasJob, markDemolish, markUpgrade, placeGhost } from './components/building.ts';
 import { counterpart, nearContainer } from './components/storage.ts';
 import type { KindId } from './kinds.ts';
@@ -54,12 +55,12 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
   if (typeof raw !== 'object' || raw === null) return;
   const cmd = raw as Record<string, unknown>;
   const ship = who.ship;
-  const atHelm = who.character.atHelm && ship.sinking === 0;
+  const atHelm = who.character.atHelm && ship.hull.sinking === 0;
   switch (cmd.c) {
     case 'sail':
       if (!atHelm) return;
-      if (cmd.d === 1 && !ship.mooring) ship.sailNotch = Math.min(SAIL_NOTCHES, ship.sailNotch + 1);
-      if (cmd.d === -1) ship.sailNotch = Math.max(0, ship.sailNotch - 1);
+      if (cmd.d === 1 && !ship.mooring) orderSail(ship.sails, ship.sails.notch + 1);
+      if (cmd.d === -1) orderSail(ship.sails, ship.sails.notch - 1);
       return;
     case 'fire':
       if (atHelm && (cmd.side === 0 || cmd.side === 1)) orderFire(ship, cmd.side);

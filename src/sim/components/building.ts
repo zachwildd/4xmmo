@@ -9,6 +9,7 @@ import type { KindId } from '../kinds.ts';
 import { harborOf, harborsOf } from './pier.ts';
 import { dropItems } from './stack.ts';
 import { sources } from './supply.ts';
+import { ships } from './hull.ts';
 
 // Building: something put up by players, modelled on Factorio's blueprints.
 //
@@ -220,7 +221,7 @@ export function demolishBlock(world: World, e: BuildingEntity): string {
   const b = e.building;
   if (b.fixed) return 'It is part of the island';
   if (b.built && b.demolish) return 'Already marked for removal';
-  if (b.built && world.ships.some((ship) => ship.mooring?.harbor === e.id && ship.sinking === 0)) return 'A ship is moored there';
+  if (b.built && ships(world).some((ship) => ship.mooring?.harbor === e.id && ship.hull.sinking === 0)) return 'A ship is moored there';
   return '';
 }
 

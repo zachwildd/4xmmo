@@ -91,7 +91,7 @@ const b = await connect('Bart');
     const c = g.character;
     if (c.aboard) { boarded = true; break; }
     const ship = g.player;
-    const dx = ship.x - c.x, dy = ship.y - c.y;
+    const dx = ship.pos.x - c.x, dy = ship.pos.y - c.y;
     a.input({ moveX: dx, moveY: dy });
     if (Math.hypot(dx, dy) < def(ship, 'hull').length / 2 + 4) a.cmd({ c: 'interact' });
     await sleep(50);
@@ -105,7 +105,7 @@ const b = await connect('Bart');
     const g = a.game();
     const s = g.player, c = g.character;
     // The wheel is aft; walk toward the stern in world terms and try the helm.
-    const hx = s.x - Math.cos(s.heading) * (def(s, 'hull').length * 0.3), hy = s.y - Math.sin(s.heading) * (def(s, 'hull').length * 0.3);
+    const hx = s.pos.x - Math.cos(s.heading) * (def(s, 'hull').length * 0.3), hy = s.pos.y - Math.sin(s.heading) * (def(s, 'hull').length * 0.3);
     a.input({ moveX: hx - c.x, moveY: hy - c.y });
     a.cmd({ c: 'interact' });
     await sleep(50);
@@ -119,16 +119,16 @@ const b = await connect('Bart');
   // Cast off, make sail, steer.
   a.cmd({ c: 'hold' });
   await sleep(200);
-  const free = a.game().player.mooring === null;
+  const free = a.game().player.mooring === undefined;
   for (let i = 0; i < 3; i++) a.cmd({ c: 'sail', d: 1 });
-  const from = { ...a.game().player };
+  const from = { ...a.game().player.pos };
   a.input({ turn: 1 });
   await sleep(4000);
   const g = a.game();
-  const moved = Math.hypot(g.player.x - from.x, g.player.y - from.y);
+  const moved = Math.hypot(g.player.pos.x - from.x, g.player.pos.y - from.y);
   const seen = b.game().players.find((p) => p.name === 'Anne')!.ship;
-  check('casts off, makes sail and steers; the other player watches her go', free && moved > 5 && g.player.sailNotch === 3 && Math.hypot(seen.x - g.player.x, seen.y - g.player.y) < 3, `moved ${moved.toFixed(1)} m in 4 s; Bart sees her within ${Math.hypot(seen.x - g.player.x, seen.y - g.player.y).toFixed(2)} m of where she sees herself`);
-  check('Bart, doing nothing, has not moved', b.game().player.mooring !== null && !b.game().character.aboard, 'still moored, still ashore');
+  check('casts off, makes sail and steers; the other player watches her go', free && moved > 5 && g.player.sails.notch === 3 && Math.hypot(seen.pos.x - g.player.pos.x, seen.pos.y - g.player.pos.y) < 3, `moved ${moved.toFixed(1)} m in 4 s; Bart sees her within ${Math.hypot(seen.pos.x - g.player.pos.x, seen.pos.y - g.player.pos.y).toFixed(2)} m of where she sees herself`);
+  check('Bart, doing nothing, has not moved', b.game().player.mooring !== undefined && !b.game().character.aboard, 'still moored, still ashore');
 }
 
 // --- Gunnery reaches other clients as events ------------------------------------------
@@ -144,7 +144,7 @@ const b = await connect('Bart');
 // --- What a client may and may not do ---------------------------------------------------
 {
   // Bart is ashore: he cannot work Anne's ship, or his own from the beach.
-  const sail = b.game().player.sailNotch;
+  const sail = b.game().player.sails.notch;
   b.cmd({ c: 'sail', d: 1 });
   b.cmd({ c: 'fire', side: 0 });
   b.cmd({ c: 'transfer', building: 0, item: 'timber', qty: 5, dir: 'in' });
@@ -156,12 +156,12 @@ const b = await connect('Bart');
   await sleep(300);
   const g = b.game();
   const speed = Math.hypot(g.character.vx, g.character.vy);
-  check('commands that are not allowed, or make no sense, change nothing', g.player.sailNotch === sail && buildingsOf(g).length === 1 && !buildingsOf(g)[0].demolish && b.errors.includes('not JSON') && speed < 8, `sail still ${g.player.sailNotch}; ${buildingsOf(g).length} building; walking at ${speed.toFixed(1)} m/s after asking for a billion`);
+  check('commands that are not allowed, or make no sense, change nothing', g.player.sails.notch === sail && buildingsOf(g).length === 1 && !buildingsOf(g)[0].demolish && b.errors.includes('not JSON') && speed < 8, `sail still ${g.player.sails.notch}; ${buildingsOf(g).length} building; walking at ${speed.toFixed(1)} m/s after asking for a billion`);
   b.input({});
 
   // Nobody is told what is in another's hold.
-  const annesHoldAsBartSeesIt = b.game().players.find((p) => p.name === 'Anne')!.ship.hold;
-  check('you see your own cargo and nobody else\'s', Object.keys(annesHoldAsBartSeesIt.items).length === 0 && (a.game().player.hold.items.timber ?? 0) > 0, `Anne has ${a.game().player.hold.items.timber} timber; Bart sees ${JSON.stringify(annesHoldAsBartSeesIt.items)}`);
+  const annesHoldAsBartSeesIt = b.game().players.find((p) => p.name === 'Anne')!.ship.storage;
+  check('you see your own cargo and nobody else\'s', Object.keys(annesHoldAsBartSeesIt.items).length === 0 && (a.game().player.storage.items.timber ?? 0) > 0, `Anne has ${a.game().player.storage.items.timber} timber; Bart sees ${JSON.stringify(annesHoldAsBartSeesIt.items)}`);
 }
 
 // --- Building is shared -------------------------------------------------------------------
@@ -178,10 +178,10 @@ const b = await connect('Bart');
 // --- Saving and coming back ------------------------------------------------------------------
 {
   const g = a.game();
-  const where = { x: g.player.x, y: g.player.y, timber: g.player.hold.items.timber };
+  const where = { x: g.player.pos.x, y: g.player.pos.y, timber: g.player.storage.items.timber };
   // She comes by a second ship, with a little cargo in it.
   const anne = server.game.players.find((p) => p.name === 'Anne')!;
-  addItem(addShip(server.game, anne, 'sloop').hold, 'rum', 3);
+  addItem(addShip(server.game, anne, 'sloop').storage, 'rum', 3);
   a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 }); a.cmd({ c: 'sail', d: -1 });
   a.input({});
   await sleep(200);
@@ -195,11 +195,11 @@ const b = await connect('Bart');
   server = await startServer(PORT, store);
   const a2 = await connect('Anne');
   const g2 = a2.game();
-  const drift = Math.hypot(g2.player.x - where.x, g2.player.y - where.y);
-  check('after a server restart she is where she left off, cargo and all', drift < 15 && g2.player.hold.items.timber === where.timber && g2.character.aboard && g2.player.mooring === null, `${drift.toFixed(1)} m from where she was seen last; ${g2.player.hold.items.timber} timber aboard`);
+  const drift = Math.hypot(g2.player.pos.x - where.x, g2.player.pos.y - where.y);
+  check('after a server restart she is where she left off, cargo and all', drift < 15 && g2.player.storage.items.timber === where.timber && g2.character.aboard && g2.player.mooring === undefined, `${drift.toFixed(1)} m from where she was seen last; ${g2.player.storage.items.timber} timber aboard`);
   const hers = g2.ships.filter((s) => s.owner === g2.local.id);
   const sloop = hers.find((s) => s.kind === 'sloop');
-  check('and so is her second ship, with what was in it', hers.length === 2 && g2.player.kind !== 'sloop' && sloop?.hold.items.rum === 3 && sloop.mooring?.harbor === HOME.harbor.id, `${hers.map((s) => kindDef(s.kind).name).join(' and ')}; ${sloop?.hold.items.rum} rum in the sloop`);
+  check('and so is her second ship, with what was in it', hers.length === 2 && g2.player.kind !== 'sloop' && sloop?.storage.items.rum === 3 && sloop.mooring?.harbor === HOME.harbor.id, `${hers.map((s) => kindDef(s.kind).name).join(' and ')}; ${sloop?.storage.items.rum} rum in the sloop`);
   check('and what was built is still standing', buildingsOf(g2).some((s) => s.kind === 'chest' && s.built) && buildingsOf(g2).filter((s) => s.fixed).length === 1, `${buildingsOf(g2).length} buildings`);
 
   // Signing in twice: the newer connection takes over.
@@ -223,7 +223,7 @@ const b = await connect('Bart');
   const extra = await connect('Late');
   await sleep(500);
   const g = crowd[0].game();
-  const apart = g.players.every((p) => g.players.every((q) => p === q || Math.hypot(p.ship.x - q.ship.x, p.ship.y - q.ship.y) > 15));
+  const apart = g.players.every((p) => g.players.every((q) => p === q || Math.hypot(p.ship.pos.x - q.ship.pos.x, p.ship.pos.y - q.ship.pos.y) > 15));
   check(`${MAX_PLAYERS} players fit, each ship in its own place, and the next is turned away`, server.game.players.length === MAX_PLAYERS && g.players.length === MAX_PLAYERS && apart && extra.errors.includes('server full'), `${g.players.length} players; ${g.players.filter((p) => p.ship.mooring).length} in berths, the rest at anchor; latecomer: "${extra.errors[0]}"`);
   const bytes = JSON.stringify(crowd[0].snaps[crowd[0].snaps.length - 1]).length;
   console.log(`     (a snapshot with ${MAX_PLAYERS} players is ${(bytes / 1024).toFixed(1)} KB: about ${((bytes * 20 * 8) / 1e6).toFixed(1)} Mbit/s per client, uncompressed)`);
@@ -243,7 +243,7 @@ const b = await connect('Bart');
   const doomed = await startServer(PORT + 1, kept, () => { stopped = true; });
   doomed.game.nextId = 4242;
   // Something the rules cannot step: the next tick throws.
-  (doomed.game.ships as unknown[]).push(null);
+  (doomed.game.entities as unknown[]).push({ id: -1, kind: 'drop', pos: { x: 0, y: 0 }, motion: { vx: 0, vy: 0 }, get stack() { throw new Error('something the rules cannot step'); } });
   const said: unknown[] = [];
   const error = console.error;
   console.error = (...args) => said.push(args);
@@ -253,7 +253,7 @@ const b = await connect('Bart');
   await sleep(100);
   const saved = await kept.loadWorld();
   check('an error in the rules stops the world, saves it, and says so', stopped && doomed.game.time === at && saved?.nextId === 4242 && said.length === 1, `stopped: ${stopped}; the clock stood still: ${doomed.game.time === at}; saved: ${saved?.nextId === 4242}; ${said.length} error reported`);
-  doomed.game.ships.pop();
+  doomed.game.entities.pop();
   await doomed.close();
 }
 

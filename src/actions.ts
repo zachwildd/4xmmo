@@ -171,7 +171,8 @@ export function pinPointer(s: State, x: number, y: number): State {
  */
 export function updateCamera(s: State): State {
   const c = s.me.character;
-  const focus = c.atHelm ? s.me.ship : c;
+  const ship = s.me.ship;
+  const focus = c.atHelm ? { x: ship.pos.x, y: ship.pos.y, vx: ship.motion.vx, vy: ship.motion.vy } : c;
   const lead = c.atHelm ? 0.6 : 0.25;
   const k = 1 - Math.exp(-3 * s.dt);
   const { cam } = s;

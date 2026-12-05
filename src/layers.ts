@@ -86,11 +86,11 @@ const worldLayer: Layer = {
     switch (code) {
       case 'KeyW':
       case 'ArrowUp':
-        if (me.character.atHelm && !me.ship.mooring && me.ship.sailNotch < 3) sail.push({ play: 'sail' });
+        if (me.character.atHelm && !me.ship.mooring && me.ship.sails.notch < 3) sail.push({ play: 'sail' });
         return step(s, ...sail, { send: { c: 'sail', d: 1 } });
       case 'KeyS':
       case 'ArrowDown':
-        if (me.character.atHelm && me.ship.sailNotch > 0) sail.push({ play: 'sail' });
+        if (me.character.atHelm && me.ship.sails.notch > 0) sail.push({ play: 'sail' });
         return step(s, ...sail, { send: { c: 'sail', d: -1 } });
       case 'KeyQ':
         return step(s, { send: { c: 'fire', side: 0 } });

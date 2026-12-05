@@ -16,6 +16,7 @@ import { drawLand, drawShallows, drawWaves, islandsInView, WATER } from './draw/
 import { visible } from './frame.ts';
 import type { Frame } from './frame.ts';
 import type { Scenery } from './scenery.ts';
+import { ships } from '../sim/components/hull.ts';
 
 // The scene: sets up the view of the world, then paints everything in it in
 // order. What each thing looks like is in ./draw; what goes over what is here.
@@ -48,7 +49,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   for (const wake of wakes.values()) wake.draw(ctx);
   for (const isl of islands) drawLand(f, isl);
   for (const s of buildings(world)) drawHarborPlan(f, s);
-  for (const harbor of world.harbors) drawBerths(f, harbor, world.ships);
+  for (const harbor of world.harbors) drawBerths(f, harbor, world);
   for (const harbor of world.harbors) drawPier(f, harbor.pier);
   for (const s of buildings(world)) drawBuilding(f, s);
   if (build) drawBuildCursor(f, build);
@@ -57,7 +58,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   if (build) drawSupplyRanges(f, world, me.ship, build);
   for (const e of each(world, 'pos', 'stack')) if (visible(f, e.pos.x, e.pos.y, 5)) drawDrop(f, e, !onLand(world.harbors, e.pos.x, e.pos.y));
   if (me.character.atHelm) drawFiringArcs(f, me.ship);
-  for (const ship of world.ships) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== null ? 'other' : 'enemy');
+  for (const ship of ships(world)) drawShip(f, ship, ship.owner === me.id ? 'mine' : ship.owner !== undefined ? 'other' : 'enemy');
   for (const m of creatures(world)) if (visible(f, m.pos.x, m.pos.y, 3)) drawCreature(f, m);
   // Other players, then you on top, then their names.
   for (const p of world.players) if (p !== me) drawCharacter(f, p.character);

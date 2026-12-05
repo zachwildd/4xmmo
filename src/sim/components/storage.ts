@@ -3,7 +3,8 @@ import type { With } from '../entities.ts';
 import type { Player, World } from '../game.ts';
 import type { Storage } from '../items.ts';
 import { kindDef } from '../kinds.ts';
-import { shipSpeed } from '../ship.ts';
+import { ships } from './hull.ts';
+import { speed } from './motion.ts';
 
 // Storage: room to keep goods in. What an entity holds for it is a Storage (see items.ts):
 // how much it has room for, and what is in it.
@@ -11,6 +12,8 @@ import { shipSpeed } from '../ship.ts';
 export interface StorageDef {
   /** How much it holds, in the units every item's volume is in. */
   capacity: number;
+  /** Anyone may open it, so everyone is told what is inside. Without this, only whoever it belongs to is. */
+  open?: true;
 }
 
 /** Something built that goods can be kept in. */
@@ -44,9 +47,9 @@ export function nearContainer(world: World, who: Player): Container | null {
 export function counterpart(world: World, e: Container, who: Player): { storage: Storage; name: string } {
   const range = kindDef(e.kind).supply?.range;
   // The ship they sail if she is in reach, otherwise any other of theirs that is.
-  const theirs = [who.ship, ...world.ships.filter((o) => o.owner === who.id && o !== who.ship)];
+  const theirs = [who.ship, ...ships(world).filter((o) => o.owner === who.id && o !== who.ship)];
   for (const ship of theirs) {
-    if (range && ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - e.pos.x, ship.y - e.pos.y) <= range) return { storage: ship.hold, name: `${kindDef(ship.kind).name}'s hold` };
+    if (range && ship.hull.sinking === 0 && speed(ship.motion) <= 1 && Math.hypot(ship.pos.x - e.pos.x, ship.pos.y - e.pos.y) <= range) return { storage: ship.storage, name: `${kindDef(ship.kind).name}'s hold` };
   }
   return { storage: who.character.pack, name: 'On you' };
 }

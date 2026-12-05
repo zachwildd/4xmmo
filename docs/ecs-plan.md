@@ -1,6 +1,6 @@
 # Entities, components and systems: implementation plan
 
-Written 2026-12-04. Changes 1 to 11 are done, except that construction is still one queue for the whole world (see the open decisions). Nothing else has been started.
+Written 2026-12-04. Changes 1 to 12 are done, except that construction is still one queue for the whole world (see the open decisions). Nothing else has been started.
 
 ## Goal
 
@@ -40,7 +40,7 @@ Renames these terms require:
 - `ShipClass`, `cls`, `MonsterKind`, `StructureKind` and `StructureDef` become kinds (changes 10 to 12).
 - A ship's `hold`, a person's `pack` and a structure's `storage` become `storage` (as each family moves).
 - `src/sim/world.ts` becomes `src/sim/islands.ts` once harbours have left it (change 6), so that "world" means one thing. It is moved, not rewritten.
-- `ai.ts` and `game.ai` become the `ai` component (change 12).
+- `ai.ts` and `game.ai` become the `patrol` component (change 12).
 
 ## Where the rules come from
 
@@ -308,14 +308,14 @@ Entities are plain data, so a save is the entities worth keeping and `nextId`. `
 | Today | Becomes |
 |---|---|
 | `ShipClass`, `MonsterKind`, `StructureDef` | rows in `KINDS` |
-| `Ship` | an entity with `pos`, `motion`, `helm`, `health`, `storage`, `guns`, and `mooring` or `sinking` when they apply |
+| `Ship` | an entity with `pos`, `heading`, `motion`, `health`, `storage`, `hull`, `sails`, `guns`, `mooring` while she is tied up, and `patrol` when she sails herself |
 | `Character` | an entity with `pos`, `motion`, `health`, `storage`, `place`, `fighter` |
 | `Monster` | an entity with `pos`, `health`, `ai` |
 | `Structure` | an entity with `pos`, `storage` where it has one, and `site` while unbuilt |
 | `Ball`, `Shot`, `Grenade` | entities with `pos` and `flight` |
 | `Drop` | an entity with `pos`, `motion`, `stack` |
 | a ship's `hold`, a person's `pack`, a storehouse's `storage` | one component, `storage` |
-| `game.ai` | the `ai` component on the ships that patrol |
+| `game.ai` | the `patrol` component on the ships that patrol |
 | `game.local`, `game.player`, `game.character` | the client's own player id, and `view.ts` |
 | `src/sim/world.ts` | `src/sim/islands.ts` |
 
@@ -343,7 +343,7 @@ After each of these the old array for that family is gone, and all checks pass.
 9. **Projectiles and the weapons table.** Cannonballs, shots and grenades are entities with `flight`, each with a component of its own for what it does: `cannonball`, `bullet` and `burst`. Each keeps its own system, at the place in the tick it had before, so nothing about a fight changes. Hand weapons are a table of their own, `WEAPONS` in `kinds/weapons.ts`, and an item that is a weapon names its row. A ship's guns will name one too when ships become entities (change 12); until then the cannon's numbers stay in `game.ts`.
 10. **Creatures.** Done. The crab, boar and gull are rows in `kinds/creatures.ts`, built from `health`, `body`, `creature` and `loot`. The states a creature goes through are the `creature` component, not `ai`: what a ship on patrol does is different enough to be its own. `monsters.ts` is now `fighting.ts`, and holds only a person fighting on foot.
 11. **Buildings.** Done, but for the queue. The six kinds are rows in `kinds/buildings.ts`, built from `building`, `footprint`, `pier`, `storage` and `supply`. A ghost is an entity whose `building` is not yet built; there is no separate `site` component. What is built is still sent only when it changes. Construction is still one queue for the whole world: what should replace it is an open decision.
-12. **Ships.** `ShipClass` becomes rows in `kinds/ships.ts`. `ship.ts` splits into `hull.ts` and `sails.ts`; gunnery leaves `game.ts` for `guns.ts`; `ai.ts` becomes the `ai` component.
+12. **Ships.** Done. The sloop, brig and galleon are rows in `kinds/ships.ts`, built from `hull`, `sails`, `health`, `guns`, `storage` and `patrol`. `ship.ts` became `hull.ts` and `sails.ts`, gunnery left `game.ts` for `guns.ts`, `harbor.ts` became `mooring.ts`, and `ai.ts` became `patrol.ts`: `patrol`, not `ai`, because a creature has its own. `world.ships` is gone; `ships(world)` in `hull.ts` gives them. What a ship carries is told only to her owner: `storage` is in `OWNER`, and a kind whose storage is `open` (a chest, a storehouse) shows it to everyone. Two things are left as they were. `stepShips` in `game.ts` still decides who steers each ship, until change 14. The cannon is not a row in `WEAPONS`: that table's columns are a hand weapon's, and the cannon's three numbers are in `guns.ts` until there is a second sort of gun to tell it from.
 13. **Bodies.** A player's character becomes an entity, with `place` as one component. Saved players are read from both the old and new form.
 
 ### Control

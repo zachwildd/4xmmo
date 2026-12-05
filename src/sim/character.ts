@@ -1,7 +1,7 @@
 import { addItem, createStorage, ITEMS, PACK_CAPACITY, removeItem, storageStacks } from './items.ts';
 import type { Storage } from './items.ts';
 import { approach } from './math.ts';
-import type { Ship } from './ship.ts';
+import type { Ship } from './components/hull.ts';
 import { islandRadius, nearIsland, onLand } from './islands.ts';
 import type { Harbor } from './islands.ts';
 import { def } from './kinds.ts';
@@ -94,8 +94,8 @@ function deckExtent(ship: Ship): { a: number; b: number } {
 function toLocal(ship: Ship, x: number, y: number): { lx: number; ly: number } {
   const fx = Math.cos(ship.heading);
   const fy = Math.sin(ship.heading);
-  const dx = x - ship.x;
-  const dy = y - ship.y;
+  const dx = x - ship.pos.x;
+  const dy = y - ship.pos.y;
   return { lx: dx * fx + dy * fy, ly: -dx * fy + dy * fx };
 }
 
@@ -103,10 +103,10 @@ function toLocal(ship: Ship, x: number, y: number): { lx: number; ly: number } {
 function syncToShip(c: Character, ship: Ship): void {
   const fx = Math.cos(ship.heading);
   const fy = Math.sin(ship.heading);
-  c.x = ship.x + fx * c.lx - fy * c.ly;
-  c.y = ship.y + fy * c.lx + fx * c.ly;
-  c.vx = ship.vx + fx * c.lvx - fy * c.lvy;
-  c.vy = ship.vy + fy * c.lvx + fx * c.lvy;
+  c.x = ship.pos.x + fx * c.lx - fy * c.ly;
+  c.y = ship.pos.y + fy * c.lx + fx * c.ly;
+  c.vx = ship.motion.vx + fx * c.lvx - fy * c.lvy;
+  c.vy = ship.motion.vy + fy * c.lvx + fx * c.lvy;
   c.swimming = false;
 }
 
@@ -126,7 +126,7 @@ function hullK(ship: Ship, lx: number, ly: number): number {
 }
 
 export function canBoard(c: Character, ship: Ship): boolean {
-  if (c.aboard || ship.sinking > 0) return false;
+  if (c.aboard || ship.hull.sinking > 0) return false;
   const p = toLocal(ship, c.x, c.y);
   return hullK(ship, p.lx, p.ly) < 1 + BOARD_RANGE / (def(ship, 'hull').beam / 2);
 }
@@ -173,15 +173,15 @@ export function goOverboard(c: Character, ship: Ship, harbors: Harbor[]): void {
   // Keep the jump point alongside the hull even if they were standing in the bows.
   const along = Math.max(-def(ship, 'hull').length * 0.4, Math.min(def(ship, 'hull').length * 0.4, c.lx));
   const at = (s: number) => ({
-    x: ship.x + fx * along + rx * off * s,
-    y: ship.y + fy * along + ry * off * s,
+    x: ship.pos.x + fx * along + rx * off * s,
+    y: ship.pos.y + fy * along + ry * off * s,
   });
 
   let side = c.ly >= 0 ? 1 : -1;
   if (Math.abs(c.ly) < 0.3) {
     // Something to step onto on one side only (a pier, a beach)? Go that way.
     const dry = (s: number) => onLand(harbors, at(s).x, at(s).y);
-    const isl = nearIsland(ship.x, ship.y, 150);
+    const isl = nearIsland(ship.pos.x, ship.pos.y, 150);
     if (dry(1) !== dry(-1)) side = dry(1) ? 1 : -1;
     else if (isl) {
       const shoreGap = (s: number) => {
@@ -194,8 +194,8 @@ export function goOverboard(c: Character, ship: Ship, harbors: Harbor[]): void {
   const p = at(side);
   c.x = p.x;
   c.y = p.y;
-  c.vx = ship.vx;
-  c.vy = ship.vy;
+  c.vx = ship.motion.vx;
+  c.vy = ship.motion.vy;
   c.facing = Math.atan2(ry * side, rx * side);
   c.aboard = false;
   c.atHelm = false;
@@ -209,7 +209,7 @@ export function goOverboard(c: Character, ship: Ship, harbors: Harbor[]): void {
 function stowLoot(c: Character, ship: Ship): void {
   for (const { id, qty } of storageStacks(c.pack)) {
     if (ITEMS[id].weapon || id === 'grenade') continue;
-    removeItem(c.pack, id, addItem(ship.hold, id, qty));
+    removeItem(c.pack, id, addItem(ship.storage, id, qty));
   }
 }
 
@@ -299,7 +299,7 @@ function stepInWorld(c: Character, input: MoveInput, ships: Ship[], harbors: Har
 
   // Hulls are solid: you swim round a ship, not through it.
   for (const s of ships) {
-    if (s.sinking > 0) continue;
+    if (s.hull.sinking > 0) continue;
     const p = toLocal(s, c.x, c.y);
     const k = hullK(s, p.lx, p.ly);
     const min = 1 + CHARACTER_RADIUS / (def(s, 'hull').beam / 2);
@@ -309,8 +309,8 @@ function stepInWorld(c: Character, input: MoveInput, ships: Ship[], harbors: Har
     const ly = scale ? p.ly * scale : (def(s, 'hull').beam / 2) * min;
     const fx = Math.cos(s.heading);
     const fy = Math.sin(s.heading);
-    c.x = s.x + fx * lx - fy * ly;
-    c.y = s.y + fy * lx + fx * ly;
+    c.x = s.pos.x + fx * lx - fy * ly;
+    c.y = s.pos.y + fy * lx + fx * ly;
   }
 }
 

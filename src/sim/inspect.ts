@@ -3,13 +3,14 @@ import { board, holdAction, holdInteract, ownerOf } from './game.ts';
 import { each } from './entities.ts';
 import type { With } from './entities.ts';
 import type { Game, Player, World } from './game.ts';
-import { dockCheck, freeBerths } from './harbor.ts';
+import { dockCheck, freeBerths, mooredAt } from './components/mooring.ts';
 import { ITEMS, storageStacks, storageUsed } from './items.ts';
 import { creatures } from './components/creature.ts';
 import type { CreatureEntity, CreatureState } from './components/creature.ts';
 import { def as componentDef, kindDef } from './kinds.ts';
-import { shipSpeed } from './ship.ts';
-import type { Ship } from './ship.ts';
+import { ships } from './components/hull.ts';
+import type { Ship } from './components/hull.ts';
+import { speed } from './components/motion.ts';
 import { buildingAt, buildings, cancelJob, costEntries, demolishBlock, hasJob, jobCost, jobProgress, markDemolish, markUpgrade } from './components/building.ts';
 import type { BuildingEntity, Cost } from './components/building.ts';
 import { harborOf } from './components/pier.ts';
@@ -147,16 +148,16 @@ const drop: Inspectable<With<'pos' | 'stack'>> = {
 // --- Ships --------------------------------------------------------------------------------
 
 const ship: Inspectable<Ship> = {
-  all: (world) => world.ships,
+  all: (world) => ships(world),
   hit: (_g, s, x, y, slop) => {
     // Inside the hull, roughly: an ellipse along her heading.
-    const dx = x - s.x;
-    const dy = y - s.y;
+    const dx = x - s.pos.x;
+    const dy = y - s.pos.y;
     const f = dx * Math.cos(s.heading) + dy * Math.sin(s.heading);
     const l = -dx * Math.sin(s.heading) + dy * Math.cos(s.heading);
     return (f / (componentDef(s, 'hull').length / 2 + slop)) ** 2 + (l / (componentDef(s, 'hull').beam / 2 + 1 + slop)) ** 2 <= 1;
   },
-  bounds: (_g, s) => ({ x: s.x, y: s.y, r: componentDef(s, 'hull').length / 2 + 3 }),
+  bounds: (_g, s) => ({ x: s.pos.x, y: s.pos.y, r: componentDef(s, 'hull').length / 2 + 3 }),
   describe: (world, s, who) => {
     const mine = s.owner === who.id;
     const owner = ownerOf(world, s);
@@ -164,17 +165,17 @@ const ship: Inspectable<Ship> = {
     const lines: Line[] = [];
     if (mine) lines.push({ t: 'text', left: 'Crew', right: s === who.ship && who.character.aboard ? 'You are aboard' : 'Nobody aboard', tone: s === who.ship && who.character.aboard ? undefined : 'dim' });
     lines.push(
-      { t: 'text', left: 'Status', right: s.sinking > 0 ? 'Sinking' : moored ? `Moored at ${moored.name}` : shipSpeed(s) < 0.3 ? 'Stopped' : 'Under way', tone: s.sinking > 0 ? 'bad' : undefined },
-      { t: 'text', left: 'Speed', right: `${(shipSpeed(s) * 1.944).toFixed(1)} kn` },
+      { t: 'text', left: 'Status', right: s.hull.sinking > 0 ? 'Sinking' : moored ? `Moored at ${moored.name}` : speed(s.motion) < 0.3 ? 'Stopped' : 'Under way', tone: s.hull.sinking > 0 ? 'bad' : undefined },
+      { t: 'text', left: 'Speed', right: `${(speed(s.motion) * 1.944).toFixed(1)} kn` },
       { t: 'head', text: 'HULL' },
-      { t: 'bar', frac: s.hp / s.maxHp, tone: s.hp / s.maxHp < 0.35 ? 'bad' : 'good' },
-      { t: 'text', left: 'Hull', right: `${Math.max(0, Math.ceil(s.hp))} / ${s.maxHp}` },
+      { t: 'bar', frac: s.health.hp / componentDef(s, 'health').max, tone: s.health.hp / componentDef(s, 'health').max < 0.35 ? 'bad' : 'good' },
+      { t: 'text', left: 'Hull', right: `${Math.max(0, Math.ceil(s.health.hp))} / ${componentDef(s, 'health').max}` },
       { t: 'text', left: 'Length', right: `${componentDef(s, 'hull').length} m` },
       { t: 'text', left: 'Guns a side', right: String(componentDef(s, 'guns').at.length) },
-      { t: 'text', left: 'Hold', right: mine ? `${storageUsed(s.hold)} / ${s.hold.capacity}` : String(s.hold.capacity) },
+      { t: 'text', left: 'Hold', right: mine ? `${storageUsed(s.storage)} / ${s.storage.capacity}` : String(s.storage.capacity) },
     );
     // What you know depends on whose ship it is.
-    if (mine) for (const st of storageStacks(s.hold).slice(0, 6)) lines.push({ t: 'text', left: ITEMS[st.id].name, right: String(st.qty) });
+    if (mine) for (const st of storageStacks(s.storage).slice(0, 6)) lines.push({ t: 'text', left: ITEMS[st.id].name, right: String(st.qty) });
     else lines.push({ t: 'text', left: 'Cargo unknown until she is sunk', tone: 'dim' });
     return { title: mine ? `Your ship · ${kindDef(s.kind).name}` : owner ? `${owner.name} · ${kindDef(s.kind).name}` : kindDef(s.kind).name, lines };
   },
@@ -235,9 +236,9 @@ const building: Inspectable<BuildingEntity> = {
     const range = def.supply?.range;
     if (range) lines.push({ t: 'text', left: b.built ? `Supplies building sites within ${range} m` : `Will supply sites within ${range} m`, tone: 'dim' });
     if (harbor) {
-      lines.push({ t: 'head', text: b.built ? `BERTHS · ${freeBerths(world.ships, harbor)} OF ${harbor.berths.length} FREE` : 'BERTHS (WHEN BUILT)' });
+      lines.push({ t: 'head', text: b.built ? `BERTHS · ${freeBerths(world, harbor)} OF ${harbor.berths.length} FREE` : 'BERTHS (WHEN BUILT)' });
       harbor.berths.forEach((berth, i) => {
-        const lying = b.built ? world.ships.find((o) => o.sinking === 0 && o.mooring?.harbor === harbor.id && o.mooring.berth === i) : undefined;
+        const lying = b.built ? mooredAt(world, harbor, i) : undefined;
         const whose = lying ? (lying.owner === who.id ? 'Your ship' : ownerOf(world, lying)?.name ?? kindDef(lying.kind).name) : 'Free';
         lines.push({ t: 'text', left: `Berth ${i + 1} · ships up to ${berth.maxLength} m`, right: b.built ? whose : '', tone: lying ? undefined : 'good' });
       });
@@ -248,7 +249,7 @@ const building: Inspectable<BuildingEntity> = {
     const def = kindDef(s.kind);
     const b = s.building;
     const out: ActionDef[] = [];
-    const offer = dockCheck(world.harbors, world.ships, who.ship);
+    const offer = dockCheck(world, who.ship);
     if (b.built && holdAction(world, who) === 'dock' && offer?.harbor.id === s.id) out.push({ id: 'dock', label: 'Dock here', enabled: true });
     if (b.built && s.storage) {
       const here = nearContainer(world, who) === s;
@@ -318,7 +319,7 @@ export function inspect(world: World, ref: Ref, who: Player): { info: Info; acti
   const b = r.kind.bounds(world, r.e);
   const d = r.kind.describe(world, r.e, who);
   // Distance is common to everything: from the ship if you are aboard her, else from you.
-  const me = who.character.aboard ? who.ship : who.character;
+  const me = who.character.aboard ? who.ship.pos : who.character;
   let dist = Math.hypot(b.x - me.x, b.y - me.y);
   if (ref.kind === 'building') {
     const h = getHarbor(world.harbors, ref.id);

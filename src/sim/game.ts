@@ -1,9 +1,7 @@
-import { aiTurn } from './ai.ts';
-import type { AiState } from './ai.ts';
-import { addItem, BULK_ITEMS, storageStacks } from './items.ts';
-import type { ItemId, Storage } from './items.ts';
+import { addItem } from './items.ts';
+import type { ItemId } from './items.ts';
 import { STARTING_GRENADES, stepThrowers } from './grenades.ts';
-import { approach, makeRng, TAU } from './math.ts';
+import { makeRng } from './math.ts';
 import { homeSpawns, respawnCreatures, separateCreatures, spawnCreature, stepCreatures } from './components/creature.ts';
 import type { CreatureSpawn } from './components/creature.ts';
 import { stepHealth } from './components/health.ts';
@@ -13,35 +11,31 @@ import type { Action, Character } from './character.ts';
 import { applyCommands } from './commands.ts';
 import { stepBullets } from './components/bullet.ts';
 import { stepBursts } from './components/burst.ts';
-import { fireCannonball, stepCannonballs } from './components/cannonball.ts';
+import { stepCannonballs } from './components/cannonball.ts';
 import { stepDrift } from './components/drift.ts';
-import { dropItems, stepStacks } from './components/stack.ts';
-import { sweep } from './entities.ts';
+import { stepStacks } from './components/stack.ts';
+import { remove, sweep } from './entities.ts';
 import type { Entity } from './entities.ts';
-import { def, KINDS, kindDef } from './kinds.ts';
+import { def } from './kinds.ts';
 import type { KindId } from './kinds.ts';
-import { createShip, SAIL_NOTCHES, stepShip } from './ship.ts';
-import type { Ship } from './ship.ts';
 import { createHomeBuilding, stepBuildings } from './components/building.ts';
 import { harborsOf } from './components/pier.ts';
-import { berthPose, berthTaken, castOff, dockCheck, moor, stepMooring } from './harbor.ts';
-import type { DockRefusal } from './harbor.ts';
-import { collideShip, getHarbor, HOME, nearIsland } from './islands.ts';
+import { stepGuns, makeReady } from './components/guns.ts';
+import { face } from './components/heading.ts';
+import { mend } from './components/health.ts';
+import { collideShip, createShip, raise, separateShips, ships, sink, SINK_TIME } from './components/hull.ts';
+import type { Ship } from './components/hull.ts';
+import { berthPose, berthTaken, castOff, dockCheck, moor, stepMooring } from './components/mooring.ts';
+import type { DockRefusal } from './components/mooring.ts';
+import { drive, slow } from './components/motion.ts';
+import { ENEMY_KINDS, patrolTurn, respawnEnemies, spawnEnemy } from './components/patrol.ts';
+import { place } from './components/pos.ts';
+import { lower, orderSail, sail, stow } from './components/sails.ts';
+import { getHarbor, HOME } from './islands.ts';
 import type { Harbor } from './islands.ts';
-
-// --- Gunnery tuning -----------------------------------------------------------
-const MUZZLE_SPEED = 120;
-const FLIGHT_TIME = 1.9;
-export const GUN_RANGE = MUZZLE_SPEED * FLIGHT_TIME;
-/** Half-angle of the random scatter per shot. */
-export const GUN_SPREAD = 0.035;
-export const SINK_TIME = 5;
-const RESPAWN_DELAY = 4;
 
 /** Controls are whatever a client says they are, so they are held to what a hand can do. */
 const clampUnit = (v: number) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0);
-
-export type Side = 0 | 1; // 0 = port, 1 = starboard
 
 /** Things that happened this step, for the renderer (and later, the network) to react to. */
 type Happening =
@@ -95,9 +89,7 @@ export interface World {
   time: number;
   /** Everyone in the world. The rules treat them all alike. */
   players: Player[];
-  /** All ships, whoever's they are. */
-  ships: Ship[];
-  /** Everything else in the world, of whatever kind (see entities.ts): what is built or planned, what lives wild, what flies and what lies loose. The ships are to move into it. */
+  /** Everything in the world but the players, of whatever kind (see entities.ts): what sails, what is built or planned, what lives wild, what flies and what lies loose. */
   entities: Entity[];
   /** The harbours standing: the home harbour first, then each built one. Worked out again whenever one is built or taken down. */
   harbors: Harbor[];
@@ -108,7 +100,6 @@ export interface Game extends World {
   events: GameEvent[];
   /** Commands that have arrived since the last step, in the order they came. The next step carries them out first. */
   pending: { who: Player; command: unknown }[];
-  ai: Map<number, AiState>;
   rng: () => number;
   respawn: number;
   /** How many enemies the world keeps afloat at once. */
@@ -137,10 +128,8 @@ export function createWorld(seed = 1): Game {
   const game: Game = {
     time: 0,
     players: [],
-    ships: [],
     events: [],
     pending: [],
-    ai: new Map(),
     rng: makeRng(seed),
     respawn: 0,
     maxEnemies: ENEMY_KINDS.length,
@@ -157,66 +146,6 @@ export function createWorld(seed = 1): Game {
   return game;
 }
 
-/** Give an AI ship a plausible cargo: a few kinds of bulk goods, and now and then a weapon. */
-function loadCargo(game: Game, s: Ship): void {
-  const [min, max] = def(s, 'patrol').cargo;
-  let crates = Math.round(min + game.rng() * (max - min));
-  const kinds = 2 + Math.floor(game.rng() * 2);
-  for (let k = kinds; k > 0 && crates > 0; k--) {
-    const item = BULK_ITEMS[Math.floor(game.rng() * BULK_ITEMS.length)];
-    const n = k === 1 ? crates : Math.max(1, Math.round((crates / k) * (0.6 + game.rng() * 0.8)));
-    crates -= addItem(s.hold, item, Math.min(n, crates));
-  }
-  if (game.rng() < 0.5) addItem(s.hold, 'cutlass', 1);
-  if (game.rng() < 0.25) addItem(s.hold, 'mace', 1);
-  if (game.rng() < 0.25) addItem(s.hold, 'pistol', 1);
-  const rarer = game.rng();
-  if (rarer < 0.5) addItem(s.hold, rarer < 0.15 ? 'musket' : rarer < 0.3 ? 'blunderbuss' : 'bow', 1);
-}
-
-/** Everything in a container goes into the world. Called when its owner dies. */
-function spill(game: Game, from: Storage, x: number, y: number, scatter: number): void {
-  for (const { id, qty } of storageStacks(from)) dropItems(game, x, y, id, qty, scatter);
-  from.items = {};
-}
-
-/** The kinds of ship that sail themselves: every kind that says how one patrols. */
-export const ENEMY_KINDS = (Object.keys(KINDS) as KindId[]).filter((kind) => kindDef(kind).patrol);
-
-/** Which kind of enemy arrives next: each as likely as its weight says. */
-function pickEnemy(game: Game): KindId {
-  let total = 0;
-  for (const kind of ENEMY_KINDS) total += kindDef(kind).patrol!.weight;
-  let r = game.rng() * total;
-  for (const kind of ENEMY_KINDS) {
-    r -= kindDef(kind).patrol!.weight;
-    if (r < 0) return kind;
-  }
-  return ENEMY_KINDS[0];
-}
-
-function spawnEnemy(game: Game, kind: KindId = pickEnemy(game)): void {
-  // Near someone, so there is always something to chase; off the home island if nobody is about.
-  const ps = game.players;
-  const p = ps.length ? ps[ps.length > 1 ? Math.floor(game.rng() * ps.length) : 0].ship : { x: HOME.pier.x1, y: HOME.pier.y1 + 200 };
-  let x = p.x + 300;
-  let y = p.y;
-  for (let i = 0; i < 20; i++) {
-    const a = game.rng() * TAU;
-    const d = 260 + game.rng() * 120;
-    x = p.x + Math.cos(a) * d;
-    y = p.y + Math.sin(a) * d;
-    const clear = game.ships.every((o) => Math.hypot(o.x - x, o.y - y) > 80);
-    if (clear && !nearIsland(x, y, 80)) break;
-  }
-  const s = createShip(x, y, game.nextId++, kind);
-  s.heading = game.rng() * TAU - Math.PI;
-  s.sail = s.sailNotch / SAIL_NOTCHES;
-  loadCargo(game, s);
-  game.ships.push(s);
-  game.ai.set(s.id, { course: s.heading, timer: 0 });
-}
-
 /** The interact key: leave or take the helm, jump overboard, or climb aboard. */
 /** What holding F would do right now. */
 export type HoldAction = 'dock' | 'cast-off' | 'overboard' | 'refused';
@@ -226,7 +155,7 @@ export function holdAction(world: World, who: Player): HoldAction | null {
   if (!c.aboard) return null;
   if (!c.atHelm) return 'overboard';
   if (who.ship.mooring) return 'cast-off';
-  const check = dockCheck(world.harbors, world.ships, who.ship);
+  const check = dockCheck(world, who.ship);
   if (!check) return 'overboard';
   return check.refusal ? 'refused' : 'dock';
 }
@@ -241,7 +170,7 @@ export function holdInteract(game: Game, who: Player): HoldAction | null {
     castOff(ship);
     game.events.push({ type: 'cast-off', harbor: harbor?.name ?? 'harbour', to: who.id });
   } else if (action === 'dock' || action === 'refused') {
-    const check = dockCheck(game.harbors, game.ships, ship)!;
+    const check = dockCheck(game, ship)!;
     if (check.refusal) game.events.push({ type: 'dock-refused', harbor: check.harbor.name, reason: check.refusal, to: who.id });
     else {
       moor(ship, check.harbor, check.berth);
@@ -253,7 +182,7 @@ export function holdInteract(game: Game, who: Player): HoldAction | null {
 
 /** Every ship a player owns, oldest first. */
 export function fleet(world: World, who: Player): Ship[] {
-  return world.ships.filter((s) => s.owner === who.id);
+  return ships(world).filter((s) => s.owner === who.id);
 }
 
 /** The player with this id, if they are in the world. */
@@ -263,7 +192,7 @@ export function playerById(world: World, id: number): Player | undefined {
 
 /** Whose ship this is, if anyone's. */
 export function ownerOf(world: World, ship: Ship): Player | null {
-  if (ship.owner === null) return null;
+  if (ship.owner === undefined) return null;
   return world.players.find((p) => p.id === ship.owner) ?? null;
 }
 
@@ -277,9 +206,9 @@ export function crewed(world: World, ship: Ship): boolean {
 export function boardable(world: World, who: Player): Ship | null {
   let best: Ship | null = null;
   let bestD = Infinity;
-  for (const s of world.ships) {
+  for (const s of ships(world)) {
     if (s.owner !== who.id || !canBoard(who.character, s)) continue;
-    const d = Math.hypot(s.x - who.character.x, s.y - who.character.y);
+    const d = Math.hypot(s.pos.x - who.character.x, s.pos.y - who.character.y);
     if (d < bestD) {
       bestD = d;
       best = s;
@@ -311,33 +240,30 @@ export function interact(game: Game, who: Player): Action | null {
 
 /** Somewhere at home for a ship to lie: a free berth she fits, or failing that at anchor off the pier. */
 function bringHome(game: Game, ship: Ship): void {
-  ship.vx = ship.vy = ship.angVel = 0;
-  ship.rudder = 0;
-  ship.sail = 0;
-  ship.sailNotch = 0;
-  ship.aground = false;
-  ship.mooring = null;
+  drive(ship.motion, 0, 0);
+  stow(ship.sails);
+  raise(ship.hull);
+  castOff(ship);
   const h = HOME.harbor;
   for (let i = 0; i < h.berths.length; i++) {
-    if (def(ship, 'hull').length > h.berths[i].maxLength || berthTaken(game.ships, h, i)) continue;
-    moor(ship, h, i, true);
+    if (def(ship, 'hull').length > h.berths[i].maxLength || berthTaken(game, h, i)) continue;
     const pose = berthPose(h.berths[i], def(ship, 'hull'));
-    ship.x = pose.x;
-    ship.y = pose.y;
-    ship.heading = pose.heading;
+    place(ship.pos, pose.x, pose.y);
+    face(ship, pose.heading);
+    moor(ship, h, i, true);
     return;
   }
   // No berth: anchor in the first clear spot in rows beyond the pier head.
   const out = HOME.spawn.facing;
+  const others = ships(game).filter((o) => o !== ship);
+  face(ship, out);
   for (let k = 0; k < 60; k++) {
     const along = 70 + Math.floor(k / 5) * 60;
     const across = ((k % 5) - 2) * 50;
     const x = HOME.pier.x1 + Math.cos(out) * along - Math.sin(out) * across;
     const y = HOME.pier.y1 + Math.sin(out) * along + Math.cos(out) * across;
-    ship.x = x;
-    ship.y = y;
-    ship.heading = out;
-    if (game.ships.every((o) => o === ship || Math.hypot(o.x - x, o.y - y) > 45)) return;
+    place(ship.pos, x, y);
+    if (others.every((o) => Math.hypot(o.pos.x - x, o.pos.y - y) > 45)) return;
   }
 }
 
@@ -355,13 +281,11 @@ function putAshore(c: Character): void {
 /** Someone joins the world: a ship at home, and them standing on the beach beside it. */
 export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Player {
   const id = game.nextId++;
-  const ship = createShip(0, 0, game.nextId++, kind);
-  ship.owner = id;
+  const ship = createShip(game, kind, 0, 0, id);
   bringHome(game, ship);
   // Enough to try building: a few chests, a storehouse or a small harbour.
-  addItem(ship.hold, 'timber', 24);
-  addItem(ship.hold, 'iron', 8);
-  game.ships.push(ship);
+  addItem(ship.storage, 'timber', 24);
+  addItem(ship.storage, 'iron', 8);
   const character = createCharacter(ship);
   addItem(character.pack, 'grenade', STARTING_GRENADES);
   putAshore(character);
@@ -372,137 +296,24 @@ export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Play
 
 /** Another ship for someone who already has one. She arrives at home, empty, with nobody aboard. */
 export function addShip(game: Game, who: Player, kind: KindId = 'brig'): Ship {
-  const ship = createShip(0, 0, game.nextId++, kind);
-  ship.owner = who.id;
+  const ship = createShip(game, kind, 0, 0, who.id);
   bringHome(game, ship);
-  game.ships.push(ship);
   return ship;
 }
 
 /** Someone leaves, and their ships go with them. */
 export function removePlayer(game: Game, who: Player): void {
   game.players = game.players.filter((p) => p !== who);
-  game.ships = game.ships.filter((s) => s.owner !== who.id);
+  for (const s of fleet(game, who)) remove(s);
 }
 
 /** A player's sunk ship comes back at home, empty. If they went down with her, they wash up on the beach. */
 function refloat(game: Game, who: Player, s: Ship): void {
   const wasAboard = who.ship === s && who.character.aboard;
-  s.hp = s.maxHp;
-  s.sinking = 0;
-  for (const b of s.batteries) {
-    b.reload = 0;
-    b.next = -1;
-  }
+  mend(s.health, def(s, 'health'));
+  makeReady(s.guns);
   bringHome(game, s);
   if (wasAboard) putAshore(who.character);
-}
-
-/** Order a broadside. Returns false if that side isn't loaded. */
-export function orderFire(ship: Ship, side: Side): boolean {
-  const b = ship.batteries[side];
-  if (b.reload > 0 || b.next >= 0 || ship.sinking > 0) return false;
-  b.next = 0;
-  b.timer = 0;
-  return true;
-}
-
-function stepBatteries(game: Game, ship: Ship, dt: number): void {
-  for (let side = 0; side < 2; side++) {
-    const b = ship.batteries[side];
-    if (b.reload > 0) b.reload = Math.max(0, b.reload - dt);
-    if (b.next < 0) continue;
-    // Guns go off one after another down the side rather than all at once.
-    b.timer -= dt;
-    while (b.next >= 0 && b.timer <= 0) {
-      fireGun(game, ship, side as Side, def(ship, 'guns').at[b.next]);
-      b.timer += 0.06 + game.rng() * 0.06;
-      if (++b.next >= def(ship, 'guns').at.length) {
-        b.next = -1;
-        b.reload = def(ship, 'guns').reload;
-      }
-    }
-  }
-}
-
-function fireGun(game: Game, ship: Ship, side: Side, gunX: number): void {
-  const sign = side === 0 ? -1 : 1;
-  const fx = Math.cos(ship.heading);
-  const fy = Math.sin(ship.heading);
-  const x = ship.x + fx * gunX - fy * sign * (def(ship, 'hull').beam / 2);
-  const y = ship.y + fy * gunX + fx * sign * (def(ship, 'hull').beam / 2);
-  const dir = ship.heading + (sign * Math.PI) / 2 + (game.rng() * 2 - 1) * GUN_SPREAD;
-  const speed = MUZZLE_SPEED * (1 + (game.rng() - 0.5) * 0.08);
-  fireCannonball(game, ship, x, y, ship.vx + Math.cos(dir) * speed, ship.vy + Math.sin(dir) * speed, FLIGHT_TIME * (1 + (game.rng() - 0.5) * 0.1));
-  game.events.push({ type: 'fire', x, y, dir });
-}
-
-/** Is a point within a ship's hull, taken as an ellipse `grow` metres bigger all round than she is? */
-export function pointInHull(s: Ship, x: number, y: number, grow = 0.5): boolean {
-  const fx = Math.cos(s.heading);
-  const fy = Math.sin(s.heading);
-  const dx = x - s.x;
-  const dy = y - s.y;
-  const lx = (dx * fx + dy * fy) / (def(s, 'hull').length / 2 + grow);
-  const ly = (-dx * fy + dy * fx) / (def(s, 'hull').beam / 2 + grow);
-  return lx * lx + ly * ly < 1;
-}
-
-/**
- * A ship takes damage. If that is the end of her she starts to sink and her cargo spills
- * into the sea, and `by`, the player whose doing it was, if anyone's, is credited with her.
- */
-export function damageShip(game: Game, s: Ship, damage: number, by: Player | null): void {
-  s.hp -= damage;
-  if (s.hp > 0) return;
-  s.hp = 0;
-  s.sinking = 1e-6;
-  game.events.push({ type: 'sunk', x: s.x, y: s.y });
-  spill(game, s.hold, s.x, s.y, def(s, 'hull').length * 0.35);
-  if (by) by.kills++;
-}
-
-/** Crude hull-vs-hull: keep ships from sailing through each other. */
-function separateShips(game: Game): void {
-  for (let i = 0; i < game.ships.length; i++) {
-    for (let j = i + 1; j < game.ships.length; j++) {
-      const a = game.ships[i];
-      const b = game.ships[j];
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const d = Math.hypot(dx, dy) || 1e-6;
-      const min = (def(a, 'hull').length + def(b, 'hull').length) * 0.275;
-      if (d >= min) continue;
-      const nx = dx / d;
-      const ny = dy / d;
-      const push = (min - d) / 2;
-      a.x -= nx * push;
-      a.y -= ny * push;
-      b.x += nx * push;
-      b.y += ny * push;
-      const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-      if (closing > 0) {
-        a.vx -= nx * closing * 0.5;
-        a.vy -= ny * closing * 0.5;
-        b.vx += nx * closing * 0.5;
-        b.vy += ny * closing * 0.5;
-      }
-    }
-  }
-}
-
-function nearestPlayerShip(world: World, s: Ship): Ship | null {
-  let best: Ship | null = null;
-  let bestD = Infinity;
-  for (const o of world.ships) {
-    if (o.owner === null) continue;
-    const d = Math.hypot(o.x - s.x, o.y - s.y);
-    if (d < bestD) {
-      bestD = d;
-      best = o;
-    }
-  }
-  return best;
 }
 
 /**
@@ -510,48 +321,42 @@ function nearestPlayerShip(world: World, s: Ship): Ship | null {
  * then sails, runs into land, and fires any guns that are due. A sinking ship only slows and settles.
  */
 function stepShips(game: Game, dt: number): void {
-  for (const s of game.ships) {
+  for (const s of ships(game)) {
     let turn = 0;
     const owner = ownerOf(game, s);
     const manned = crewed(game, s);
-    if (s.sinking > 0) {
-      s.sinking += dt;
-      s.sailNotch = 0;
-      s.sail = approach(s.sail, 0, dt);
-      const k = Math.max(0, 1 - 1.5 * dt);
-      s.vx *= k;
-      s.vy *= k;
-    } else if (s.owner !== null) {
+    if (s.hull.sinking > 0) {
+      sink(s, dt);
+      orderSail(s.sails, 0);
+      lower(s.sails, dt);
+    } else if (s.owner !== undefined) {
       if (manned && owner!.character.atHelm) {
         turn = clampUnit(owner!.input.turn);
       } else if (manned) {
         // Walking the deck: the wheel centres and she holds her course under the sail already set.
       } else {
         // Nobody aboard: sails come in and the ship rides at anchor.
-        s.sailNotch = 0;
-        const k = Math.max(0, 1 - 1.5 * dt);
-        s.vx *= k;
-        s.vy *= k;
+        orderSail(s.sails, 0);
+        slow(s.motion, Math.max(0, 1 - 1.5 * dt));
       }
-    } else {
-      const ai = game.ai.get(s.id);
-      const near = nearestPlayerShip(game, s);
-      if (ai && near) turn = aiTurn(s, ai, near, game.harbors, game.rng, dt);
+    } else if (s.patrol) {
+      turn = patrolTurn(game, s, s.patrol, dt);
     }
-    if (s.mooring && s.sinking === 0) {
+    if (s.mooring && s.hull.sinking === 0) {
       // Tied up in harbour: held in the berth, going nowhere.
       stepMooring(s, game.harbors, dt);
-      stepBatteries(game, s, dt);
+      stepGuns(game, s, dt);
       continue;
     }
-    stepShip(s, { turn }, dt);
+    sail(s, turn, dt);
     collideShip(s, game.harbors, dt);
-    stepBatteries(game, s, dt);
+    stepGuns(game, s, dt);
   }
 }
 
 /** Everyone walks, swims or stands at the wheel, as their controls say. */
 function stepCharacters(game: Game, dt: number): void {
+  const hulls = ships(game);
   for (const p of game.players) {
     // A direction, not a speed: anything longer than a full push is cut back to one, keeping its heading.
     let moveX = Number.isFinite(p.input.moveX) ? p.input.moveX! : 0;
@@ -561,31 +366,17 @@ function stepCharacters(game: Game, dt: number): void {
       moveX /= len;
       moveY /= len;
     }
-    stepCharacter(p.character, { moveX, moveY }, p.ship, game.ships, game.harbors, dt);
+    stepCharacter(p.character, { moveX, moveY }, p.ship, hulls, game.harbors, dt);
   }
 }
 
 /** Ships that have finished sinking leave the world. A player's comes back at home; an enemy is gone. */
 function removeSunk(game: Game): void {
-  for (let i = game.ships.length - 1; i >= 0; i--) {
-    const s = game.ships[i];
-    if (s.sinking <= SINK_TIME) continue;
+  for (const s of ships(game)) {
+    if (s.hull.sinking <= SINK_TIME) continue;
     const owner = ownerOf(game, s);
     if (owner) refloat(game, owner, s);
-    else {
-      game.ships.splice(i, 1);
-      game.ai.delete(s.id);
-    }
-  }
-}
-
-/** While there are fewer enemies afloat than the world keeps, another arrives every few seconds. */
-function respawnEnemies(game: Game, dt: number): void {
-  if (game.ships.filter((s) => s.owner === null).length >= game.maxEnemies) return;
-  game.respawn += dt;
-  if (game.respawn >= RESPAWN_DELAY) {
-    game.respawn = 0;
-    spawnEnemy(game);
+    else remove(s);
   }
 }
 

@@ -5,7 +5,10 @@ import type { ClientMessage, ServerMessage } from '../src/net/wire.ts';
 import { queueCommand } from '../src/sim/commands.ts';
 import { addPlayer, addShip, createWorld, fleet, removePlayer, stepGame } from '../src/sim/game.ts';
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
-import { berthPose, moor } from '../src/sim/harbor.ts';
+import { face } from '../src/sim/components/heading.ts';
+import { restoreHealth } from '../src/sim/components/health.ts';
+import { berthPose, castOff, moor, mooredAt } from '../src/sim/components/mooring.ts';
+import { place } from '../src/sim/components/pos.ts';
 import { checkKinds, def, kindDef } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
 import { SHIPS } from '../src/sim/kinds/ships.ts';
@@ -14,7 +17,7 @@ import { harborsOf } from '../src/sim/components/pier.ts';
 import { getHarbor } from '../src/sim/islands.ts';
 import { MemoryStore, PostgresStore } from './store.ts';
 import type { SavedPlayer, SavedShip, Store } from './store.ts';
-import type { Ship } from '../src/sim/ship.ts';
+import type { Ship } from '../src/sim/components/hull.ts';
 
 // The game server. One process holds the one world and steps it at a fixed
 // rate using the same rules the prototype plays by (src/sim). Clients send
@@ -47,7 +50,7 @@ function snapshotPlayer(game: Game, p: Player): SavedPlayer {
   const ships = fleet(game, p);
   return {
     kills: p.kills,
-    ships: ships.map((s) => ({ cls: kindDef(s.kind).name, x: s.x, y: s.y, heading: s.heading, hp: s.hp, hold: { ...s.hold.items }, mooring: s.mooring ? { harbor: s.mooring.harbor, berth: s.mooring.berth } : null })),
+    ships: ships.map((s) => ({ cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, hold: { ...s.storage.items }, mooring: s.mooring ? { harbor: s.mooring.harbor, berth: s.mooring.berth } : null })),
     current: Math.max(0, ships.indexOf(p.ship)),
     character: { x: c.x, y: c.y, facing: c.facing, aboard: c.aboard, atHelm: c.atHelm, lx: c.lx, ly: c.ly, hp: c.hp, pack: { ...c.pack.items } },
   };
@@ -59,21 +62,22 @@ const shipNamed = (name: string | undefined) => SHIP_KINDS.find((kind) => kindDe
 
 /** Put a ship back where she was left. She arrives stopped, sails furled. */
 function restoreShip(game: Game, s: Ship, saved: SavedShip): void {
-  s.hp = Math.max(1, Math.min(s.maxHp, saved.hp));
-  s.hold.items = { ...saved.hold };
+  restoreHealth(s.health, def(s, 'health'), saved.hp);
+  s.storage.items = { ...saved.hold };
   const at = saved.mooring;
   const harbor = at ? getHarbor(game.harbors, at.harbor) : undefined;
-  if (at && harbor && harbor.berths[at.berth] && !game.ships.some((o) => o !== s && o.mooring?.harbor === at.harbor && o.mooring.berth === at.berth)) {
+  const lying = at && harbor?.berths[at.berth] ? mooredAt(game, harbor, at.berth) : undefined;
+  if (at && harbor && harbor.berths[at.berth] && (!lying || lying === s)) {
     // Back into the berth she was left in.
-    s.mooring = null;
+    castOff(s);
     const pose = berthPose(harbor.berths[at.berth], def(s, 'hull'));
-    Object.assign(s, pose);
+    place(s.pos, pose.x, pose.y);
+    face(s, pose.heading);
     moor(s, harbor, at.berth, true);
   } else if (!at) {
-    s.mooring = null;
-    s.x = saved.x;
-    s.y = saved.y;
-    s.heading = saved.heading;
+    castOff(s);
+    place(s.pos, saved.x, saved.y);
+    face(s, saved.heading);
   } // else: her berth is gone or taken, so she stays where joining put her, at home.
 }
 

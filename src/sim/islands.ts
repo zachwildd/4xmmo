@@ -1,6 +1,4 @@
 import { hash2 } from './math.ts';
-import type { Ship } from './ship.ts';
-import { def } from './kinds.ts';
 
 // The ocean is infinite: islands are generated deterministically per grid cell,
 // so every client (and eventually the server) agrees on the map from the seed alone.
@@ -196,69 +194,4 @@ export function nearLand(harbors: Harbor[], x: number, y: number, margin: number
   if (isl) return isl;
   for (const { pier } of harbors) if (pierClosest(pier, x, y).d <= pier.width / 2 + margin) return pier.island;
   return null;
-}
-
-/** Push the ship out of any island or pier it has run into. Sets ship.aground. */
-export function collideShip(s: Ship, harbors: Harbor[], dt: number): void {
-  s.aground = false;
-  const cx = Math.floor(s.x / CELL);
-  const cy = Math.floor(s.y / CELL);
-  const fx = Math.cos(s.heading);
-  const fy = Math.sin(s.heading);
-
-  for (let iy = cy - 1; iy <= cy + 1; iy++) {
-    for (let ix = cx - 1; ix <= cx + 1; ix++) {
-      const isl = islandInCell(ix, iy);
-      if (!isl) continue;
-      // Test bow, midships and stern.
-      for (let p = -1; p <= 1; p++) {
-        const off = p * def(s, 'hull').length * 0.4;
-        const dx = s.x + fx * off - isl.x;
-        const dy = s.y + fy * off - isl.y;
-        const d = Math.hypot(dx, dy) || 1e-6;
-        const shore = islandRadius(isl, Math.atan2(dy, dx)) + def(s, 'hull').beam * 0.4;
-        if (d >= shore) continue;
-
-        const nx = dx / d;
-        const ny = dy / d;
-        s.x += nx * (shore - d);
-        s.y += ny * (shore - d);
-        const vn = s.vx * nx + s.vy * ny;
-        if (vn < 0) {
-          s.vx -= vn * nx;
-          s.vy -= vn * ny;
-        }
-        // Scraping along the bottom bleeds speed.
-        const k = Math.max(0, 1 - 2 * dt);
-        s.vx *= k;
-        s.vy *= k;
-        s.aground = true;
-      }
-    }
-  }
-
-  // Piers: same three-point test against the walkway.
-  for (const { pier: p } of harbors) {
-    for (let k = -1; k <= 1; k++) {
-      const off = k * def(s, 'hull').length * 0.4;
-      const px = s.x + fx * off;
-      const py = s.y + fy * off;
-      const c = pierClosest(p, px, py);
-      const min = p.width / 2 + def(s, 'hull').beam * 0.4;
-      if (c.d >= min || c.d < 1e-6) continue;
-      const nx = (px - c.x) / c.d;
-      const ny = (py - c.y) / c.d;
-      s.x += nx * (min - c.d);
-      s.y += ny * (min - c.d);
-      const vn = s.vx * nx + s.vy * ny;
-      if (vn < 0) {
-        s.vx -= vn * nx;
-        s.vy -= vn * ny;
-      }
-      const drag = Math.max(0, 1 - 2 * dt);
-      s.vx *= drag;
-      s.vy *= drag;
-      s.aground = true;
-    }
-  }
 }

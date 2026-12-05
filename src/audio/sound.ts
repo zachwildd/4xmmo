@@ -1,6 +1,6 @@
 import type { GameEvent, Player } from '../sim/game.ts';
 import { ITEMS } from '../sim/items.ts';
-import { shipSpeed } from '../sim/ship.ts';
+import { speed as speedOf } from '../sim/components/motion.ts';
 import { nearIsland } from '../sim/islands.ts';
 
 // Sound effects. Everything is made in code with Web Audio: short tones and
@@ -275,7 +275,7 @@ export class Sound {
     if (!ac) return;
     const c = me.character;
     const ashore = !c.aboard && !c.swimming;
-    const speed = c.aboard ? shipSpeed(me.ship) : 0;
+    const speed = c.aboard ? speedOf(me.ship.motion) : 0;
     const shore = nearIsland(c.x, c.y, 15) ? 1 : nearIsland(c.x, c.y, 70) ? 0.45 : 0;
     // Well inland the sea is only a murmur.
     const inland = ashore && nearIsland(c.x, c.y, -35) ? 0.35 : 1;

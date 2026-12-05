@@ -1,6 +1,6 @@
 import type { BuildView } from '../../build.ts';
 import type { Player, World } from '../../sim/game.ts';
-import type { Ship } from '../../sim/ship.ts';
+import type { Ship } from '../../sim/components/hull.ts';
 import { TAU } from '../../sim/math.ts';
 import { buildings } from '../../sim/components/building.ts';
 import { SUPPLY_RANGE, supplier } from '../../sim/components/supply.ts';
@@ -54,9 +54,9 @@ export function drawSupplyRanges(f: Frame, world: World, ship: Ship, build: Buil
   ctx.lineWidth = 1.5 / zoom;
   ctx.setLineDash([8 / zoom, 6 / zoom]);
   ctx.strokeStyle = 'rgba(110, 190, 255, 0.55)';
-  if (supplier(world, ship)) {
+  if (supplier(world, ship.pos)) {
     ctx.beginPath();
-    ctx.arc(ship.x, ship.y, SUPPLY_RANGE, 0, TAU);
+    ctx.arc(ship.pos.x, ship.pos.y, SUPPLY_RANGE, 0, TAU);
     ctx.stroke();
   }
   ctx.strokeStyle = 'rgba(216, 169, 58, 0.6)';
@@ -80,7 +80,7 @@ export function drawNames(f: Frame, world: World, me: Player): void {
   for (const p of world.players) {
     if (p === me) continue;
     // The name rides over the ship while they are aboard her, over their head otherwise.
-    const at = p.character.aboard ? { x: p.ship.x, y: p.ship.y - def(p.ship, 'hull').length / 2 - 4 } : { x: p.character.x, y: p.character.y - 1.4 };
+    const at = p.character.aboard ? { x: p.ship.pos.x, y: p.ship.pos.y - def(p.ship, 'hull').length / 2 - 4 } : { x: p.character.x, y: p.character.y - 1.4 };
     ctx.lineWidth = 3 / zoom;
     ctx.strokeStyle = 'rgba(8, 24, 36, 0.7)';
     ctx.strokeText(p.name, at.x, at.y);

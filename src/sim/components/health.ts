@@ -21,9 +21,14 @@ export function unhurt(def: HealthDef): Health {
 
 /** Take this much off. True if that is the end of it. */
 export function hurt(health: Health, amount: number): boolean {
-  health.hp -= amount;
+  health.hp = Math.max(0, health.hp - amount);
   health.sinceHurt = 0;
   return health.hp <= 0;
+}
+
+/** Give it this much, no less than 1 and no more than it has when unhurt: for one brought back from a save. */
+export function restoreHealth(health: Health, def: HealthDef, hp: number): void {
+  health.hp = Math.max(1, Math.min(def.max, hp));
 }
 
 /** Make it whole again. */

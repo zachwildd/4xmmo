@@ -1,6 +1,6 @@
 import { clamp } from '../sim/math.ts';
-import { shipSpeed } from '../sim/ship.ts';
-import type { Ship } from '../sim/ship.ts';
+import type { Ship } from '../sim/components/hull.ts';
+import { speed } from '../sim/components/motion.ts';
 import { def } from '../sim/kinds.ts';
 
 interface WakePoint {
@@ -35,12 +35,12 @@ export class Wake {
     const fx = Math.cos(ship.heading);
     const fy = Math.sin(ship.heading);
     this.pts.push({
-      x: ship.x - fx * def(ship, 'hull').length * 0.42,
-      y: ship.y - fy * def(ship, 'hull').length * 0.42,
+      x: ship.pos.x - fx * def(ship, 'hull').length * 0.42,
+      y: ship.pos.y - fy * def(ship, 'hull').length * 0.42,
       rx: -fy,
       ry: fx,
       age: 0,
-      speed: shipSpeed(ship),
+      speed: speed(ship.motion),
       beam: def(ship, 'hull').beam,
     });
   }

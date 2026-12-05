@@ -49,7 +49,7 @@ function run(order: Order): void {
 
 /** Play what has just happened in the world, and the sea. You hear from your ship while aboard her, and from yourself otherwise. */
 function playSounds(me: Player, events: GameEvent[]): void {
-  const ears = me.character.aboard ? me.ship : me.character;
+  const ears = me.character.aboard ? me.ship.pos : me.character;
   for (const e of events) sound.event(e, ears);
   sound.ambient(me);
 }

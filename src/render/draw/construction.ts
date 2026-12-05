@@ -1,11 +1,11 @@
-import { berthTaken } from '../../sim/harbor.ts';
+import { berthTaken } from '../../sim/components/mooring.ts';
 import { TAU } from '../../sim/math.ts';
-import type { Ship } from '../../sim/ship.ts';
 import { hasJob, jobProgress } from '../../sim/components/building.ts';
 import type { BuildingEntity } from '../../sim/components/building.ts';
 import { harborAt } from '../../sim/components/pier.ts';
 import { kindDef } from '../../sim/kinds.ts';
 import type { KindId } from '../../sim/kinds.ts';
+import type { World } from '../../sim/game.ts';
 import type { Harbor, Pier } from '../../sim/islands.ts';
 import type { Frame } from '../frame.ts';
 
@@ -133,7 +133,7 @@ export function drawBuilding(f: Frame, e: BuildingEntity): void {
 }
 
 /** Each berth: a dashed outline on the water for a free slot, and bollards on the pier edge. */
-export function drawBerths(f: Frame, harbor: Harbor, ships: Ship[]): void {
+export function drawBerths(f: Frame, harbor: Harbor, world: World): void {
   const { ctx } = f;
   harbor.berths.forEach((b, i) => {
     const len = b.maxLength;
@@ -143,7 +143,7 @@ export function drawBerths(f: Frame, harbor: Harbor, ships: Ship[]): void {
     ctx.rotate(b.heading);
     // Which side of the pier the water is on, in the berth's own frame.
     const side = Math.sign(-Math.sin(b.heading) * b.nx + Math.cos(b.heading) * b.ny);
-    if (!berthTaken(ships, harbor, i)) {
+    if (!berthTaken(world, harbor, i)) {
       ctx.strokeStyle = 'rgba(235, 248, 252, 0.4)';
       ctx.lineWidth = 0.25;
       ctx.setLineDash([1.6, 1.6]);

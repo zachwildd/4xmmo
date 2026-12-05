@@ -1,11 +1,12 @@
 import { create, each, remove } from '../entities.ts';
-import { damageShip, ownerOf, pointInHull } from '../game.ts';
+import { ownerOf } from '../game.ts';
 import type { Game } from '../game.ts';
 import { nearIsland } from '../islands.ts';
 import { def } from '../kinds.ts';
-import type { Ship } from '../ship.ts';
 import { older, spent } from './flight.ts';
 import { shift } from './pos.ts';
+import { damageShip, pointInHull, ships } from './hull.ts';
+import type { Ship } from './hull.ts';
 
 // Cannonball: shot from a ship's gun. It flies straight, and holes the first ship it comes
 // down inside, other than the one that fired it. Land stops it, and so does the sea in the end.
@@ -32,10 +33,10 @@ export function stepCannonballs(game: Game, dt: number): void {
     shift(e.pos, e.motion.vx * dt, e.motion.vy * dt);
     const { x, y } = e.pos;
 
-    const struck = game.ships.find((s) => s.id !== e.cannonball.from && s.sinking === 0 && pointInHull(s, x, y));
+    const struck = ships(game).find((s) => s.id !== e.cannonball.from && s.hull.sinking === 0 && pointInHull(s, x, y));
     if (struck) {
       game.events.push({ type: 'hit', x, y });
-      const from = game.ships.find((o) => o.id === e.cannonball.from);
+      const from = ships(game).find((o) => o.id === e.cannonball.from);
       damageShip(game, struck, def(e, 'cannonball').damage, from ? ownerOf(game, from) : null);
     } else if (nearIsland(x, y, 0)) game.events.push({ type: 'thud', x, y });
     else if (spent(e.flight)) game.events.push({ type: 'splash', x, y });

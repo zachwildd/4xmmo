@@ -1,10 +1,11 @@
 import { create, each, remove } from '../entities.ts';
-import { damageShip, playerById, pointInHull } from '../game.ts';
+import { playerById } from '../game.ts';
 import type { Game, Player } from '../game.ts';
 import { onLand } from '../islands.ts';
 import { def, has } from '../kinds.ts';
 import { older, spent } from './flight.ts';
 import { shift } from './pos.ts';
+import { damageShip, pointInHull, ships } from './hull.ts';
 
 // Burst: something thrown that goes off where it comes down, if that is somewhere solid: a
 // deck, a pier, the land. It hurts every ship close by, the thrower's own included, and
@@ -39,7 +40,7 @@ export function stepBursts(game: Game, dt: number): void {
 
     const { x, y } = e.pos;
     const { radius, damage } = def(e, 'burst');
-    const afloat = game.ships.filter((s) => s.sinking === 0);
+    const afloat = ships(game).filter((s) => s.hull.sinking === 0);
     if (onLand(game.harbors, x, y) || afloat.some((s) => pointInHull(s, x, y, 0))) {
       game.events.push({ type: 'explode', x, y });
       const thrower = e.owner === undefined ? null : playerById(game, e.owner) ?? null;

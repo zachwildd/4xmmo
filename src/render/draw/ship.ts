@@ -1,7 +1,8 @@
 import { helmPosition } from '../../sim/character.ts';
-import { GUN_RANGE, GUN_SPREAD, SINK_TIME } from '../../sim/game.ts';
+import { GUN_RANGE, GUN_SPREAD } from '../../sim/components/guns.ts';
+import { SINK_TIME } from '../../sim/components/hull.ts';
 import { TAU } from '../../sim/math.ts';
-import type { Ship } from '../../sim/ship.ts';
+import type { Ship } from '../../sim/components/hull.ts';
 import type { Frame } from '../frame.ts';
 import { def } from '../../sim/kinds.ts';
 
@@ -40,13 +41,13 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
   const B = def(ship, 'hull').beam;
   const masts = def(ship, 'sails').masts;
   // A sinking ship settles and fades beneath the surface.
-  const sunk = Math.min(1, ship.sinking / SINK_TIME);
+  const sunk = Math.min(1, ship.hull.sinking / SINK_TIME);
   ctx.save();
   ctx.globalAlpha = 1 - sunk;
 
   // Shadow on the water.
   ctx.save();
-  ctx.translate(ship.x + 1.6, ship.y + 2);
+  ctx.translate(ship.pos.x + 1.6, ship.pos.y + 2);
   ctx.rotate(ship.heading);
   hullPath(ctx, L, B);
   ctx.fillStyle = 'rgba(0, 20, 35, 0.25)';
@@ -54,7 +55,7 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
   ctx.restore();
 
   ctx.save();
-  ctx.translate(ship.x, ship.y);
+  ctx.translate(ship.pos.x, ship.pos.y);
   ctx.rotate(ship.heading + sunk * 0.4);
   ctx.scale(1 - sunk * 0.2, 1 - sunk * 0.2);
   ctx.lineCap = 'round';
@@ -63,7 +64,7 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
   // Rudder.
   ctx.save();
   ctx.translate(-L / 2, 0);
-  ctx.rotate(-ship.rudder * 0.6);
+  ctx.rotate(-ship.sails.rudder * 0.6);
   ctx.strokeStyle = '#2e1c0f';
   ctx.lineWidth = 0.7;
   ctx.beginPath();
@@ -117,10 +118,10 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
     const m = masts[i];
     ctx.save();
     ctx.translate(m.x, 0);
-    if (ship.sail > 0.02) {
+    if (ship.sails.set > 0.02) {
       // Seen from above a square sail is a crescent bellying forward of its yard.
       const half = m.yard * 0.94;
-      const belly = ship.sail * 4 + Math.sin(t * 2.3 + i) * 0.15;
+      const belly = ship.sails.set * 4 + Math.sin(t * 2.3 + i) * 0.15;
       ctx.beginPath();
       ctx.moveTo(0, -half);
       ctx.quadraticCurveTo(belly * 2, 0, 0, half);
@@ -147,7 +148,7 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
   }
 
   // Pennant on the mainmast streams aft, swinging out a little in a turn.
-  const rel = Math.PI + ship.angVel * 0.9;
+  const rel = Math.PI + ship.sails.turning * 0.9;
   ctx.save();
   const main = masts.reduce((a, b) => (b.yard > a.yard ? b : a));
   ctx.translate(main.x, 0);
@@ -169,16 +170,16 @@ export function drawShip(f: Frame, ship: Ship, whose: keyof typeof PALETTES): vo
 /** Faint fans showing where each loaded broadside will land. */
 export function drawFiringArcs(f: Frame, ship: Ship): void {
   const { ctx } = f;
-  if (ship.sinking > 0) return;
+  if (ship.hull.sinking > 0) return;
   const fan = Math.tan(GUN_SPREAD) * GUN_RANGE;
   const bow = def(ship, 'guns').at[0];
   const stern = def(ship, 'guns').at[def(ship, 'guns').at.length - 1];
   const halfBeam = def(ship, 'hull').beam / 2;
   ctx.save();
-  ctx.translate(ship.x, ship.y);
+  ctx.translate(ship.pos.x, ship.pos.y);
   ctx.rotate(ship.heading);
   for (let side = 0; side < 2; side++) {
-    const b = ship.batteries[side];
+    const b = ship.guns[side];
     if (b.reload > 0 || b.next >= 0) continue;
     const s = side === 0 ? -1 : 1;
     const near = s * halfBeam;

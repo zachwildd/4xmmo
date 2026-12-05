@@ -3,8 +3,9 @@ import type { Entity } from '../entities.ts';
 import type { World } from '../game.ts';
 import type { Storage } from '../items.ts';
 import { kindDef } from '../kinds.ts';
-import { shipSpeed } from '../ship.ts';
-import type { Ship } from '../ship.ts';
+import { ships } from './hull.ts';
+import type { Ship } from './hull.ts';
+import { speed } from './motion.ts';
 
 // Supply: something that keeps building sites around it in materials. A storehouse does,
 // from what is stored in it, over a wide area. A ship does too, from her hold, while she
@@ -20,8 +21,8 @@ export const SUPPLY_RANGE = 90;
 
 /** The ship that can serve a site right now: a player's, stopped within range. */
 export function supplier(world: World, at: { x: number; y: number }): Ship | null {
-  for (const ship of world.ships) {
-    if (ship.owner !== null && ship.sinking === 0 && shipSpeed(ship) <= 1 && Math.hypot(ship.x - at.x, ship.y - at.y) <= SUPPLY_RANGE) return ship;
+  for (const ship of ships(world)) {
+    if (ship.owner !== undefined && ship.hull.sinking === 0 && speed(ship.motion) <= 1 && Math.hypot(ship.pos.x - at.x, ship.pos.y - at.y) <= SUPPLY_RANGE) return ship;
   }
   return null;
 }
@@ -33,7 +34,7 @@ export function supplier(world: World, at: { x: number; y: number }): Ship | nul
 export function sources(world: World, at: { x: number; y: number }, except: Entity | null = null): Storage[] {
   const out: Storage[] = [];
   const ship = supplier(world, at);
-  if (ship) out.push(ship.hold);
+  if (ship) out.push(ship.storage);
   for (const e of each(world, 'pos', 'building', 'storage')) {
     const range = kindDef(e.kind).supply?.range;
     if (e === except || !e.building.built || !range) continue;

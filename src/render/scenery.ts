@@ -1,6 +1,7 @@
 import type { GameEvent, World } from '../sim/game.ts';
 import { Effects } from './effects.ts';
 import { Wake } from './wake.ts';
+import { ships } from '../sim/components/hull.ts';
 
 // The scenery: what is drawn of the world that the world does not hold. Smoke, splashes and
 // wakes are kept from frame to frame and moved along here. Nothing but drawing reads them.
@@ -19,10 +20,10 @@ export function createScenery(): Scenery {
 export function updateScenery(sc: Scenery, world: World, events: GameEvent[], dt: number): void {
   for (const e of events) sc.effects.spawn(e);
   sc.effects.update(dt);
-  for (const ship of world.ships) {
+  for (const ship of ships(world)) {
     let wake = sc.wakes.get(ship.id);
     if (!wake) sc.wakes.set(ship.id, (wake = new Wake()));
     wake.update(ship, dt);
   }
-  for (const id of sc.wakes.keys()) if (!world.ships.some((ship) => ship.id === id)) sc.wakes.delete(id);
+  for (const id of sc.wakes.keys()) if (!ships(world).some((ship) => ship.id === id)) sc.wakes.delete(id);
 }

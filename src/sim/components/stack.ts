@@ -1,10 +1,10 @@
 import { create, each, remove } from '../entities.ts';
-import { pointInHull } from '../game.ts';
 import type { Game } from '../game.ts';
-import { addItem } from '../items.ts';
-import type { ItemId } from '../items.ts';
+import { addItem, removeItem, storageStacks } from '../items.ts';
+import type { ItemId, Storage } from '../items.ts';
 import { def, KINDS } from '../kinds.ts';
 import { TAU } from '../math.ts';
+import { pointInHull } from './hull.ts';
 
 // Stack: a bundle of one item lying loose in the world, for whoever passes over it to collect.
 // A ship with her player aboard takes it into her hold; a player on their own takes it into
@@ -51,6 +51,11 @@ export function dropItems(game: Game, x: number, y: number, item: ItemId, qty: n
   }
 }
 
+/** Everything kept in something goes into the world around a point. For when what held it is lost. */
+export function spill(game: Game, from: Storage, x: number, y: number, scatter: number): void {
+  for (const { id, qty } of storageStacks(from)) dropItems(game, x, y, id, removeItem(from, id, qty), scatter);
+}
+
 /** Every stack grows older, is lost when its time is up, and is collected by whoever is over it. */
 export function stepStacks(game: Game, dt: number): void {
   for (const e of each(game, 'pos', 'stack')) {
@@ -69,13 +74,13 @@ export function stepStacks(game: Game, dt: number): void {
       const ship = p.ship;
       let into: 'hold' | 'pack' | null = null;
       if (c.aboard) {
-        if (ship.sinking === 0 && pointInHull(ship, e.pos.x, e.pos.y, SWEEP)) into = 'hold';
+        if (ship.hull.sinking === 0 && pointInHull(ship, e.pos.x, e.pos.y, SWEEP)) into = 'hold';
       } else if (Math.hypot(c.x - e.pos.x, c.y - e.pos.y) < REACH) {
         into = 'pack';
       }
       if (!into) continue;
 
-      const took = addItem(into === 'hold' ? ship.hold : c.pack, stack.item, stack.qty);
+      const took = addItem(into === 'hold' ? ship.storage : c.pack, stack.item, stack.qty);
       if (took > 0) {
         stack.qty -= took;
         game.events.push({ type: 'pickup', item: stack.item, qty: took, into, to: p.id });
