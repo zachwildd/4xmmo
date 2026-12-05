@@ -34,6 +34,11 @@ The client always plays on a server. It connects to `ws://<this host>:8080` unle
 
 ```
 src/sim/        the rules of the world; shared by client and server; no DOM, no network
+  game.ts       the world, the players, and the tick as one ordered list
+  entities.ts   Entity, create(), remove(), each()
+  kinds.ts      KindDef, KINDS and the start-up check
+  kinds/        one file per family of kind: ships, people, creatures, buildings, projectiles, drops, weapons
+  components/   one file per component: its numbers, its state, its system, its questions
 src/net/        wire format and the client's connection
 server/         the game server and its store
 src/render/     drawing
@@ -65,6 +70,30 @@ Supporting conventions:
 - Three things are written as one ordered list each, in one place: the paint order (`scene.ts`), the input layers (`layers.ts`), and the frame order (`update.ts`). Keep them as literal lists.
 - A painter called by the scene takes `(f: Frame, thing)` and culls with `visible()`.
 - Nothing enforces purity beyond `readonly`. Do not call `Math.random()`, `performance.now()` or anything on `window` from the core.
+
+## Rules design
+
+An entity component system, written by hand. `docs/ecs-plan.md` has the reasoning and the sources.
+
+1. **An entity** is a plain object in `world.entities` with an id, a kind, and whichever components that sort of thing has. Ships, people, creatures, buildings, projectiles and loose goods are all entities.
+2. **A kind** is a row of data in `src/sim/kinds/`: which components that sort of thing has, and their numbers. A new kind is a new row. It should need no change to a system.
+3. **A component** is one file in `src/sim/components/`. It holds the numbers a kind gives it (`HullDef`), the state an entity holds for it (`Hull`), the system that steps it (`stepSinking`), and the questions asked of it (`pointInHull`).
+4. **A component's state is assigned only in its own file.** Other code calls a function there: `hurt(health, 8)`, `place(pos, x, y)`, `orderSail(sails, 2)`.
+5. **A system** is a function named `step…` that goes through the entities with the components it works on, found with `each(world, 'pos', 'motion')`.
+6. **The tick is one literal list** of systems in `stepGame`. A new system is a new line, and its place in the list says what has already happened when it runs.
+7. **Intent separates deciding from acting.** `stepPilots` and `stepPatrols` write each entity's `intent`; the systems that move and fight read it and do not know who wrote it.
+8. **A player changes the world only through `applyCommand`**, which checks everything it is handed. Commands wait in a queue and are carried out at the start of the next tick.
+
+Supporting conventions:
+
+- Each word has one meaning. The glossary is under "Terms" in `docs/ecs-plan.md`: entity, component, system, kind, tick, intent, command, storage, World, Game.
+- `World` is what a client may be shown. `Game` is the world and what only the server needs to step it.
+- What a client is told is decided in `src/net/wire.ts`, a component at a time: a new component goes in `PUBLIC`, in `OWNER`, or in neither.
+- A new component also gets a field on `Entity` and on `KindDef`, and a line in `checkKinds` for anything the compiler cannot check.
+- A named sort of entity is a type beside its main component: `Ship` in `hull.ts`, `Person` in `place.ts`.
+- `Player` is not an entity. It holds who someone is, their held controls, and which person and ship are theirs.
+- A save holds its own plain forms (`server/store.ts`), and `upgradePlayer` and `upgradeWorld` read every older form.
+- The checks build a world as the server does, through `scripts/solo.ts`.
 
 ## Checking a change
 

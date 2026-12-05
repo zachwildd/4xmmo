@@ -1,6 +1,6 @@
 # Entities, components and systems: implementation plan
 
-Written 2026-12-04. Changes 1 to 14 are done, except that construction is still one queue for the whole world (see the open decisions). Nothing else has been started.
+Written 2026-12-04. Changes 1 to 14 and 16 are done, except that construction is still one queue for the whole world (see the open decisions). Change 15, orders, has not been started.
 
 ## Goal
 
@@ -353,7 +353,7 @@ After each of these the old array for that family is gone, and all checks pass.
 
 ### Afterwards
 
-16. **Rewrite the notes.** Add a "Rules design" section to `CLAUDE.md`: the terms above, and where a new kind, component, system and order each go.
+16. **Rewrite the notes.** Done, but for orders. `CLAUDE.md` has a "Rules design" section and the layout of `src/sim`. Where an order goes is to be added with change 15.
 
 ## How this meets the other plan
 
