@@ -8,6 +8,8 @@ import { handle } from '../src/handle.ts';
 import type { Output, Step } from '../src/outputs.ts';
 import type { Command } from '../src/sim/commands.ts';
 import { addShip } from '../src/sim/game.ts';
+import { each } from '../src/sim/entities.ts';
+import { dropItems } from '../src/sim/components/stack.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
 import { placeGhost } from '../src/sim/components/building.ts';
 import { nearIsland } from '../src/sim/islands.ts';
@@ -93,6 +95,8 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const g = soloGame();
   const sloop = addShip(g, g.local, 'sloop');
   const enemy = g.ships.find((o) => o.owner === undefined)!;
+  dropItems(g, g.player.pos.x + 40, g.player.pos.y + 300, 'timber', 3, 0);
+  const goods = [...each(g, 'pos', 'stack')].at(-1)!;
   const s = client(g);
   const c = s.me.person;
   const chosen = play(at(s, sloop.pos.x, sloop.pos.y), [click()]).state;
@@ -107,6 +111,8 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const against = sent(play(at(chosen, enemy.pos.x, enemy.pos.y), [click(2)]))[0] as Extract<Command, { c: 'order' }> | undefined;
   const own = sent(play(at(chosen, g.player.pos.x, g.player.pos.y), [click(2)]))[0] as Extract<Command, { c: 'order' }> | undefined;
   check('a right click on another ship sends her against it, and on one of your own sends her there', against?.order.do === 'attack' && against.order.target === enemy.id && against.unit === sloop.id && own?.order.do === 'move', `on an enemy: ${JSON.stringify(against?.order)}; on your other ship: ${JSON.stringify(own?.order)}`);
+  const afloat = sent(play(at(chosen, goods.pos.x, goods.pos.y), [click(2)]))[0] as Extract<Command, { c: 'order' }> | undefined;
+  check('a right click on goods afloat sends her to gather them', afloat?.order.do === 'gather' && afloat.order.from === goods.id && afloat.unit === sloop.id, `on loose timber: ${JSON.stringify(afloat?.order)}`);
 }
 
 // --- The hammer ----------------------------------------------------------------------

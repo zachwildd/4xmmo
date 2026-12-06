@@ -11,6 +11,8 @@ import { dueHolds, orderable, pick, pointerWorld } from './view.ts';
 import { canAttack } from './sim/orders/attack.ts';
 import type { Order } from './sim/components/orders.ts';
 import type { AttackOrder } from './sim/orders/attack.ts';
+import { canGather } from './sim/orders/gather.ts';
+import type { GatherOrder } from './sim/orders/gather.ts';
 import { isAboard } from './sim/components/place.ts';
 
 // What the keyboard, the mouse and the buttons on screen lead to. Each function here decides
@@ -52,13 +54,16 @@ function click(s: State, button: 0 | 1 | 2, shift: boolean, buttons: readonly Bu
   if (button === 2) {
     // With the hammer in hand, a right click opens its list of pieces, or puts it away.
     if (s.hand === 'hammer') return step(showMenu(s, !s.menu), { play: 'click' });
-    // With a ship of theirs selected, it sends her to where the mouse is, or against the ship under it. With shift, after whatever she has already been told.
+    // With a ship of theirs selected, it sends her to where the mouse is, against the ship under it, or to gather the goods under it. With shift, after whatever she has already been told.
     const unit = orderable(s);
     if (!unit) return step(s);
     const { x, y } = pointerWorld(s);
     const under = pick(s, x, y);
     const attack: AttackOrder | null = under?.kind === 'ship' ? { do: 'attack', target: under.id } : null;
-    const order: Order = attack && canAttack(s.world, unit, attack) ? attack : { do: 'move', x, y };
+    const gather: GatherOrder | null = under?.kind === 'drop' ? { do: 'gather', from: under.id } : null;
+    let order: Order = { do: 'move', x, y };
+    if (attack && canAttack(s.world, unit, attack)) order = attack;
+    if (gather && canGather(s.world, unit, gather)) order = gather;
     return step(s, { play: 'click' }, { send: { c: 'order', unit: unit.id, order, queue: shift } });
   }
   // With the hammer in hand, the middle button takes down what is under the cursor, or calls off a plan.

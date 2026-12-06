@@ -14,6 +14,8 @@ export interface Intent {
   turn: number;
   /** Lie where she is: take in sail and lose way. For a ship with nobody to sail her. */
   anchor: boolean;
+  /** Take into her hold whatever loose goods she passes over. For a ship. */
+  gather: boolean;
   /** Which way to walk or swim, in the world's axes (x east, y south). No longer than 1. */
   moveX: number;
   moveY: number;
@@ -25,7 +27,7 @@ export interface Intent {
 
 /** Trying to do nothing. */
 export function idle(): Intent {
-  return { turn: 0, anchor: false, moveX: 0, moveY: 0, attack: false };
+  return { turn: 0, anchor: false, gather: false, moveX: 0, moveY: 0, attack: false };
 }
 
 /** What something with no intent of its own is taken to want. */
@@ -42,6 +44,7 @@ export function clearIntents(game: Game): void {
 /**
  * Each player's held controls become the intent of what they are in charge of: their own
  * body, the ship they are steering, and any ship of theirs with nobody aboard, which lies at anchor.
+ * A ship with her owner aboard gathers what she passes over.
  */
 export function stepPilots(game: Game): void {
   for (const p of game.players) {
@@ -66,7 +69,12 @@ export function stepPilots(game: Game): void {
     if (s.owner === undefined || !s.intent || s.hull.sinking > 0) continue;
     const owner = ownerOf(game, s);
     // Walking the deck, the wheel centres and she holds her course under the sail already set.
-    if (!owner || !crewed(game, s)) s.intent.anchor = true;
-    else if (isAtHelm(owner.person)) s.intent.turn = clampUnit(owner.input.turn);
+    if (!owner || !crewed(game, s)) {
+      s.intent.anchor = true;
+      continue;
+    }
+    // With her owner aboard she takes in what she passes over, whoever has the wheel.
+    s.intent.gather = true;
+    if (isAtHelm(owner.person)) s.intent.turn = clampUnit(owner.input.turn);
   }
 }

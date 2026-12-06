@@ -1538,6 +1538,44 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('her detail view says what she is attacking', told?.t === 'text' && /Attacking a sloop/.test(told.right ?? '') && /then 1 more/.test(told.right ?? ''), `Orders: ${told?.t === 'text' ? told.right : ''}`);
 }
 
+// A ship of the player's with nobody aboard can be sent to gather loose goods. She takes those she was pointed at, then what else floats close by.
+{
+  const g = soloGame();
+  g.maxEnemies = 0; g.ships = [g.player];
+  const me = g.local;
+  const escort = addShip(g, me, 'brig');
+  const out = HOME.spawn.facing;
+  const head = { x: HOME.pier.x1, y: HOME.pier.y1 };
+  const off = (along: number, across: number) => ({ x: head.x + Math.cos(out) * along - Math.sin(out) * across, y: head.y + Math.sin(out) * along + Math.cos(out) * across });
+  const gather = (from: number, queue = false) => applyCommand(g, me, { c: 'order', unit: escort.id, order: { do: 'gather', from }, queue });
+  const stacks = () => [...each(g, 'pos', 'stack')];
+  const before = stacks().length;
+  dropItems(g, off(260, 0).x, off(260, 0).y, 'timber', 18, 14);
+  const wreck = stacks().slice(before);
+  dropItems(g, off(260, 420).x, off(260, 420).y, 'iron', 6, 0);
+  const far = stacks().at(-1)!;
+  dropItems(g, HOME.island.x, HOME.island.y, 'rum', 1, 0);
+  const inland = stacks().at(-1)!;
+
+  // What may not be gathered.
+  gather(g.player.id);
+  gather(inland.id);
+  const kept = { ...escort.storage.items };
+  addItem(escort.storage, 'timber', 9999);
+  gather(wreck[0].id);
+  const refused = escort.orders!.length;
+  escort.storage.items = kept;
+
+  gather(wreck[0].id);
+  const told = inspect(g, { kind: 'ship', id: escort.id }, me)!.info.lines.find((l) => l.t === 'text' && l.left === 'Orders');
+  g.events.length = 0;
+  let t = 0;
+  while (t < 240 && escort.orders!.length > 0) { tick(g, { turn: 0 }, STEP); t += STEP; }
+  const heard = g.events.filter((e) => e.type === 'pickup' && e.to === me.id).length;
+  check('only loose goods afloat can be gathered, and only by a ship with room', refused === 0, `orders taken for a ship, for goods inland and with a full hold: ${refused}`);
+  check('a ship ordered to gather takes what she was pointed at and what floats near it, and leaves what is far off', wreck.length === 3 && (escort.storage.items.timber ?? 0) === 18 && !far.removed && far.stack.qty === 6 && escort.orders!.length === 0 && /Gathering timber/.test(told?.t === 'text' ? told.right ?? '' : ''), `${wreck.length} bundles; ${escort.storage.items.timber ?? 0} of 18 timber aboard after ${t.toFixed(0)} s; iron 420 m off still there: ${!far.removed}; her owner told ${heard} times; Orders: ${told?.t === 'text' ? told.right : ''}`);
+}
+
 // --- Commands wait for the next step -------------------------------------------------
 {
   const g = soloGame(1, SPAWN);

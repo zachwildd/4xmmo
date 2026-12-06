@@ -312,6 +312,10 @@ function orderText(world: World, s: Ship, order: Order): string {
       const target = byId(world, order.target);
       return target && at ? `Attacking a ${kindDef(target.kind).name.toLowerCase()} ${off}` : 'Attacking';
     }
+    case 'gather': {
+      const goods = byId(world, order.from)?.stack;
+      return at ? `Gathering ${goods ? ITEMS[goods.item].name.toLowerCase() : 'what floats near'} ${off}` : 'Gathering';
+    }
   }
 }
 

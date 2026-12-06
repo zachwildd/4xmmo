@@ -4,6 +4,8 @@ import { crewed } from '../game.ts';
 import type { Game, World } from '../game.ts';
 import { attackTarget, canAttack, stepAttack } from '../orders/attack.ts';
 import type { AttackOrder } from '../orders/attack.ts';
+import { canGather, gatherTarget, stepGather } from '../orders/gather.ts';
+import type { GatherOrder } from '../orders/gather.ts';
 import { canMove, stepMove } from '../orders/move.ts';
 import type { MoveOrder } from '../orders/move.ts';
 import type { Ship } from './hull.ts';
@@ -14,7 +16,7 @@ import type { Ship } from './hull.ts';
 // Only the unit's owner is told what its orders are.
 
 /** One thing a unit can be told to do. A new kind of order is a new file in ../orders/ and a new line in each list below. */
-export type Order = MoveOrder | AttackOrder;
+export type Order = MoveOrder | AttackOrder | GatherOrder;
 
 export type Orders = Order[];
 
@@ -28,6 +30,7 @@ export function readOrder(raw: unknown): Order | null {
   const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
   if (o.do === 'move' && num(o.x) && num(o.y)) return { do: 'move', x: o.x, y: o.y };
   if (o.do === 'attack' && num(o.target)) return { do: 'attack', target: o.target };
+  if (o.do === 'gather' && num(o.from)) return { do: 'gather', from: o.from };
   return null;
 }
 
@@ -41,6 +44,8 @@ export function canOrder(world: World, e: Entity, order: Order): boolean {
       return canMove(world, e, order);
     case 'attack':
       return canAttack(world, e, order);
+    case 'gather':
+      return canGather(world, e, order);
   }
 }
 
@@ -51,6 +56,8 @@ export function orderPoint(world: World, e: Entity, order: Order): { x: number; 
       return order;
     case 'attack':
       return attackTarget(world, e, order)?.pos ?? null;
+    case 'gather':
+      return gatherTarget(world, e, order)?.pos ?? null;
   }
 }
 
@@ -82,6 +89,9 @@ export function stepOrders(game: Game): void {
         break;
       case 'attack':
         done = stepAttack(game, e, order);
+        break;
+      case 'gather':
+        done = stepGather(game, e, order);
         break;
     }
     if (done) e.orders.shift();

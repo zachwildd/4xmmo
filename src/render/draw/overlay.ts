@@ -3,6 +3,7 @@ import type { Player, World } from '../../sim/game.ts';
 import type { Ship } from '../../sim/components/hull.ts';
 import { TAU } from '../../sim/math.ts';
 import { orderPoint } from '../../sim/components/orders.ts';
+import type { Order } from '../../sim/components/orders.ts';
 import { buildings } from '../../sim/components/building.ts';
 import { SUPPLY_RANGE, supplier } from '../../sim/components/supply.ts';
 import { def, kindDef } from '../../sim/kinds.ts';
@@ -32,16 +33,21 @@ export function drawSelection(f: Frame, at: { x: number; y: number; r: number })
 }
 
 const ORDER_LINE = 'rgba(110, 190, 255, 0.75)';
-const ATTACK_RING = 'rgba(255, 110, 90, 0.85)';
+/** The ring that marks each kind of order: its colour, and how wide it is in metres. */
+const ORDER_RING: Record<Order['do'], { colour: string; r: number }> = {
+  move: { colour: ORDER_LINE, r: 3 },
+  attack: { colour: 'rgba(255, 110, 90, 0.85)', r: 18 },
+  gather: { colour: 'rgba(250, 215, 110, 0.85)', r: 4 },
+};
 
-/** What each of the player's ships has been told to do: a dashed line from her through each order in turn, with a blue ring at a point to sail to and a red one round a ship to sink. */
+/** What each of the player's ships has been told to do: a dashed line from her through each order in turn, with a ring at each: blue at a point to sail to, red round a ship to sink, yellow round goods to gather. */
 export function drawOrders(f: Frame, world: World, fleet: Ship[]): void {
   const { ctx, zoom } = f;
   for (const ship of fleet) {
     if (!ship.orders?.length) continue;
     const marks = ship.orders.flatMap((order) => {
       const at = orderPoint(world, ship, order);
-      return at ? [{ at, attack: order.do === 'attack' }] : [];
+      return at ? [{ at, ring: ORDER_RING[order.do] }] : [];
     });
     ctx.strokeStyle = ORDER_LINE;
     ctx.lineWidth = 1.5 / zoom;
@@ -52,10 +58,10 @@ export function drawOrders(f: Frame, world: World, fleet: Ship[]): void {
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.lineWidth = 2 / zoom;
-    for (const { at, attack } of marks) {
-      ctx.strokeStyle = attack ? ATTACK_RING : ORDER_LINE;
+    for (const { at, ring } of marks) {
+      ctx.strokeStyle = ring.colour;
       ctx.beginPath();
-      ctx.arc(at.x, at.y, attack ? Math.max(18, 10 / zoom) : Math.max(3, 6 / zoom), 0, TAU);
+      ctx.arc(at.x, at.y, Math.max(ring.r, 6 / zoom), 0, TAU);
       ctx.stroke();
     }
   }

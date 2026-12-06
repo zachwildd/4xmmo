@@ -4,12 +4,12 @@ import { addItem, removeItem, storageStacks } from '../items.ts';
 import type { ItemId, Storage } from '../items.ts';
 import { def, KINDS } from '../kinds.ts';
 import { TAU } from '../math.ts';
-import { pointInHull } from './hull.ts';
+import { pointInHull, ships } from './hull.ts';
 import { isAboard } from './place.ts';
 
 // Stack: a bundle of one item lying loose in the world, for whoever passes over it to collect.
-// A ship with her player aboard takes it into her hold; a player on their own takes it into
-// their pack. Whatever does not fit stays where it is, and in time it is lost.
+// A ship that is gathering takes it into her hold: one with her owner aboard, or one ordered
+// to. A player on their own takes it into their pack. Whatever does not fit stays where it is, and in time it is lost.
 
 export interface StackDef {
   /** Seconds it lies there before it is lost for good. */
@@ -59,6 +59,7 @@ export function spill(game: Game, from: Storage, x: number, y: number, scatter: 
 
 /** Every stack grows older, is lost when its time is up, and is collected by whoever is over it. */
 export function stepStacks(game: Game, dt: number): void {
+  const fleet = ships(game);
   for (const e of each(game, 'pos', 'stack')) {
     const { life, settle } = def(e, 'stack');
     const stack = e.stack;
@@ -69,29 +70,29 @@ export function stepStacks(game: Game, dt: number): void {
     }
     if (stack.age < settle) continue;
 
-    // Whoever is over it takes what they can; the rest stays for the next.
-    for (const p of game.players) {
-      const c = p.person;
-      const ship = p.ship;
-      let into: 'hold' | 'pack' | null = null;
-      if (isAboard(c)) {
-        if (ship.hull.sinking === 0 && pointInHull(ship, e.pos.x, e.pos.y, SWEEP)) into = 'hold';
-      } else if (Math.hypot(c.pos.x - e.pos.x, c.pos.y - e.pos.y) < REACH) {
-        into = 'pack';
-      }
-      if (!into) continue;
-
-      const took = addItem(into === 'hold' ? ship.storage : c.storage, stack.item, stack.qty);
-      if (took > 0) {
-        stack.qty -= took;
-        game.events.push({ type: 'pickup', item: stack.item, qty: took, into, to: p.id });
-      }
+    // Whoever is over it takes what they can; the rest stays for the next. A ship that is
+    // gathering takes it into her hold, and a person on foot or swimming into their pack.
+    for (const s of fleet) {
       if (stack.qty <= 0) break;
-      if (game.time - stack.refusedAt > NAG) {
-        stack.refusedAt = game.time;
-        game.events.push({ type: 'no-room', item: stack.item, into, to: p.id });
-      }
+      if (s.intent?.gather && s.hull.sinking === 0 && pointInHull(s, e.pos.x, e.pos.y, SWEEP)) take(game, stack, s.storage, 'hold', s.owner);
+    }
+    for (const p of game.players) {
+      if (stack.qty <= 0) break;
+      const c = p.person;
+      if (!isAboard(c) && Math.hypot(c.pos.x - e.pos.x, c.pos.y - e.pos.y) < REACH) take(game, stack, c.storage, 'pack', p.id);
     }
     if (stack.qty <= 0) remove(e);
+  }
+}
+
+/** As much of a stack as fits goes into a hold or a pack, and the player it belongs to is told: of what was taken, and now and then of what would not fit. */
+function take(game: Game, stack: Stack, storage: Storage, into: 'hold' | 'pack', to: number | undefined): void {
+  const took = addItem(storage, stack.item, stack.qty);
+  stack.qty -= took;
+  if (to === undefined) return;
+  if (took > 0) game.events.push({ type: 'pickup', item: stack.item, qty: took, into, to });
+  if (stack.qty > 0 && game.time - stack.refusedAt > NAG) {
+    stack.refusedAt = game.time;
+    game.events.push({ type: 'no-room', item: stack.item, into, to });
   }
 }
