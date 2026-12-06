@@ -105,8 +105,8 @@ export interface Game extends World {
   /** How many enemies the world keeps afloat at once. */
   maxEnemies: number;
   nextId: number;
-  /** Seconds until the next piece of construction work. */
-  workTimer: number;
+  /** Seconds until each player's crew does its next piece of construction work, by the player's id. See stepBuildings. */
+  workTimers: Map<number, number>;
   /** Where creatures live, and how long until each empty one is filled again. */
   creatureSpawns: CreatureSpawn[];
 }
@@ -136,7 +136,7 @@ export function createWorld(seed = 1): Game {
     nextId: 1,
     entities: [],
     harbors: harborsOf([]),
-    workTimer: 0,
+    workTimers: new Map(),
     creatureSpawns: homeSpawns(),
   };
   createHomeBuilding(game);

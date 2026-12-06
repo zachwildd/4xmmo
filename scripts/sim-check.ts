@@ -22,7 +22,7 @@ import type { World } from '../src/sim/game.ts';
 import type { Game, PlayerInput } from '../src/sim/game.ts';
 import { pierClosest } from '../src/sim/islands.ts';
 import { between, decode, encode } from '../src/net/wire.ts';
-import { BUILD_REACH, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
+import { BUILD_REACH, WORK_TIME, cancelJob, checkPlacement, demolishBlock, jobProgress, markDemolish, markUpgrade, placeGhost as place, upgradeBlock } from '../src/sim/components/building.ts';
 import { GUN_RANGE, orderFire } from '../src/sim/components/guns.ts';
 import { collideShip, pointInHull, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
@@ -1574,6 +1574,28 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const heard = g.events.filter((e) => e.type === 'pickup' && e.to === me.id).length;
   check('only loose goods afloat can be gathered, and only by a ship with room', refused === 0, `orders taken for a ship, for goods inland and with a full hold: ${refused}`);
   check('a ship ordered to gather takes what she was pointed at and what floats near it, and leaves what is far off', wreck.length === 3 && (escort.storage.items.timber ?? 0) === 18 && !far.removed && far.stack.qty === 6 && escort.orders!.length === 0 && /Gathering timber/.test(told?.t === 'text' ? told.right ?? '' : ''), `${wreck.length} bundles; ${escort.storage.items.timber ?? 0} of 18 timber aboard after ${t.toFixed(0)} s; iron 420 m off still there: ${!far.removed}; her owner told ${heard} times; Orders: ${told?.t === 'text' ? told.right : ''}`);
+}
+
+// --- A crew for each player --------------------------------------------------------------
+// Each player's jobs wait only behind their own. A job whose player has left is still done.
+{
+  const g = soloGame();
+  g.maxEnemies = 0;
+  const me = g.local;
+  const other = addPlayer(g, 'Other');
+  addItem(me.ship.storage, 'timber', 40);
+  const at = me.person.pos;
+  const spots = [0, 3, 6, 9].map((dx) => checkPlacement(g, 'chest', at.x + dx, at.y)).filter((p) => p.ok);
+  const mine1 = place(g, 'chest', spots[0].x, spots[0].y, undefined, me.id)!;
+  const mine2 = place(g, 'chest', spots[1].x, spots[1].y, undefined, me.id)!;
+  const theirs1 = place(g, 'chest', spots[2].x, spots[2].y, undefined, other.id)!;
+  const theirs2 = place(g, 'chest', spots[3].x, spots[3].y, undefined, other.id)!;
+  // Time for two pieces of work, which is one chest.
+  for (let t = 0; t < WORK_TIME * 1.5; t += STEP) tick(g, { turn: 0 }, STEP);
+  const together = mine1.building.built && theirs1.building.built && !mine2.building.built && !theirs2.building.built;
+  removePlayer(g, other);
+  for (let t = 0; t < WORK_TIME * 2; t += STEP) tick(g, { turn: 0 }, STEP);
+  check('each player has a crew of their own, and a job whose player has left is still done', spots.length === 4 && together && mine2.building.built && theirs2.building.built && mine2.building.askedBy === undefined, `${spots.length} places; after time for one chest: mine ${mine1.building.built}, theirs ${theirs1.building.built}, second of mine ${!together && mine2.building.built}; after they left: mine ${mine2.building.built}, theirs ${theirs2.building.built}`);
 }
 
 // --- Commands wait for the next step -------------------------------------------------

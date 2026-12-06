@@ -18,6 +18,9 @@ import { ships } from './hull.ts';
 // while she lies stopped nearby, or from a storehouse in reach. The same goes for
 // improving one and for taking one down: you mark the job, and the crew does it when
 // there is somewhere to supply or receive the materials.
+//
+// Each player has a crew of their own, which does one piece of work at a time on the jobs
+// that player asked for, oldest first. Nobody waits behind anybody else's building.
 
 export type Cost = Partial<Record<ItemId, number>>;
 
@@ -41,6 +44,8 @@ export interface Building {
   demolish: boolean;
   /** The item the last delivery attempt could not find, for the HUD. */
   missing: ItemId | null;
+  /** The player who asked for the job in hand, by id: it waits its turn among their jobs. Not saved, so after a restart it is nobody's. */
+  askedBy?: number;
   /** Part of the world, not built by anyone: it cannot be removed. */
   fixed?: boolean;
 }
@@ -172,14 +177,14 @@ function fits(world: World, kind: KindId, x: number, y: number): Placement {
   return { ok: true, reason: '', ...p };
 }
 
-/** Leave a ghost. Costs nothing; it is built when materials arrive. `by` is whoever is placing it, who must be within reach. */
-export function placeGhost(game: Game, kind: KindId, x: number, y: number, by?: { x: number; y: number }): BuildingEntity | null {
+/** Leave a ghost. Costs nothing; it is built when materials arrive. `by` is where whoever is placing it stands, who must be within reach, and `who` is the player whose job it is. */
+export function placeGhost(game: Game, kind: KindId, x: number, y: number, by?: { x: number; y: number }, who?: number): BuildingEntity | null {
   const p = checkPlacement(game, kind, x, y, by);
   if (!p.ok) return null;
   return create(game, kind, {
     pos: { x: p.x, y: p.y },
     heading: p.rot,
-    building: { built: false, delivered: {}, upgrade: null, demolish: false, missing: null },
+    building: { built: false, delivered: {}, upgrade: null, demolish: false, missing: null, askedBy: who },
   }) as BuildingEntity;
 }
 
@@ -208,12 +213,13 @@ export function upgradeBlock(e: BuildingEntity): string {
   return '';
 }
 
-/** Mark a built building to be improved. Returns why not, or '' on success. */
-export function markUpgrade(e: BuildingEntity): string {
+/** Mark a built building to be improved, as a job of this player's. Returns why not, or '' on success. */
+export function markUpgrade(e: BuildingEntity, who?: number): string {
   const block = upgradeBlock(e);
   if (block) return block;
   e.building.upgrade = defOf(e.kind).upgradeTo as KindId;
   e.building.delivered = {};
+  e.building.askedBy = who;
   return '';
 }
 
@@ -225,8 +231,8 @@ export function demolishBlock(world: World, e: BuildingEntity): string {
   return '';
 }
 
-/** Mark a building to be taken down; a ghost is simply cancelled. Returns why not, or ''. */
-export function markDemolish(game: Game, e: BuildingEntity): string {
+/** Mark a building to be taken down, as a job of this player's; a ghost is simply cancelled. Returns why not, or ''. */
+export function markDemolish(game: Game, e: BuildingEntity, who?: number): string {
   if (!e.building.built) {
     cancelJob(game, e);
     return '';
@@ -235,6 +241,7 @@ export function markDemolish(game: Game, e: BuildingEntity): string {
   if (block) return block;
   if (e.building.upgrade) cancelJob(game, e);
   e.building.demolish = true;
+  e.building.askedBy = who;
   return '';
 }
 
@@ -247,12 +254,14 @@ export function cancelJob(game: Game, e: BuildingEntity): void {
   const b = e.building;
   if (b.demolish) {
     b.demolish = false;
+    delete b.askedBy;
     return;
   }
   if (b.built && !b.upgrade) return;
   giveBack(game, e, b.delivered);
   b.delivered = {};
   b.upgrade = null;
+  delete b.askedBy;
   if (!b.built) remove(e);
 }
 
@@ -283,6 +292,7 @@ function finish(game: Game, e: BuildingEntity): void {
   }
   b.delivered = {};
   b.missing = null;
+  delete b.askedBy;
   game.harbors = harborsOf(game.entities);
   game.events.push({ type: 'built', name: kindDef(e.kind).name, x: e.pos.x, y: e.pos.y });
 }
@@ -295,15 +305,33 @@ function takeDown(game: Game, e: BuildingEntity): void {
   game.events.push({ type: 'demolished', name: kindDef(e.kind).name, x: e.pos.x, y: e.pos.y });
 }
 
+/** The queue for jobs that no player in the world asked for: those in a world brought back from a save, and those of someone who has left. */
+const NOBODY = 0;
+
 /**
- * One piece of work every WORK_TIME: the oldest job that can be served gets one
- * unit of material carried to it, or is taken down.
+ * Every player's crew, and one more for the jobs that are nobody's, does a piece of work
+ * every WORK_TIME on the oldest of its jobs that can be served.
  */
 export function stepBuildings(game: Game, dt: number): void {
-  game.workTimer = Math.max(0, game.workTimer - dt);
-  if (game.workTimer > 0) return;
+  const here = new Set(game.players.map((p) => p.id));
+  const queues = new Map<number, BuildingEntity[]>();
   for (const e of buildings(game)) {
     if (!hasJob(e)) continue;
+    const who = e.building.askedBy !== undefined && here.has(e.building.askedBy) ? e.building.askedBy : NOBODY;
+    queues.set(who, [...(queues.get(who) ?? []), e]);
+  }
+  // A crew with nothing to do keeps no timer: it starts on its next job at once.
+  const timers = new Map<number, number>();
+  for (const [who, jobs] of queues) {
+    const left = Math.max(0, (game.workTimers.get(who) ?? 0) - dt);
+    timers.set(who, left === 0 && work(game, jobs) ? WORK_TIME : left);
+  }
+  game.workTimers = timers;
+}
+
+/** One crew's turn: the oldest of these jobs that can be served gets one unit of material carried to it, or is taken down. True if that took the crew's time. */
+function work(game: Game, jobs: BuildingEntity[]): boolean {
+  for (const e of jobs) {
     const b = e.building;
     // A storehouse cannot build or improve itself out of its own stock while it is only a plan,
     // but a built one may pay for its own upgrade.
@@ -311,8 +339,7 @@ export function stepBuildings(game: Game, dt: number): void {
     if (!stores.length) continue;
     if (b.demolish) {
       takeDown(game, e);
-      game.workTimer = WORK_TIME;
-      return;
+      return true;
     }
     b.missing = null;
     let waiting = false;
@@ -325,13 +352,14 @@ export function stepBuildings(game: Game, dt: number): void {
       }
       b.delivered[item] = (b.delivered[item] ?? 0) + 1;
       game.events.push({ type: 'supplied', item, x: e.pos.x, y: e.pos.y });
-      game.workTimer = WORK_TIME;
       if (jobProgress(e) >= 1) finish(game, e);
-      return;
+      return true;
     }
+    // Nothing was owed after all: it is finished, and that costs the crew no time.
     if (!waiting) {
       finish(game, e);
-      return;
+      return false;
     }
   }
+  return false;
 }

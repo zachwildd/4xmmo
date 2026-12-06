@@ -81,15 +81,15 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       if (num(cmd.x) && num(cmd.y)) throwGrenade(game, who, cmd.x, cmd.y);
       return;
     case 'place':
-      if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as KindId)) placeGhost(game, cmd.kind as KindId, cmd.x, cmd.y, who.person.pos);
+      if (num(cmd.x) && num(cmd.y) && BUILDABLE.includes(cmd.kind as KindId)) placeGhost(game, cmd.kind as KindId, cmd.x, cmd.y, who.person.pos, who.id);
       return;
     case 'upgrade':
     case 'demolish':
     case 'cancel': {
       const s = [...buildings(game)].find((o) => o.id === cmd.id);
       if (!s) return;
-      if (cmd.c === 'upgrade') markUpgrade(s);
-      else if (cmd.c === 'demolish') markDemolish(game, s);
+      if (cmd.c === 'upgrade') markUpgrade(s, who.id);
+      else if (cmd.c === 'demolish') markDemolish(game, s, who.id);
       else if (hasJob(s)) cancelJob(game, s);
       return;
     }

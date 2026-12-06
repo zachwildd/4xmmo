@@ -290,8 +290,8 @@ const building: Inspectable<BuildingEntity> = {
       const at = nearContainer(game, who);
       return at === s ? { open: at } : {};
     }
-    else if (id === 'upgrade') markUpgrade(s);
-    else if (id === 'remove') markDemolish(game, s);
+    else if (id === 'upgrade') markUpgrade(s, who.id);
+    else if (id === 'remove') markDemolish(game, s, who.id);
     else if (id === 'cancel') {
       const ghost = !b.built;
       cancelJob(game, s);
