@@ -1,6 +1,6 @@
 import { canBoard } from './components/place.ts';
 import { board, holdAction, holdInteract, ownerOf } from './game.ts';
-import { each } from './entities.ts';
+import { byId, each } from './entities.ts';
 import type { With } from './entities.ts';
 import type { Game, Player, World } from './game.ts';
 import { dockCheck, freeBerths, mooredAt } from './components/mooring.ts';
@@ -11,7 +11,8 @@ import { def as componentDef, kindDef } from './kinds.ts';
 import { ships } from './components/hull.ts';
 import type { Ship } from './components/hull.ts';
 import { speed } from './components/motion.ts';
-import { clearOrders } from './components/orders.ts';
+import { clearOrders, orderPoint } from './components/orders.ts';
+import type { Order } from './components/orders.ts';
 import { buildingAt, buildings, cancelJob, costEntries, demolishBlock, hasJob, jobCost, jobProgress, markDemolish, markUpgrade } from './components/building.ts';
 import type { BuildingEntity, Cost } from './components/building.ts';
 import { harborOf } from './components/pier.ts';
@@ -170,7 +171,7 @@ const ship: Inspectable<Ship> = {
     lines.push(
       { t: 'text', left: 'Status', right: s.hull.sinking > 0 ? 'Sinking' : moored ? `Moored at ${moored.name}` : speed(s.motion) < 0.3 ? 'Stopped' : 'Under way', tone: s.hull.sinking > 0 ? 'bad' : undefined },
       { t: 'text', left: 'Speed', right: `${(speed(s.motion) * 1.944).toFixed(1)} kn` },
-      ...(order ? [{ t: 'text' as const, left: 'Orders', right: `Sailing to a point ${Math.hypot(order.x - s.pos.x, order.y - s.pos.y).toFixed(0)} m off${s.orders!.length > 1 ? `, then ${s.orders!.length - 1} more` : ''}` }] : []),
+      ...(order ? [{ t: 'text' as const, left: 'Orders', right: `${orderText(world, s, order)}${s.orders!.length > 1 ? `, then ${s.orders!.length - 1} more` : ''}` }] : []),
       { t: 'head', text: 'HULL' },
       { t: 'bar', frac: s.health.hp / componentDef(s, 'health').max, tone: s.health.hp / componentDef(s, 'health').max < 0.35 ? 'bad' : 'good' },
       { t: 'text', left: 'Hull', right: `${Math.max(0, Math.ceil(s.health.hp))} / ${componentDef(s, 'health').max}` },
@@ -299,6 +300,20 @@ const building: Inspectable<BuildingEntity> = {
     return {};
   },
 };
+
+/** What a ship is doing about the first of her orders, in a few words. */
+function orderText(world: World, s: Ship, order: Order): string {
+  const at = orderPoint(world, s, order);
+  const off = at ? `${Math.hypot(at.x - s.pos.x, at.y - s.pos.y).toFixed(0)} m off` : '';
+  switch (order.do) {
+    case 'move':
+      return `Sailing to a point ${off}`;
+    case 'attack': {
+      const target = byId(world, order.target);
+      return target && at ? `Attacking a ${kindDef(target.kind).name.toLowerCase()} ${off}` : 'Attacking';
+    }
+  }
+}
 
 /** Every kind of thing that can be inspected, in the order clicks are tried: what sits on top first. */
 const KINDS: [EntityKind, Inspectable<{ id: number }>][] = [

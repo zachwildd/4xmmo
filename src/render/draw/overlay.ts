@@ -2,6 +2,7 @@ import type { BuildView } from '../../build.ts';
 import type { Player, World } from '../../sim/game.ts';
 import type { Ship } from '../../sim/components/hull.ts';
 import { TAU } from '../../sim/math.ts';
+import { orderPoint } from '../../sim/components/orders.ts';
 import { buildings } from '../../sim/components/building.ts';
 import { SUPPLY_RANGE, supplier } from '../../sim/components/supply.ts';
 import { def, kindDef } from '../../sim/kinds.ts';
@@ -30,23 +31,31 @@ export function drawSelection(f: Frame, at: { x: number; y: number; r: number })
   ctx.setLineDash([]);
 }
 
-/** Where each of the player's ships has been told to go: a dashed line from her through each point in turn, and a ring at each. */
-export function drawOrders(f: Frame, fleet: Ship[]): void {
+const ORDER_LINE = 'rgba(110, 190, 255, 0.75)';
+const ATTACK_RING = 'rgba(255, 110, 90, 0.85)';
+
+/** What each of the player's ships has been told to do: a dashed line from her through each order in turn, with a blue ring at a point to sail to and a red one round a ship to sink. */
+export function drawOrders(f: Frame, world: World, fleet: Ship[]): void {
   const { ctx, zoom } = f;
-  ctx.strokeStyle = 'rgba(110, 190, 255, 0.75)';
   for (const ship of fleet) {
     if (!ship.orders?.length) continue;
+    const marks = ship.orders.flatMap((order) => {
+      const at = orderPoint(world, ship, order);
+      return at ? [{ at, attack: order.do === 'attack' }] : [];
+    });
+    ctx.strokeStyle = ORDER_LINE;
     ctx.lineWidth = 1.5 / zoom;
     ctx.setLineDash([8 / zoom, 6 / zoom]);
     ctx.beginPath();
     ctx.moveTo(ship.pos.x, ship.pos.y);
-    for (const order of ship.orders) ctx.lineTo(order.x, order.y);
+    for (const { at } of marks) ctx.lineTo(at.x, at.y);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.lineWidth = 2 / zoom;
-    for (const order of ship.orders) {
+    for (const { at, attack } of marks) {
+      ctx.strokeStyle = attack ? ATTACK_RING : ORDER_LINE;
       ctx.beginPath();
-      ctx.arc(order.x, order.y, Math.max(3, 6 / zoom), 0, TAU);
+      ctx.arc(at.x, at.y, attack ? Math.max(18, 10 / zoom) : Math.max(3, 6 / zoom), 0, TAU);
       ctx.stroke();
     }
   }

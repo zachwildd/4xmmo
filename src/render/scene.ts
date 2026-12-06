@@ -54,7 +54,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: State, scenery: Scen
   for (const harbor of world.harbors) drawPier(f, harbor.pier);
   for (const s of buildings(world)) drawBuilding(f, s);
   if (build) drawBuildCursor(f, build);
-  drawOrders(f, ships(world).filter((ship) => ship.owner === me.id));
+  drawOrders(f, world, ships(world).filter((ship) => ship.owner === me.id));
   if (selected) drawSelection(f, selected);
   if (thrown) drawThrow(f, thrown);
   if (build) drawSupplyRanges(f, world, me.ship, build);

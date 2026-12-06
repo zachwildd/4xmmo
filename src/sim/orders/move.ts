@@ -1,5 +1,5 @@
 import type { Entity } from '../entities.ts';
-import type { Game } from '../game.ts';
+import type { Game, World } from '../game.ts';
 import { nearLand } from '../islands.ts';
 import { clamp, wrapAngle } from '../math.ts';
 import type { Intent } from '../components/intent.ts';
@@ -29,8 +29,8 @@ const SLOW = 90;
 const CLEAR = 20;
 
 /** May this be ordered at all? Checked when the order is given, and again each tick it is carried out. */
-export function canMove(game: Game, e: Entity, order: MoveOrder): boolean {
-  return !!e.sails && !!e.hull && !nearLand(game.harbors, order.x, order.y, CLEAR);
+export function canMove(world: World, e: Entity, order: MoveOrder): boolean {
+  return !!e.sails && !!e.hull && !nearLand(world.harbors, order.x, order.y, CLEAR);
 }
 
 /** Carry the order out for one tick, by writing the unit's intent. True when there is no more to do. */

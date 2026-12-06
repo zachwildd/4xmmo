@@ -11,7 +11,7 @@ const HELP = {
   foot: '<b>W A S D</b> walk / swim · <b>Left click</b> attack toward the cursor · <b>F</b> climb aboard (when beside your ship) · <b>Scroll</b> zoom',
 };
 const HAMMER_HELP = '<b>Left click</b> build the piece at the cursor · <b>Right click</b> choose a piece · <b>Middle click</b> remove · <b>1</b> or <b>Esc</b> put the hammer away · <b>W A S D</b> still move';
-const ORDER_HELP = ' · <b>Right click</b> send the selected ship there (<b>Shift</b> to add to her orders)';
+const ORDER_HELP = ' · <b>Right click</b> send the selected ship there, or against the ship under the cursor (<b>Shift</b> to add to her orders)';
 const GRENADE_HELP = '<b>Left click</b> throw a grenade to the cursor · <b>1</b> or <b>Esc</b> put them away · <b>W A S D</b> still move';
 
 /** Show the hints for what the player is doing now. The server decides when you have boarded or taken the helm, so they follow what it says. */

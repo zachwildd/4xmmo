@@ -29,7 +29,8 @@ export type Guns = [Battery, Battery];
 
 export type Side = 0 | 1; // 0 = port, 1 = starboard
 
-const MUZZLE_SPEED = 120;
+/** How fast shot leaves a gun, in metres a second. */
+export const MUZZLE_SPEED = 120;
 const FLIGHT_TIME = 1.9;
 export const GUN_RANGE = MUZZLE_SPEED * FLIGHT_TIME;
 /** Half-angle of the random scatter per shot. */

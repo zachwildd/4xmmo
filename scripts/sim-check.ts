@@ -8,6 +8,7 @@ import { remove } from '../src/sim/entities.ts';
 import { berthPose, castOff, DOCK_RANGE, DOCK_TIME, dockCheck, freeBerths, moor } from '../src/sim/components/mooring.ts';
 import { counterpart, nearContainer } from '../src/sim/components/storage.ts';
 import { sources, SUPPLY_RANGE, supplier } from '../src/sim/components/supply.ts';
+import { face } from '../src/sim/components/heading.ts';
 import { act, inspect, pickAt } from '../src/sim/inspect.ts';
 import { applyCommand, queueCommand } from '../src/sim/commands.ts';
 import { BLAST_RADIUS, STARTING_GRENADES, THROW_RANGE, THROW_TIME, throwGrenade } from '../src/sim/components/thrower.ts';
@@ -28,7 +29,7 @@ import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
 import { ARRIVE } from '../src/sim/orders/move.ts';
 import { ENEMY_KINDS } from '../src/sim/components/patrol.ts';
-import { sail, stow, topSpeed } from '../src/sim/components/sails.ts';
+import { orderSail, sail, stow, topSpeed } from '../src/sim/components/sails.ts';
 import { getHarbor, HOME, islandInCell, islandRadius, nearIsland, onLand } from '../src/sim/islands.ts';
 
 const STEP = 1 / 60;
@@ -1498,6 +1499,43 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   run(0.1);
   applyCommand(g, me, { c: 'order', unit: sloop.id, order: { do: 'move', ...a } });
   check('calling off her orders stops her, and she takes none with her owner aboard', calledOff === 0 && lying < 0.5 && boarded === 'board' && me.ship === sloop && sloop.orders!.length === 0, `orders after calling off: ${calledOff}, then lying at ${lying.toFixed(2)} m/s; ${boarded}; orders with her owner aboard: ${sloop.orders!.length}`);
+}
+
+// A ship of the player's with nobody aboard can be sent against another ship. She chases, turns her side to her and fires until she goes down.
+{
+  const g = soloGame();
+  g.maxEnemies = 0; g.ships = [g.player];
+  const me = g.local;
+  const escort = addShip(g, me, 'brig');
+  const out = HOME.spawn.facing;
+  const head = { x: HOME.pier.x1, y: HOME.pier.y1 };
+  const off = (along: number, across: number) => ({ x: head.x + Math.cos(out) * along - Math.sin(out) * across, y: head.y + Math.sin(out) * along + Math.cos(out) * across });
+  const attack = (target: number, queue = false) => applyCommand(g, me, { c: 'order', unit: escort.id, order: { do: 'attack', target }, queue });
+  const hunt = (prey: { hull: { sinking: number } }, sec: number) => { let t = 0; while (t < sec && prey.hull.sinking === 0) { tick(g, { turn: 0 }, STEP); t += STEP; } return t; };
+
+  // What may not be attacked.
+  attack(escort.id);
+  attack(g.player.id);
+  attack(me.person.id);
+  attack(987654);
+  const refused = escort.orders!.length;
+
+  // One lying still, then one under sail.
+  const still = shipAt(g, off(320, 80).x, off(320, 80).y, 'sloop');
+  orderSail(still.sails, 0);
+  const sailing = shipAt(g, off(420, -150).x, off(420, -150).y, 'brig');
+  face(sailing, out + Math.PI / 2);
+  attack(still.id);
+  attack(sailing.id, true);
+  const told = inspect(g, { kind: 'ship', id: escort.id }, me)!.info.lines.find((l) => l.t === 'text' && l.left === 'Orders');
+  const first = hunt(still, 150);
+  tick(g, { turn: 0 }, STEP);
+  const between = escort.orders!.length;
+  const second = hunt(sailing, 300);
+  for (let i = 0; i < 20 / STEP; i++) tick(g, { turn: 0 }, STEP);
+  check('only another ship can be attacked: not herself, not one of her owner\'s, and nothing that is not a ship', refused === 0, `orders taken: ${refused}`);
+  check('a ship ordered to attack sinks one ship after another, and then lies to', still.hull.sinking > 0 && between === 1 && sailing.hull.sinking > 0 && me.kills === 2 && escort.orders!.length === 0 && speed(escort.motion) < 0.5 && escort.hull.sinking === 0, `the one lying still sunk: ${still.hull.sinking > 0} after ${first.toFixed(0)} s; then ${between} order left; the one under sail sunk: ${sailing.hull.sinking > 0} after ${second.toFixed(0)} s; kills ${me.kills}; then lying at ${speed(escort.motion).toFixed(2)} m/s with ${escort.orders!.length} orders`);
+  check('her detail view says what she is attacking', told?.t === 'text' && /Attacking a sloop/.test(told.right ?? '') && /then 1 more/.test(told.right ?? ''), `Orders: ${told?.t === 'text' ? told.right : ''}`);
 }
 
 // --- Commands wait for the next step -------------------------------------------------

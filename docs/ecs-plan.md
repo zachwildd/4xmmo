@@ -1,6 +1,6 @@
 # Entities, components and systems: implementation plan
 
-Written 2026-12-04. All sixteen changes are done, except that construction is still one queue for the whole world (see the open decisions). Of the orders, only `move` is written; `gather`, `attack` and `trade` are each a change of their own.
+Written 2026-12-04. All sixteen changes are done, except that construction is still one queue for the whole world (see the open decisions). Of the orders, `move` and `attack` are written; `gather` and `trade` are each a change of their own.
 
 ## Goal
 
@@ -349,7 +349,7 @@ After each of these the old array for that family is gone, and all checks pass.
 ### Control
 
 14. **Intents.** Done. `intent` is a component on ships and people, never sent. `clearIntents`, `stepPilots` and `stepPatrols` write it at the top of the tick; `stepSails`, `stepWalking` and `stepFighters` read it and do not know who wrote it. `stepShips` and its branch are gone: sinking, moorings, sailing, grounding and guns are a system each. The patrol's system is `stepPatrols`, not `stepAi`, and creatures keep their own states in `stepCreatures`. Walking and fighting now go through every person in the world, not through the list of players. Conditions were not adopted: the two rules that would use them are still a line of code each.
-15. **Orders.** Done for `move`. `orders` is a component on every ship that is someone's, told only to her owner. `stepOrders` runs between `stepPilots` and `stepPatrols` and writes the intent of the first order in the queue; `src/sim/orders/move.ts` says whether a move may be given and how it is carried out. The first unit a player can direct is a ship of their own with nobody aboard: select her and right-click the sea, with shift to add to her orders. She steers straight for the point and turns away from land, but does not find her way round an island, and her orders are not saved. The client's own "orders" were renamed outputs first, so the word means one thing. `gather`, `attack` and `trade` follow, one file and one change each.
+15. **Orders.** Done for `move` and `attack`. `orders` is a component on every ship that is someone's, told only to her owner. `stepOrders` runs between `stepPilots` and `stepPatrols` and writes the intent of the first order in the queue; `src/sim/orders/move.ts` says whether a move may be given and how it is carried out. The first unit a player can direct is a ship of their own with nobody aboard: select her and right-click the sea, with shift to add to her orders. She steers straight for the point and turns away from land, but does not find her way round an island, and her orders are not saved. The client's own "orders" were renamed outputs first, so the word means one thing. `attack` came next, in `src/sim/orders/attack.ts`: a right click on another ship sends the selected one against her. She chases, turns her side to the other ship as the range closes, carries the sail to keep up, and fires each broadside as it bears, until the other ship goes down. It calls `orderFire` itself, as a player's command does: there is no gunnery in `intent`. `gather` and `trade` follow, one file and one change each.
 
 ### Afterwards
 
