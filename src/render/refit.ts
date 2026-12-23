@@ -24,8 +24,9 @@ function bar({ what, was, is }: Bar): string {
   return `<span class="bar">${what}<span class="track"><i class="same" ${width(Math.min(was, is))}></i><i class="${is >= was ? 'more' : 'less'}" ${width(Math.abs(is - was))}></i></span></span>`;
 }
 
-/** A price: a button with the price, or how near the player is to being able to pay it. */
+/** A price: a button with the price, or that it is owned already, or how near the player is to being able to pay it. */
 function priceTag(price: number, have: number): string {
+  if (price === 0) return '<span class="buy">Owned: fit it</span>';
   if (have >= price) return `<span class="buy">${gold(price)}</span>`;
   return `<span class="saving"><i style="width:${((have / price) * 100).toFixed(0)}%"></i><span>${gold(price - have)} to go</span></span>`;
 }
@@ -50,7 +51,7 @@ function shipsFor(s: State, pictureOf: PictureOf): string {
     const own = ownShip(s, kind);
     const sailing = own === s.me.ship;
     const price = kindDef(kind).hull!.price!;
-    const foot = own ? `<span class="do">Upgrade${cheapest(topicsOf(own, true, null)) <= s.me.gold ? '<i class="coin"></i>' : ''}</span>` : `<span class="do${price > s.me.gold ? ' dear' : ''}">${gold(price)}</span>`;
+    const foot = own ? `<span class="do">Upgrade${cheapest(topicsOf(own, true, null, s.me.inventory)) <= s.me.gold ? '<i class="coin"></i>' : ''}</span>` : `<span class="do${price > s.me.gold ? ' dear' : ''}">${gold(price)}</span>`;
     return `<button class="${own ? 'owned' : 'unowned'}" ${does({ do: 'look', kind: sailing ? null : kind })}>${sailing ? '<span class="flag">Sailing</span>' : ''}<img src="${pictureOf(kind as Picture)}" alt="" draggable="false" /><span class="name">${kindDef(kind).name}</span>${foot}</button>`;
   });
   return `<div class="menu"><h2>Your ships <small>${fleet.filter((k) => ownShip(s, k)).length} of ${fleet.length}</small></h2><div class="fleet">${cards.join('')}</div></div>`;

@@ -12,6 +12,8 @@ import { partDef, partsFor, RUDDERS, SAILCLOTH } from './sim/kinds/parts.ts';
 import type { ClothId, PartSlot, RudderId } from './sim/kinds/parts.ts';
 import { SHIPS } from './sim/kinds/ships.ts';
 import type { Picture } from './render3d/portraits.ts';
+import { countOf, priceOf } from './sim/inventory.ts';
+import type { Inventory, ItemSort } from './sim/inventory.ts';
 import type { State } from './state.ts';
 
 // What there is to see and to buy on the refit screen. She has a label for each thing about her
@@ -44,6 +46,19 @@ export interface Card {
   price: number | null;
   /** What buying it sends to the server. */
   commands: Command[];
+}
+
+/** A card for a player with this inventory: whatever it fits that they have not got is bought first, and that is what it costs. */
+function withBuying(card: Card, inventory: Inventory): Card {
+  if (card.price === null) return card;
+  const wanted = new Map<string, { sort: ItemSort; item: string; n: number }>();
+  for (const c of card.commands) {
+    if (c.c !== 'fit' && c.c !== 'fit-part') return card;
+    const [sort, item] = c.c === 'fit' ? (['gun', c.gun] as const) : ([c.slot, c.part] as const);
+    wanted.set(`${sort} ${item}`, { sort, item, n: (wanted.get(`${sort} ${item}`)?.n ?? 0) + 1 });
+  }
+  const missing = [...wanted.values()].map((w) => ({ ...w, n: w.n - countOf(inventory, w.sort, w.item) })).filter((w) => w.n > 0);
+  return { ...card, price: missing.reduce((sum, w) => sum + priceOf(w.sort, w.item)! * w.n, 0), commands: [...missing.map((w) => ({ c: 'buy' as const, ...w })), ...card.commands] };
 }
 
 /** How much more or less one number is than another, as "+25%". */
@@ -270,8 +285,9 @@ function gunTopic(ship: Ship, type: MountType, own: boolean, picked: number | nu
   }];
 }
 
-/** Every label on a ship. What is for sale is only offered for the player's own. */
-export function topicsOf(ship: Ship, own: boolean, picked: number | null): Topic[] {
+/** Every label on a ship. What is for sale is only offered for the player's own, and what is in their `inventory` they need not buy. */
+export function topicsOf(ship: Ship, own: boolean, picked: number | null, inventory: Inventory): Topic[] {
+  const priced = (card: Card | null) => card && withBuying(card, inventory);
   const { hull, sails, health } = kindDef(ship.kind) as Required<ReturnType<typeof kindDef>>;
   const nothing = { dots: [], one: () => null };
   const main = [...sails.masts].sort((a, b) => b.yard - a.yard)[0];
@@ -280,7 +296,7 @@ export function topicsOf(ship: Ship, own: boolean, picked: number | null): Topic
     const buying = own ? forSale(card) : null;
     return { ...nothing, key: slot, title: card.title, picture: card.picture, at, off, card: buying, heading: buying ? arrow(plain, card.name) : card.price === null ? card.name : plain, facts: buying ? changesOf(card) : [], text: buying ? '' : text };
   };
-  return [
+  const topics: Topic[] = [
     ...gunTopic(ship, 'gun', own, picked),
     ...gunTopic(ship, 'turret', own, picked),
     ...gunTopic(ship, 'tube', own, picked),
@@ -294,6 +310,7 @@ export function topicsOf(ship: Ship, own: boolean, picked: number | null): Topic
       text: '',
     },
   ];
+  return topics.map((t) => ({ ...t, card: priced(t.card), one: (mount) => priced(t.one(mount)) }));
 }
 
 /** What is broken on her, and where. */
@@ -333,7 +350,7 @@ export function isForSale(s: State): boolean {
 
 /** The labels on the ship that is shown. */
 export function topicsShown(s: State): Topic[] {
-  return topicsOf(shipShown(s), !isForSale(s), s.refit?.gun ?? null);
+  return topicsOf(shipShown(s), !isForSale(s), s.refit?.gun ?? null, s.me.inventory);
 }
 
 /** What the cheapest thing costs that would better a ship, or Infinity if she has the best of everything. */
@@ -363,5 +380,5 @@ export function offered(s: State): Card | null {
 /** What else the gun that is chosen could be changed for, besides its upgrade. Nothing with no gun chosen, or on a ship that is not the player's. */
 export function offeredInstead(s: State): Card[] {
   const gun = s.refit?.gun ?? null;
-  return gun === null || !topicOpen(s) || isForSale(s) ? [] : cardsInstead(shipShown(s), gun);
+  return gun === null || !topicOpen(s) || isForSale(s) ? [] : cardsInstead(shipShown(s), gun).map((card) => withBuying(card, s.me.inventory));
 }

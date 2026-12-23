@@ -24,6 +24,8 @@ export interface SavedPlayer {
   ship: SavedShip;
   /** The other ships they own. A save from before a player could own more than one has none. */
   laidUp?: SavedShip[];
+  /** How many they own of each gun and part that is not fitted to a ship, by sort and then by id. A save from before there was an inventory has none. */
+  inventory?: Record<string, Record<string, number>>;
 }
 
 /**

@@ -13,6 +13,8 @@ import { buyShip, spend, teleport } from './game.ts';
 import type { Game, Player } from './game.ts';
 import { KINDS } from './kinds.ts';
 import type { KindId } from './kinds.ts';
+import { buyItemBlock, priceOf, putIn, takeOut } from './inventory.ts';
+import type { ItemSort } from './inventory.ts';
 
 // Commands: everything a player can do besides holding the controls. A client
 // sends them to the server, which applies them here on that player's behalf.
@@ -22,11 +24,13 @@ export type Command =
   | { c: 'sail'; d: 1 | -1 }
   /** Fire at a point in the world with whatever can bear on it: her guns, or the lot that `type` names. */
   | { c: 'fire'; x: number; y: number; type?: Lot }
-  /** Stand another gun on one of the mounts of a ship of yours, in place of the one there. `mount` is its place in her kind's list of mounts. */
+  /** Buy so many of an item for its price in gold. They go into your inventory. */
+  | { c: 'buy'; sort: ItemSort; item: string; n: number }
+  /** Stand a gun from your inventory on one of the mounts of a ship of yours. The one there goes back into it, unless it is broken. `mount` is its place in her kind's list of mounts. */
   | { c: 'fit'; ship: number; mount: number; gun: GunId }
   /** Buy a ship of a kind you have not got, for its price in gold. You are in her at once, where you are, and the ship you were sailing is laid up. */
   | { c: 'buy-ship'; kind: KindId }
-  /** Have a part fitted to a ship of yours, in place of the one she has in that slot, for its price in gold: a row of SAILCLOTH for `cloth`, of RUDDERS for `rudder`. */
+  /** Fit a part from your inventory to a ship of yours. The one she has in that slot goes back into it. It is a row of SAILCLOTH for `cloth`, of RUDDERS for `rudder`. */
   | { c: 'fit-part'; ship: number; slot: PartSlot; part: string }
   /** An admin puts their ship at a spot in the world. */
   | { c: 'teleport'; x: number; y: number };
@@ -69,14 +73,22 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       // Anything but the name of another lot is taken as her guns, as a command with no type is.
       if (afloat && num(cmd.x) && num(cmd.y)) orderFire(ship, cmd.x, cmd.y, cmd.type === 'tube' || cmd.type === 'rpg' ? cmd.type : 'gun');
       return;
+    case 'buy': {
+      if (buyItemBlock(cmd.sort, cmd.item, cmd.n, who) !== '') return;
+      const [sort, item, n] = [cmd.sort as ItemSort, cmd.item as string, cmd.n as number];
+      spend(who, priceOf(sort, item)! * n);
+      putIn(who.inventory, sort, item, n);
+      return;
+    }
     case 'fit': {
       const s = num(cmd.ship) ? shipCalled(game, who, cmd.ship) : undefined;
       if (!s?.guns || !s.hull || !Number.isInteger(cmd.mount) || typeof cmd.gun !== 'string' || !Object.hasOwn(GUNS, cmd.gun)) return;
       const mount = cmd.mount as number;
       const gun = cmd.gun as GunId;
       if (fitBlock(s as Ship, mount, gun, who) !== '') return;
-      // The gun is paid for in the player's gold, which fitBlock has seen is enough. The gun taken off is given up, and nothing is paid back for it.
-      spend(who, GUNS[gun].price);
+      takeOut(who.inventory, 'gun', gun);
+      const old = s.guns.mounts[mount];
+      if (old.gun && !old.wrecked) putIn(who.inventory, 'gun', old.gun);
       fit(s as Ship, mount, gun);
       return;
     }
@@ -88,13 +100,12 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
     }
     case 'fit-part': {
       const s = num(cmd.ship) ? shipCalled(game, who, cmd.ship) : undefined;
-      const row = partDef(cmd.slot, cmd.part);
-      if (!s?.hull || !s.guns || !s.sails || !row) return;
+      if (!s?.hull || !s.guns || !s.sails || !partDef(cmd.slot, cmd.part)) return;
       const slot = cmd.slot as PartSlot;
       const part = cmd.part as string;
       if (partBlock(s as Ship, slot, part, who) !== '') return;
-      // The part is paid for in the player's gold, which partBlock has seen is enough. The one taken off is given up, and nothing is paid back for it.
-      spend(who, row.price);
+      takeOut(who.inventory, slot, part);
+      putIn(who.inventory, slot, s.sails.fitted[slot]);
       fitPart(s.sails, slot, part);
       return;
     }

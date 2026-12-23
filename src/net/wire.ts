@@ -4,6 +4,8 @@ import type { Game, GameEvent, Player, World } from '../sim/game.ts';
 import { wrapAngle } from '../sim/math.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import { kindDef } from '../sim/kinds.ts';
+import { emptyInventory } from '../sim/inventory.ts';
+import type { Inventory } from '../sim/inventory.ts';
 import { GUNS } from '../sim/kinds/guns.ts';
 import type { GunDef } from '../sim/kinds/guns.ts';
 import type { Gun, Guns } from '../sim/components/guns.ts';
@@ -16,7 +18,7 @@ import type { Sails } from '../sim/components/sails.ts';
 // Server -> client:  welcome, then snap (what has changed in the world as you may see it) several
 //                    times a second. changes.ts works out what has, and puts it together again.
 
-export const PROTOCOL_VERSION = 35;
+export const PROTOCOL_VERSION = 36;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -91,6 +93,8 @@ export interface Update {
   players?: WirePlayer[];
   /** Your ships that are laid up, if anything about them has changed. Nobody else is told of them. */
   laidUp?: Ship[];
+  /** Your inventory, if anything in it has changed. Nobody else is told of it. */
+  inventory?: Inventory;
   /** The entities that are new or different. */
   changed: Change[];
   /** The entities that have left the world, by id. */
@@ -108,6 +112,8 @@ export interface Snapshot {
   players: WirePlayer[];
   /** Your ships that are laid up. */
   laidUp: Ship[];
+  /** Your inventory. */
+  inventory: Inventory;
   /** The entities that move or come and go, each with the components that are sent (see PUBLIC). */
   entities: Entity[];
   /** What stands where it is: trees and rocks. It is the same list from one snapshot to the next until one of them changes. */
@@ -193,7 +199,7 @@ export function rounded(value: unknown): string {
  */
 export function decode(snap: Snapshot): World {
   const byId = new Map(snap.entities.map((e) => [e.id, e]));
-  const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, gold: p.gold, ship: byId.get(p.ship) as Ship, laidUp: p.id === snap.you ? snap.laidUp : [], input: { turn: 0 }, admin: p.admin }));
+  const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, gold: p.gold, ship: byId.get(p.ship) as Ship, laidUp: p.id === snap.you ? snap.laidUp : [], inventory: p.id === snap.you ? snap.inventory : emptyInventory(), input: { turn: 0 }, admin: p.admin }));
   return {
     time: snap.time,
     players,

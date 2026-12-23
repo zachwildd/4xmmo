@@ -1,3 +1,4 @@
+import { countOf } from '../inventory.ts';
 import type { Game, Player } from '../game.ts';
 import { def, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
@@ -136,7 +137,7 @@ export function makeReady(guns: Guns): void {
   }
 }
 
-/** Why a player cannot have a gun stood on one of her mounts, or '' if they can. `by` is the player. Her guns may be changed wherever she is, and the gun is paid for out of the player's gold. */
+/** Why a player cannot have a gun stood on one of her mounts, or '' if they can. `by` is the player. Her guns may be changed wherever she is, and the gun comes out of the player's inventory. */
 export function fitBlock(ship: Ship, i: number, gun: GunId, by: Player): string {
   if (ship.owner !== by.id) return 'Not your ship';
   if (ship.hull.sinking > 0) return 'She is sinking';
@@ -147,7 +148,7 @@ export function fitBlock(ship: Ship, i: number, gun: GunId, by: Player): string 
   const row: GunDef = GUNS[gun];
   if (row.type !== m.type) return 'Wrong sort of mount';
   if (row.size > m.takes) return 'Too big for this mount';
-  if (by.gold < GUNS[gun].price) return 'Not enough gold';
+  if (!countOf(by.inventory, 'gun', gun)) return 'You have none to fit';
   return '';
 }
 

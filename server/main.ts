@@ -15,6 +15,7 @@ import { place } from '../src/sim/components/pos.ts';
 import { checkKinds, def, kindDef } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
 import { SHIPS } from '../src/sim/kinds/ships.ts';
+import { restoreInventory } from '../src/sim/inventory.ts';
 import { MemoryStore, PostgresStore } from './store.ts';
 import type { SavedPlayer, SavedShip, Store } from './store.ts';
 import { shipApart } from '../src/sim/components/hull.ts';
@@ -50,8 +51,8 @@ function snapshotShip(s: Ship): SavedShip {
   return { cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, guns: s.guns.mounts.map((gun) => gun.gun), parts: { ...s.sails.fitted } };
 }
 
-function snapshotPlayer({ kills, ship, laidUp }: Player): SavedPlayer {
-  return { kills, ship: snapshotShip(ship), laidUp: laidUp.map(snapshotShip) };
+function snapshotPlayer({ kills, ship, laidUp, inventory }: Player): SavedPlayer {
+  return { kills, ship: snapshotShip(ship), laidUp: laidUp.map(snapshotShip), inventory: structuredClone(inventory) };
 }
 
 const SHIP_KINDS = Object.keys(SHIPS) as KindId[];
@@ -124,6 +125,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
     if (saved) {
       player.kills = saved.kills;
       restoreShip(player.ship, saved.ship);
+      player.inventory = restoreInventory(saved.inventory);
       for (const one of saved.laidUp ?? []) {
         const kind = shipNamed(one.cls);
         if (!kind) continue;

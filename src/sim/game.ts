@@ -23,6 +23,8 @@ import { makeWhole, stepBreakage } from './components/breakage.ts';
 import type { SpotSort } from './components/breakage.ts';
 import { stepSails, stow } from './components/sails.ts';
 import { HOME, nearLand } from './islands.ts';
+import { emptyInventory } from './inventory.ts';
+import type { Inventory } from './inventory.ts';
 
 /** What shot can come down on. */
 export type Surface = 'hull' | 'structure' | 'land' | 'water';
@@ -50,6 +52,8 @@ export interface Player {
   ship: Ship;
   /** The other ships they own, each as she was when they left her. They are not in the world, and nothing happens to them there. */
   laidUp: Ship[];
+  /** The guns and parts they own that are not fitted to a ship. */
+  inventory: Inventory;
   input: PlayerInput;
   kills: number;
   /** What they have to spend. It is earned by sinking ships and lost when their ship goes down. */
@@ -159,7 +163,7 @@ export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Play
   const id = game.nextId++;
   const ship = createShip(game, kind, 0, 0, id);
   bringHome(game, ship);
-  const player: Player = { id, name, ship, laidUp: [], input: { turn: 0 }, kills: 0, gold: 0, admin: false };
+  const player: Player = { id, name, ship, laidUp: [], inventory: emptyInventory(), input: { turn: 0 }, kills: 0, gold: 0, admin: false };
   game.players.push(player);
   return player;
 }

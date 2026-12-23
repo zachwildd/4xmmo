@@ -66,7 +66,8 @@ function pressButton(s: State, press: ButtonPress): Step {
     case 'buy': {
       const card = press.instead === undefined ? offered(s) : offeredInstead(s)[press.instead];
       if (!card || card.price === null || card.price > s.me.gold) return step(s, { play: 'error' });
-      return step(awaitPrize(s, card), { play: 'click' }, ...card.commands.map((send) => ({ send })));
+      // One that is owned already is only fitted. It is not shown as something new.
+      return step(card.price ? awaitPrize(s, card) : s, { play: 'click' }, ...card.commands.map((send) => ({ send })));
     }
   }
 }

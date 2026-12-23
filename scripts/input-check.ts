@@ -1,6 +1,7 @@
 // Checks what the keyboard and the mouse lead to, with no browser: each check hands
 // handle() or update() a state and what the player did, and looks at the state and
 // the outputs that come back. Run with `npm run test:input`.
+import { offered } from '../src/upgrades.ts';
 import { closeStale, takeWorld } from '../src/actions.ts';
 import type { ButtonPress } from '../src/buttons.ts';
 import { toScreen, toWorld } from '../src/camera.ts';
@@ -252,11 +253,12 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const one = play(guns, [press({ do: 'gun', mount: 3 }), press({ do: 'buy' })]);
   const cloth = play(rich, [press({ do: 'open', topic: 'cloth' }), press({ do: 'buy' })]);
   const ship = play(rich, [press({ do: 'look', kind: 'galleon' }), press({ do: 'buy' })]);
-  const [fit, part, change] = [sent(one)[0], sent(cloth)[0], sent(ship)[0]];
+  const [[pay, fit], [cost, part], [change]] = [sent(one), sent(cloth), sent(ship)];
+  const [payAll, ...fitAll] = sent(all);
   const mounts = def(rich.me.ship, 'guns').mounts.length;
   check('the button buys what is offered: all her guns, one gun, a part or a ship',
-    sent(all).length === mounts && sent(all).every((c) => c.c === 'fit') && sent(one).length === 1 && fit.c === 'fit' && fit.mount === 3 && fit.ship === rich.me.ship.id && sent(cloth).length === 1 && part.c === 'fit-part' && part.slot === 'cloth' && sent(ship).length === 1 && change.c === 'buy-ship' && change.kind === 'galleon' && [all, one, cloth, ship].every((st) => st.state.refit !== null),
-    `all: ${sent(all).length} of ${mounts} guns; one: ${JSON.stringify(fit)}; sails: ${JSON.stringify(part)}; ship: ${JSON.stringify(change)}`);
+    payAll.c === 'buy' && payAll.n === mounts && fitAll.length === mounts && fitAll.every((c) => c.c === 'fit') && sent(one).length === 2 && pay.c === 'buy' && pay.n === 1 && fit.c === 'fit' && fit.mount === 3 && fit.ship === rich.me.ship.id && sent(cloth).length === 2 && cost.c === 'buy' && part.c === 'fit-part' && part.slot === 'cloth' && sent(ship).length === 1 && change.c === 'buy-ship' && change.kind === 'galleon' && [all, one, cloth, ship].every((st) => st.state.refit !== null),
+    `all: ${JSON.stringify(payAll)}, then ${fitAll.length} of ${mounts} guns; one: ${JSON.stringify(fit)}; sails: ${JSON.stringify(part)}; ship: ${JSON.stringify(change)}`);
 
   // An RPG is bought in place of one cannon, stays when the others are bettered, and can be changed back.
   const swapped = play(guns, [press({ do: 'gun', mount: 3 }), press({ do: 'buy', instead: 0 })]);
@@ -268,9 +270,16 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const small = play(opened('sloop', 9000), [press({ do: 'open', topic: 'gun' }), press({ do: 'gun', mount: 0 }), press({ do: 'buy', instead: 0 })]);
   const short = play(opened('brig', 499), [press({ do: 'open', topic: 'gun' }), press({ do: 'gun', mount: 3 }), press({ do: 'buy', instead: 0 })]);
   const fits = (st: typeof swapped) => sent(st).map((c) => (c.c === 'fit' ? `${c.gun} on ${c.mount}` : c.c)).join();
-  check('an RPG is bought for one mount in place of its cannon, and can be changed back', fits(swapped) === 'rpg on 3' && fits(undone) === 'cannon on 3', `bought: ${fits(swapped)}; changed back: ${fits(undone)}`);
-  check('upgrading all her guns leaves an RPG where it is', sent(others).length === mounts - 1 && sent(others).every((c) => c.c === 'fit' && c.mount !== 3 && c.gun === 'bronze-cannon'), fits(others));
+  check('an RPG is bought for one mount in place of its cannon, and can be changed back', fits(swapped) === 'buy,rpg on 3' && fits(undone) === 'buy,cannon on 3', `bought: ${fits(swapped)}; changed back: ${fits(undone)}`);
+  check('upgrading all her guns leaves an RPG where it is', sent(others).length === mounts && sent(others).slice(1).every((c) => c.c === 'fit' && c.mount !== 3 && c.gun === 'bronze-cannon'), fits(others));
   check('no RPG is sold with no gun chosen, for a mount too small, or without the gold', [unchosen, small, short].every((st) => sent(st).length === 0 && played(st).includes('error')), `${[unchosen, small, short].map((st) => sent(st).length).join(', ')} sent`);
+
+  // One that is in the inventory is not bought, and is not shown as something new. Of a set, only those that are missing are bought.
+  const none = opened('brig', 0);
+  const stocked = frozen({ ...none, me: { ...none.me, inventory: { gun: { rpg: 1, 'bronze-cannon': 3 }, cloth: {}, rudder: {} } } });
+  const free = play(stocked, [press({ do: 'open', topic: 'gun' }), press({ do: 'gun', mount: 3 }), press({ do: 'buy', instead: 0 })]);
+  const set = offered(play(stocked, [press({ do: 'open', topic: 'gun' })]).state);
+  check('a gun in the inventory is fitted with no gold, and of a set only the missing ones are bought', fits(free) === 'rpg on 3' && free.state.refit?.buying === null && set?.price === (mounts - 3) * 200, `with no gold: ${fits(free)}; all ${mounts} in bronze with 3 owned: ${set?.price}`);
 
   const poor = play(opened('brig', 10), [press({ do: 'open', topic: 'gun' }), press({ do: 'buy' })]);
   const nothing = play(rich, [press({ do: 'buy' })]);
@@ -288,10 +297,10 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const both = frozen({ ...bought, me: { ...bought.me, laidUp: [brig], gold: 9000 } });
   const page = play(both, [press({ do: 'look', kind: 'brig' })]).state;
   const cloth2 = play(page, [press({ do: 'open', topic: 'cloth' }), press({ do: 'buy' })]);
-  const [mend] = sent(cloth2);
+  const [, mend] = sent(cloth2);
   const had = play(page, [press({ do: 'buy' })]);
   const stays = closeStale(takeWorld(cloth2.state, { ...cloth2.state.world, players: [{ ...cloth2.state.me, gold: 8850 }] }, cloth2.state.me.id));
-  check('a ship that is laid up is bettered from her own page, which stays open, and is not offered for sale', mend?.c === 'fit-part' && mend.ship === 77 && sent(cloth2).length === 1 && sent(had).length === 0 && open(stays) === 'brig/cloth/null' && stays.refit?.prize !== null, `sent ${JSON.stringify(mend)}; then on ${open(stays)}; buying her again: ${sent(had).length} sent`);
+  check('a ship that is laid up is bettered from her own page, which stays open, and is not offered for sale', mend?.c === 'fit-part' && mend.ship === 77 && sent(cloth2).length === 2 && sent(had).length === 0 && open(stays) === 'brig/cloth/null' && stays.refit?.prize !== null, `sent ${JSON.stringify(mend)}; then on ${open(stays)}; buying her again: ${sent(had).length} sent`);
 
   // A cutter's sixth gun is chosen and she becomes a sloop, which has four. A galleon's guns are open and she becomes a destroyer, which has turrets.
   const sixth = play(opened('cutter'), [press({ do: 'open', topic: 'gun' }), press({ do: 'gun', mount: 5 })]).state;
