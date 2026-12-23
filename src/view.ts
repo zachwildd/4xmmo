@@ -2,6 +2,7 @@ import { groundHeight } from './ground.ts';
 import { sightThrough, toWorld } from './camera.ts';
 import type { PlayerInput } from './sim/game.ts';
 import { hasFitted, hasTurret } from './sim/components/guns.ts';
+import type { Lot } from './sim/components/guns.ts';
 import { pointInHull, ships } from './sim/components/hull.ts';
 import type { Ship } from './sim/components/hull.ts';
 import { def } from './sim/kinds.ts';
@@ -47,9 +48,12 @@ function shipInSight(s: State): { x: number; y: number } | null {
   return first;
 }
 
-/** Does the ship the player has have a torpedo tube fitted? Space launches from them, and does nothing without one. */
-export function tubeFitted(s: State): boolean {
-  return hasFitted(s.me.ship, 'tube');
+/** Every lot there is besides her guns, in the order the 2 key goes through them. */
+const SECONDARIES: Lot[] = ['tube', 'rpg'];
+
+/** Her secondary weapons: every lot besides her guns that she has one of that is not broken. */
+export function secondaries(s: State): Lot[] {
+  return SECONDARIES.filter((lot) => hasFitted(s.me.ship, lot));
 }
 
 /** The ship the refit screen is for: the player's own. None while she is sinking, and then the screen cannot be open. */

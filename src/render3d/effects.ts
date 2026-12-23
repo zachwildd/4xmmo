@@ -100,6 +100,14 @@ export class Effects3D {
       if (e.surface === 'hull') this.splinters(at, back, 16);
       return;
     }
+    if (e.shot === ('rocket' satisfies KindId)) {
+      // It goes off on whatever it comes down on, the sea included.
+      this.blast(at, 5);
+      if (e.surface === 'water') this.column(e.x, e.y, 10);
+      else this.spray(at, 14, back, 1.4, [6, 20], [4, 15], { life: 1.8, r0: 0.6, r1: 0.45, tint: e.surface === 'hull' ? '#7a5230' : '#8f8d86', form: 'chip', falls: 1 });
+      if (e.surface === 'hull') this.splinters(at, back, 14);
+      return;
+    }
     if (e.surface === 'water') {
       // A torpedo whose run is over only sinks.
       if (big) this.spray(at, 6, 0, Math.PI, [0.3, 1.5], [0, 0.5], { life: 1.2, r0: 0.2, r1: 0.6, tint: FOAM });
@@ -123,6 +131,14 @@ export class Effects3D {
         break;
       case 'fire': {
         const at = { x: e.x + Math.cos(e.dir), y: e.y + Math.sin(e.dir), z: GUNS_AT };
+        if (e.shot === ('rocket' satisfies KindId)) {
+          // A rocket's launcher is open behind, and most of the fire and smoke comes out there.
+          const breech = { x: e.x - Math.cos(e.dir) * 3, y: e.y - Math.sin(e.dir) * 3, z: GUNS_AT };
+          this.add(breech, { life: 0.18, r0: 0.7, r1: 2.2, tint: '#ffb950', alpha: 0.95 });
+          this.spray(breech, 12, e.dir + Math.PI, 0.45, [4, 16], [0.2, 2], { life: 2.6, r0: 0.6, r1: 2.8, tint: POWDER, alpha: 0.6, drag: 2.2 });
+          this.spray(at, 3, e.dir, 0.3, [3, 9], [0.3, 1], { life: 1.6, r0: 0.4, r1: 1.4, tint: POWDER, alpha: 0.5, drag: 2 });
+          break;
+        }
         this.add(at, { life: 0.1, r0: 0.9, r1: 1.7, tint: FLASH, alpha: 0.95 });
         this.spray(at, 5, e.dir, 0.2, [5, 18], [0.3, 1.4], { life: 3, r0: 0.7, r1: 3.2, tint: POWDER, alpha: 0.55, drag: 1.9 });
         break;

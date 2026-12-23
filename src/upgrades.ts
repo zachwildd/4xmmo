@@ -1,3 +1,5 @@
+import { damageOf, gunChoices, hullChoices, lacking, partChoices } from './choices.ts';
+import type { Choice } from './choices.ts';
 import type { Command } from './sim/commands.ts';
 import { isBroken, spotsOf } from './sim/components/breakage.ts';
 import { sideOf } from './sim/components/guns.ts';
@@ -8,22 +10,18 @@ import { def, kindDef } from './sim/kinds.ts';
 import type { KindId } from './sim/kinds.ts';
 import { GUNS } from './sim/kinds/guns.ts';
 import type { GunDef, GunId } from './sim/kinds/guns.ts';
-import { partDef, partsFor, RUDDERS, SAILCLOTH } from './sim/kinds/parts.ts';
-import type { ClothId, PartSlot, RudderId } from './sim/kinds/parts.ts';
+import { partDef, RUDDERS, SAILCLOTH } from './sim/kinds/parts.ts';
+import type { PartSlot } from './sim/kinds/parts.ts';
 import { SHIPS } from './sim/kinds/ships.ts';
 import type { Picture } from './render3d/portraits.ts';
+import { countOf, priceOf } from './sim/inventory.ts';
+import type { Player } from './sim/game.ts';
+import type { ItemSort } from './sim/inventory.ts';
 import type { State } from './state.ts';
 
-// What there is to see and to buy on the refit screen. She has a label for each thing about her
-// that can be bettered, and a card says what the next better one is, what it changes and what it
-// costs. Nothing here draws: render/refit.ts writes the page and render3d/yard.ts shows the ship.
-
-/** One line of what an upgrade changes. `worse` marks a change for the worse. */
-interface Change {
-  what: string;
-  to: string;
-  worse?: boolean;
-}
+// What there is to see and to buy on the refit screen: a label for each part of a ship, the slots
+// under it, and which of them is open. What could go in a slot is worked out in choices.ts. Nothing
+// here draws: render/refit.ts writes the page and render3d/yard.ts shows the ship.
 
 /** One of a ship's strengths beside that of the ship the player has now, each as a share of the best there is. */
 export interface Bar {
@@ -32,84 +30,20 @@ export interface Bar {
   is: number;
 }
 
+/** Something the player can have with one press of a button. */
 export interface Card {
-  /** What part of her it is for: "Guns". */
-  title: string;
   name: string;
   picture: Picture;
-  changes: Change[];
   /** For a ship, how she compares with the one the player has. */
   bars?: Bar[];
-  /** What it costs in gold, or null if she has it already and there is nothing better. */
-  price: number | null;
-  /** What buying it sends to the server. */
+  /** What it costs in gold, which is nothing for what is owned already. */
+  price: number;
+  /** What pressing it sends to the server. */
   commands: Command[];
 }
 
-/** How much more or less one number is than another, as "+25%". */
-function percent(was: number, is: number): string {
-  const by = Math.round((is / was - 1) * 100);
-  return `${by < 0 ? '−' : '+'}${Math.abs(by)}%`;
-}
-
-/** The change from one number to another, or nothing if they are the same. */
-function change(what: string, was: number, is: number, text: string, lowerIsBetter = false): Change[] {
-  return was === is ? [] : [{ what, to: text, worse: is > was === lowerIsBetter }];
-}
-
-const hits = (gun: GunDef) => gun.power * (gun.barrels ?? 1);
-const GUN_TITLES: Record<MountType, string> = { gun: 'Guns', turret: 'Turrets', tube: 'Torpedoes' };
-
-/** The card for all her guns of one sort. They are changed as a set, for the next better gun than the first that has one. */
-function gunCard(ship: Ship, type: MountType): Card[] {
-  const mounts = def(ship, 'guns').mounts.flatMap((m, i) => (m.type === type ? [i] : []));
-  const standing = mounts.map((i) => ship.guns.mounts[i].gun).filter((gun) => gun !== null);
-  const first = standing.find((gun) => (GUNS[gun] as GunDef).upgradeTo) ?? standing[0];
-  if (!first) return [];
-  const was: GunDef = GUNS[first];
-  // A sort of gun with nothing better to buy, as torpedo tubes are, has no card unless it was itself bought.
-  if (!was.upgradeTo) return Object.values(GUNS).some((g: GunDef) => g.upgradeTo === first) ? [{ title: GUN_TITLES[type], name: was.name, picture: first, changes: [], price: null, commands: [] }] : [];
-  const to = was.upgradeTo as GunId;
-  const is: GunDef = GUNS[to];
-  const changing = mounts.filter((mount) => ship.guns.mounts[mount].gun !== to);
-  return [{
-    title: GUN_TITLES[type],
-    name: is.name,
-    picture: to,
-    changes: [
-      ...change('Damage', hits(was), hits(is), percent(hits(was), hits(is))),
-      ...change('Reload', was.reload, is.reload, `${was.reload} → ${is.reload} s`, true),
-      ...change('Range', was.range, is.range, `${was.range} → ${is.range} m`),
-    ],
-    price: changing.length * is.price,
-    commands: changing.map((mount) => ({ c: 'fit', ship: ship.id, mount, gun: to })),
-  }];
-}
-
-/** The card for her sails or her rudder: the next dearer than what she has. A ship with no masts has engines where others have sails. */
-function partCard(ship: Ship, slot: PartSlot): Card {
-  const steam = slot === 'cloth' && def(ship, 'sails').masts.length === 0;
-  const title = slot === 'rudder' ? 'Rudder' : steam ? 'Engines' : 'Sails';
-  const picture = slot === 'rudder' ? 'wheel' : steam ? 'propeller' : 'sails';
-  const called = (id: string) => (steam ? 'Tuned engines' : partDef(slot, id)!.name);
-  const has = ship.sails.fitted[slot];
-  const price = (id: string) => partDef(slot, id)!.price;
-  const to = partsFor(slot).filter((id) => price(id) > price(has)).sort((a, b) => price(a) - price(b))[0];
-  if (!to) return { title, name: called(has), picture, changes: [], price: null, commands: [] };
-  const [cloth, rudder] = [SAILCLOTH[to as ClothId], RUDDERS[to as RudderId]];
-  const [hasCloth, hasRudder] = [SAILCLOTH[ship.sails.fitted.cloth], RUDDERS[ship.sails.fitted.rudder]];
-  const changes = slot === 'cloth'
-    ? [...change('Speed', hasCloth.speed, cloth.speed, percent(hasCloth.speed, cloth.speed)), ...change('Acceleration', hasCloth.accel, cloth.accel, percent(hasCloth.accel, cloth.accel))]
-    : change('Turning', hasRudder.turn, rudder.turn, percent(hasRudder.turn, rudder.turn));
-  return { title, name: called(to), picture, changes, price: price(to), commands: [{ c: 'fit-part', ship: ship.id, slot, part: to }] };
-}
-
 /** What a gun does to a hull in a second of steady firing. */
-function harm(id: GunId): number {
-  const gun: GunDef = GUNS[id];
-  const shot = kindDef(gun.shot as KindId);
-  return ((shot.cannonball?.damage ?? shot.torpedo?.damage ?? 0) * hits(gun)) / gun.reload;
-}
+const harm = (id: GunId) => damageOf(GUNS[id]) / GUNS[id].reload;
 
 /** A ship's strengths: her hull, what she can fire to one side, how fast she is and how quickly she turns. `guns` is what stands on each mount. */
 function strengths(kind: KindId, guns: (GunId | null | undefined)[], speed = 1, turn = 1): Record<string, number> {
@@ -132,10 +66,8 @@ export function barsFor(ship: Ship, to?: KindId): Bar[] {
 /** The card for buying a kind of ship, beside the one the player is sailing. */
 function shipCard(ship: Ship, to: KindId): Card {
   return {
-    title: 'New ship',
     name: kindDef(to).name,
     picture: to as Picture,
-    changes: [],
     bars: barsFor(ship, to),
     price: kindDef(to).hull!.price!,
     commands: [{ c: 'buy-ship', kind: to }],
@@ -147,12 +79,15 @@ function shipCard(ship: Ship, to: KindId): Card {
 /** Metres forward of midships, to starboard, and above the water. The last is left out for a gun, which is as high as the deck it stands on. */
 export type Place = [x: number, y: number, high?: number];
 
-/** One gun of a lot, for its dot. */
-export interface GunDot {
+/** One mount, for its tile in the tray: what stands on it, and where it is. */
+export interface Slot {
   mount: number;
+  /** What the mount is called: "Port gun 2". */
   name: string;
-  row: string;
-  look: 'plain' | 'best' | 'empty' | 'broken';
+  /** Which of her mounts it is among: "Port". */
+  group: string;
+  gun: GunId | null;
+  broken: boolean;
   at: Place;
 }
 
@@ -166,94 +101,65 @@ export interface Topic {
   /** Where its line starts on a ship seen from starboard, and how far off the label stands, in pixels right and down. */
   at: Place;
   off: [number, number];
-  /** What she has, and after an arrow what it can be changed for. */
-  heading: string;
-  text: string;
-  facts: string[];
-  dots: GunDot[];
-  /** The best there is to buy, and for guns the same for one gun by itself. */
-  card: Card | null;
-  one: (mount: number) => Card | null;
+  /** For guns, every mount of the sort, from the bow. Empty for a part there is only one of. */
+  slots: Slot[];
+  /** The name of what she has, for a part there is only one of. */
+  has: string;
+  /** What the cheapest thing under it costs that is better than what she has, or Infinity if there is none. */
+  upgrade: number;
 }
 
-/** What a shot from a gun does, as "18 × 2" for one with two barrels. */
-function damageOf(gun: GunDef): string {
-  const shot = kindDef(gun.shot as KindId);
-  return `${+((shot.cannonball?.damage ?? shot.torpedo?.damage ?? 0) * gun.power).toFixed(1)}${gun.barrels ? ` × ${gun.barrels}` : ''}`;
-}
+/** What an item costs a player: nothing if they have one that is not fitted. */
+const costTo = (who: Player, sort: ItemSort, id: string) => (countOf(who.inventory, sort, id) ? 0 : priceOf(sort, id)!);
 
-const fact = (what: string, value: string | number) => `<span>${what} <b>${value}</b></span>`;
-const changesOf = (card: Card) => card.changes.map((c) => `<span class="${c.worse ? 'worse' : 'better'}">${c.what} <b>${c.to}</b></span>`);
-
-const forSale = (card: Card) => (card.price === null ? null : card);
-const arrow = (has: string, next: string) => `${has} <span>→</span> ${next}`;
-
-/** The label for her guns of one sort. It tells of the one on the mount `picked`, or of the first that can be bettered. */
-function gunTopic(ship: Ship, type: MountType, own: boolean, picked: number | null): Topic[] {
+/** The label for her guns of one sort. */
+function gunTopic(ship: Ship, type: MountType, who: Player): Topic[] {
   const { mounts } = def(ship, 'guns');
   const mine = mounts.flatMap((m, i) => (m.type === type ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
-  const [all] = gunCard(ship, type);
   const standing = mine.map((i) => ship.guns.mounts[i].gun).filter((id) => id !== null);
   if (!standing.length) return [];
-  const one = picked !== null && mine.includes(picked) ? ship.guns.mounts[picked].gun : null;
-  const has = one ?? standing.find((id) => (GUNS[id] as GunDef).upgradeTo) ?? standing[0];
-  const row: GunDef = GUNS[has];
-  const next = own ? (row.upgradeTo as GunId | undefined) : undefined;
   const count = [0, 0, 0];
-  const dots = mine.map((mount): GunDot => {
-    const { gun: id, wrecked } = ship.guns.mounts[mount];
+  const slots = mine.map((mount): Slot => {
+    const { gun, wrecked } = ship.guns.mounts[mount];
     const side = type === 'turret' ? 2 : (sideOf(mounts[mount]) ?? 2);
     const nth = ++count[side];
-    const name = type === 'turret' ? (nth === 1 ? 'Forward turret' : 'After turret') : `${side ? 'Starboard' : 'Port'} ${type === 'tube' ? 'tube' : `gun ${nth}`}`;
-    const look = wrecked ? 'broken' : !id ? 'empty' : (GUNS[id] as GunDef).upgradeTo || type === 'tube' ? 'plain' : 'best';
-    return { mount, name: `${name}: ${wrecked ? 'knocked out' : id ? GUNS[id].name.toLowerCase() : 'empty'}`, row: type === 'turret' ? '' : side ? 'Starboard' : 'Port', look, at: [mounts[mount].x, mounts[mount].y] };
+    const group = type === 'turret' ? (nth === 1 ? 'Forward' : 'After') : side ? 'Starboard' : 'Port';
+    return { mount, name: `${group} ${type}${type === 'gun' ? ` ${nth}` : ''}`, group, gun, broken: !!wrecked, at: [mounts[mount].x, mounts[mount].y] };
   });
-  const middle = dots.filter((d) => d.at[1] >= 0);
+  const middle = slots.filter((d) => d.at[1] >= 0);
+  const better = standing.flatMap((id) => (GUNS[id] as GunDef).upgradeTo ?? []);
   return [{
     key: type,
     title: { gun: 'Guns', turret: 'Turrets', tube: 'Torpedoes' }[type],
-    picture: has,
-    at: type === 'turret' ? dots[0].at : middle[middle.length >> 1].at,
+    picture: standing[0],
+    at: type === 'turret' ? slots[0].at : middle[middle.length >> 1].at,
     off: type === 'turret' ? [70, -95] : [10, 105],
-    heading: next ? arrow(row.name, GUNS[next].name) : row.name,
-    text: '',
-    facts: ([['Damage', damageOf], ['Reload', (g) => `${g.reload} s`], ['Range', (g) => `${g.range} m`]] as [string, (g: GunDef) => string][]).map(([what, of]) => {
-      const better = next ? of(GUNS[next]) : of(row);
-      return better === of(row) ? fact(what, better) : `<span class="${what === 'Reload' && GUNS[next!].reload > row.reload ? 'worse' : 'better'}">${what} <b>${of(row)} → ${better}</b></span>`;
-    }),
-    dots,
-    card: own && all ? forSale(all) : null,
-    one: (mount) => {
-      const id = ship.guns.mounts[mount].gun;
-      const to = id && ((GUNS[id] as GunDef).upgradeTo as GunId | undefined);
-      return own && all && to ? { ...all, name: GUNS[to].name, price: GUNS[to].price, commands: [{ c: 'fit', ship: ship.id, mount, gun: to }] } : null;
-    },
+    slots,
+    has: '',
+    upgrade: Math.min(...better.map((id) => costTo(who, 'gun', id))),
   }];
 }
 
-/** Every label on a ship. What is for sale is only offered for the player's own. */
-export function topicsOf(ship: Ship, own: boolean, picked: number | null): Topic[] {
-  const { hull, sails, health } = kindDef(ship.kind) as Required<ReturnType<typeof kindDef>>;
-  const nothing = { dots: [], one: () => null };
+/** The label for her sails or her rudder. */
+function partTopic(ship: Ship, slot: PartSlot, at: Place, off: [number, number], who: Player): Topic {
+  const all = partChoices(ship, slot, who);
+  const { name, picture, sort } = all.find((c) => c.look === 'fitted')!;
+  const price = (id: string) => partDef(slot, id)!.price;
+  const better = all.filter((c) => price(c.id) > price(ship.sails.fitted[slot]));
+  return { key: slot, title: sort, picture, at, off, slots: [], has: name, upgrade: Math.min(...better.map((c) => costTo(who, slot, c.id))) };
+}
+
+/** Every label on a ship, for the player who is looking at her. */
+export function topicsOf(ship: Ship, who: Player): Topic[] {
+  const { hull, sails } = kindDef(ship.kind) as Required<ReturnType<typeof kindDef>>;
   const main = [...sails.masts].sort((a, b) => b.yard - a.yard)[0];
-  const part = (slot: 'cloth' | 'rudder', plain: string, at: Place, off: [number, number], text: string): Topic => {
-    const card = partCard(ship, slot);
-    const buying = own ? forSale(card) : null;
-    return { ...nothing, key: slot, title: card.title, picture: card.picture, at, off, card: buying, heading: buying ? arrow(plain, card.name) : card.price === null ? card.name : plain, facts: buying ? changesOf(card) : [], text: buying ? '' : text };
-  };
   return [
-    ...gunTopic(ship, 'gun', own, picked),
-    ...gunTopic(ship, 'turret', own, picked),
-    ...gunTopic(ship, 'tube', own, picked),
-    main
-      ? part('cloth', 'Canvas sails', [main.x + 0.6, 0, hull.height + main.yard * 1.75], [-265, -30], 'They drive her. Shoot away a mast and she slows.')
-      : part('cloth', 'Standard engines', [-7.8, 0, 8.2], [-60, -90], 'They drive her. Lose a funnel and she slows.'),
-    part('rudder', 'Plain rudder', [-hull.length * 0.48, 0, 0.6], [-120, 62], 'It turns her. Broken, she answers slowly.'),
-    {
-      ...nothing, key: 'hull', title: 'Hull', picture: ship.kind as Picture, at: [hull.length * 0.42, 0, hull.height * 0.6], off: [135, 62], card: null,
-      heading: `Hull <span>${Math.round(ship.health.hp)} of ${health.max}</span>`, facts: [fact('Length', `${hull.length} m`), fact('Beam', `${hull.beam} m`)],
-      text: '',
-    },
+    ...gunTopic(ship, 'gun', who),
+    ...gunTopic(ship, 'turret', who),
+    ...gunTopic(ship, 'tube', who),
+    main ? partTopic(ship, 'cloth', [main.x + 0.6, 0, hull.height + main.yard * 1.75], [-265, -30], who) : partTopic(ship, 'cloth', [-7.8, 0, 8.2], [-60, -90], who),
+    partTopic(ship, 'rudder', [-hull.length * 0.48, 0, 0.6], [-120, 62], who),
+    { key: 'hull', title: 'Hull', picture: ship.kind as Picture, at: [hull.length * 0.42, 0, hull.height * 0.6], off: [135, 62], slots: [], has: `${kindDef(ship.kind).name} hull`, upgrade: Infinity },
   ];
 }
 
@@ -294,12 +200,7 @@ export function isForSale(s: State): boolean {
 
 /** The labels on the ship that is shown. */
 export function topicsShown(s: State): Topic[] {
-  return topicsOf(shipShown(s), !isForSale(s), s.refit?.gun ?? null);
-}
-
-/** What the cheapest thing costs that would better a ship, or Infinity if she has the best of everything. */
-export function cheapest(topics: Topic[]): number {
-  return Math.min(...topics.flatMap((t) => [t.card, ...t.dots.map((d) => t.one(d.mount))]).map((card) => card?.price ?? Infinity));
+  return topicsOf(shipShown(s), s.me);
 }
 
 /** Every kind of ship there is to have, the cheapest first, and before them any the player owns that is not for sale. They are always in this order. */
@@ -313,10 +214,46 @@ export function topicOpen(s: State): Topic | undefined {
   return s.refit?.topic ? topicsShown(s).find((t) => t.key === s.refit!.topic) : undefined;
 }
 
-/** What the button on the refit screen would buy now: the ship that is looked at, or the better guns or part of the open label. Null if there is nothing to buy. */
-export function offered(s: State): Card | null {
-  if (!s.refit) return null;
+/** The mounts that are chosen: one, or all there are under the open label. None for a part that has no mounts. */
+function mountsChosen(s: State): number[] {
+  const gun = s.refit?.gun ?? null;
+  if (gun === null) return [];
+  return gun === 'all' ? (topicOpen(s)?.slots ?? []).map((slot) => slot.mount) : [gun];
+}
+
+/** Everything that could go in the slot that is chosen, or nothing if none is. A part there is only one of is chosen as soon as its label is open. On a ship that is not the player's it is only what she comes with. */
+export function choicesShown(s: State): Choice[] {
   const topic = topicOpen(s);
-  if (!topic) return isForSale(s) ? shipCard(s.me.ship, s.refit.looking!) : null;
-  return s.refit.gun === null ? topic.card : topic.one(s.refit.gun);
+  if (!topic) return [];
+  const ship = shipShown(s);
+  const mounts = mountsChosen(s);
+  if (topic.slots.length && !mounts.length) return [];
+  const all = topic.slots.length ? gunChoices(ship, mounts, s.me) : topic.key === 'hull' ? hullChoices(ship) : partChoices(ship, topic.key as PartSlot, s.me);
+  if (!isForSale(s)) return all;
+  const comes = (c: Choice) => (topic.slots.length ? mounts.some((i) => ship.guns.mounts[i].gun === c.id) : c.look === 'fitted');
+  return all.filter(comes).map((c) => ({ ...c, look: 'fitted', price: 0, owned: '', commands: [] }));
+}
+
+/** The choice whose card is up: the one that was picked, or else what is fitted. */
+export function choiceShown(s: State, all: Choice[] = choicesShown(s)): Choice | undefined {
+  return all.find((c) => c.id === s.refit?.picked) ?? all.find((c) => c.look === 'fitted') ?? all[0];
+}
+
+/** What the button on the refit screen would do now: buy the ship that is looked at, or fit what is picked. Null if there is nothing to be done. */
+export function offered(s: State): Card | null {
+  if (!s.refit || s.refit.menu) return null;
+  if (!s.refit.topic) return isForSale(s) ? shipCard(s.me.ship, s.refit.looking!) : null;
+  const choice = choiceShown(s);
+  return choice && choice.look !== 'fitted' && choice.look !== 'locked' ? choice : null;
+}
+
+/** The ship that is shown, as she would be with what is picked. */
+export function shipTried(s: State): Ship {
+  const ship = shipShown(s);
+  const choice = offered(s) && s.refit!.topic ? choiceShown(s) : undefined;
+  if (!choice || choice.id !== s.refit!.picked) return ship;
+  const { topic } = s.refit!;
+  if (topic === 'cloth' || topic === 'rudder') return { ...ship, sails: { ...ship.sails, fitted: { ...ship.sails.fitted, [topic]: choice.id } } };
+  const on = lacking(ship, mountsChosen(s), choice.id);
+  return { ...ship, guns: { ...ship.guns, mounts: ship.guns.mounts.map((g, i) => (on.includes(i) ? { ...g, gun: choice.id as GunId, wrecked: undefined } : g)) } };
 }

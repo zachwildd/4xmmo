@@ -22,7 +22,7 @@ import { SHIPS } from './kinds/ships.ts';
 // A new kind is a new row in one of the tables in kinds/; no rule needs to change for it.
 
 /** Which painter draws it, on the client. Nothing else about how a kind looks is kept here. */
-export type Family = 'cannonball' | 'shell' | 'torpedo' | 'ship' | 'tree' | 'rock';
+export type Family = 'cannonball' | 'shell' | 'rocket' | 'torpedo' | 'ship' | 'tree' | 'rock';
 
 export interface KindDef {
   /** What to call one of them. */

@@ -6,7 +6,7 @@ import type { Ship } from '../sim/components/hull.ts';
 import { def } from '../sim/kinds.ts';
 import { SHIPS } from '../sim/kinds/ships.ts';
 import type { State } from '../state.ts';
-import { brokenOn, shipShown, topicOpen, topicsShown } from '../upgrades.ts';
+import { brokenOn, shipShown, shipTried, topicOpen, topicsShown } from '../upgrades.ts';
 import type { Place } from '../upgrades.ts';
 import { Batches } from './batches.ts';
 import { portrait } from './portraits.ts';
@@ -72,7 +72,7 @@ export class Yard {
 
     // She lies at the middle of everything under full sail, whatever she is doing in the world. Each
     // kind has an id of its own, so that changing from one to another does not look like damage.
-    const ship = shipShown(s);
+    const ship = shipTried(s);
     const id = -10 - Object.keys(SHIPS).indexOf(ship.kind) - (s.refit.looking ? 50 : 0);
     const posed: Ship = { ...ship, id, pos: { ...ship.pos, x: 0, y: 0 }, heading: 0, hull: { ...ship.hull, sinking: 0 }, sails: { ...ship.sails, set: 1 } };
     const t = s.now / 1000;
@@ -94,14 +94,14 @@ export class Yard {
     return Math.cos(this.turn) < 0 ? -1 : 1;
   }
 
-  /** Move the camera toward where the state has it. She is fitted to the page, clear of the board at its foot. */
+  /** Move the camera toward where the state has it. She is fitted to the page, clear of what is at its foot. */
   private look(s: State, ship: Ship, aspect: number): void {
     const { length } = def(ship, 'hull');
     const top = Math.max(...spotsOf(ship.kind).map((spot) => spot.top), 12);
     const half = Math.tan((this.camera.fov * Math.PI) / 360);
     const far = Math.max((length * 0.62) / (half * aspect * 0.72), (top * 0.74) / half) + length * 0.25;
     const open = topicOpen(s);
-    const at = open && high(ship, open.dots.find((d) => d.mount === s.refit!.gun)?.at ?? open.at);
+    const at = open && high(ship, open.slots.find((slot) => slot.mount === s.refit!.gun)?.at ?? open.at);
     const k = 1 - Math.exp(-EASE * s.dt);
     // The short way round.
     const { turn } = s.refit!;
@@ -139,14 +139,30 @@ export class Yard {
     });
     const marks = inside('.marks');
     const pointed = this.page.querySelector<HTMLElement>('[data-gun]:hover')?.dataset.gun ?? String(s.refit!.gun);
-    [...brokenOn(ship), ...(topicOpen(s)?.dots ?? [])].forEach(({ at }, i) => {
+    [...brokenOn(shipShown(s)), ...topicsShown(s).flatMap((t) => t.slots)].forEach(({ at }, i) => {
       const [x, y] = onPage(at);
       marks[i].style.transform = `translate(${x}px, ${y}px)`;
       const mark = marks[i].firstElementChild as HTMLElement;
-      mark.classList.toggle('lit', mark.dataset.ring === pointed);
-      // What is on her far side is behind her.
+      mark.classList.toggle('lit', mark.dataset.gun === pointed);
+      // What is on her far side is behind her. Her guns there can still be seen across the deck.
       mark.classList.toggle('away', at[1] * side < -0.1);
     });
+    this.tie(s, onPage);
+  }
+
+  /** Draw the line from the part that is chosen to the list of what could be there. With every gun chosen there is no one place to draw it from. */
+  private tie(s: State, onPage: (place: Place) => number[]): void {
+    const line = this.page.querySelector<HTMLElement>('.tie')!;
+    const topic = topicOpen(s);
+    const at = topic?.slots.length ? topic.slots.find((slot) => slot.mount === s.refit!.gun)?.at : topic?.at;
+    line.hidden = !at;
+    if (!at) return;
+    const [x, y] = onPage(at);
+    const list = this.page.querySelector('.options')!;
+    const { left, right, top } = list.getBoundingClientRect();
+    const [dx, dy] = [(list.classList.contains('left') ? right : left) - x, top + 32 - y];
+    line.style.width = `${Math.hypot(dx, dy)}px`;
+    line.style.transform = `translate(${x}px, ${y}px) rotate(${Math.atan2(dy, dx)}rad)`;
   }
 }
 

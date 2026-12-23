@@ -13,11 +13,13 @@ export type ButtonPress =
   | { do: 'look'; kind: KindId | null }
   /** A label on the ship: open it. */
   | { do: 'open'; topic: TopicKey }
-  /** A gun's dot: choose that gun by itself, or no longer. */
-  | { do: 'gun'; mount: number }
-  /** Buy what is offered. */
+  /** A gun on the ship, or a tile in the tray: choose that mount, or all of them, or no longer. */
+  | { do: 'gun'; mount: number | 'all' }
+  /** A line of the list: show its card, and try it on the ship. */
+  | { do: 'pick'; id: string }
+  /** Buy the ship that is looked at, or have what is picked put on her. */
   | { do: 'buy' }
-  /** Shut the label that is open. */
+  /** Shut the list, or else the label that is open. */
   | { do: 'back' }
   /** Put the refit screen away. */
   | { do: 'shut' };

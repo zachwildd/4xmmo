@@ -1,3 +1,4 @@
+import { countOf } from '../inventory.ts';
 import { driveLeft, isBroken } from './breakage.ts';
 import { def } from '../kinds.ts';
 import { approach, wrapAngle } from '../math.ts';
@@ -100,19 +101,18 @@ export function furled(d: SailsDef): Sails {
   return { rudder: 0, notch: 2, set: 0, turning: 0, fitted: standard(d) };
 }
 
-/** Why a player cannot have a part fitted to a ship, or '' if they can. `by` is the player. It may be done wherever she is, and is paid for out of the player's gold. */
+/** Why a player cannot have a part fitted to a ship, or '' if they can. `by` is the player. It may be done wherever she is, and the part comes out of the player's inventory. */
 export function partBlock(ship: Ship, slot: PartSlot, part: string, by: Player): string {
   if (ship.owner !== by.id) return 'Not your ship';
   if (ship.hull.sinking > 0) return 'She is sinking';
-  const row = partDef(slot, part);
-  if (!row) return 'There is no such part';
+  if (!partDef(slot, part)) return 'There is no such part';
   if (ship.sails.fitted[slot] === part) return 'That is fitted already';
-  if (by.gold < row.price) return 'Not enough gold';
+  if (!countOf(by.inventory, slot, part)) return 'You have none to fit';
   return '';
 }
 
 /**
- * Fit a part to her, in place of the one she has in that slot, which is given up. Anything that
+ * Fit a part to her, in place of the one she has in that slot. Anything that
  * is not a part for that slot is left out. Besides `furled`, `standardParts` and `restoreParts`,
  * this is the only place that says which parts she has. The `fit-part` command calls it, once
  * `partBlock` has nothing against it.

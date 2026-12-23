@@ -23,17 +23,22 @@ import { makeWhole, stepBreakage } from './components/breakage.ts';
 import type { SpotSort } from './components/breakage.ts';
 import { stepSails, stow } from './components/sails.ts';
 import { HOME, nearLand } from './islands.ts';
+import { emptyInventory } from './inventory.ts';
+import type { Inventory } from './inventory.ts';
 
 /** What shot can come down on. */
 export type Surface = 'hull' | 'structure' | 'land' | 'water';
 
 /** Things that happened this step, for the renderer (and later, the network) to react to. */
 type Happening =
-  | { type: 'fire'; x: number; y: number; dir: number }
+  /** A gun went off: `shot` is the kind of what it fired, and `dir` the way that went. */
+  | { type: 'fire'; x: number; y: number; dir: number; shot: KindId }
   /** Shot came down: `shot` is its kind, `surface` is what on, `dir` the way it was going. On a hull, `ship` is hers and `z` how high it struck; on a structure, `on` is its kind. */
   | { type: 'impact'; x: number; y: number; shot: KindId; surface: Surface; dir: number; ship?: number; on?: KindId; z?: number }
   /** Something on a ship is broken by a hit: told to whoever she belongs to. */
   | { type: 'broke'; x: number; y: number; what: SpotSort }
+  /** A ship ran into land or another ship hard enough to be hurt. `speed` is how fast she drove into it, in metres a second. */
+  | { type: 'collision'; x: number; y: number; ship: number; speed: number }
   | { type: 'sunk'; x: number; y: number };
 
 /** `to` names the one player an event concerns; without it, everyone in sight hears of it. */
@@ -47,6 +52,8 @@ export interface Player {
   ship: Ship;
   /** The other ships they own, each as she was when they left her. They are not in the world, and nothing happens to them there. */
   laidUp: Ship[];
+  /** The guns and parts they own that are not fitted to a ship. */
+  inventory: Inventory;
   input: PlayerInput;
   kills: number;
   /** What they have to spend. It is earned by sinking ships and lost when their ship goes down. */
@@ -156,7 +163,7 @@ export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Play
   const id = game.nextId++;
   const ship = createShip(game, kind, 0, 0, id);
   bringHome(game, ship);
-  const player: Player = { id, name, ship, laidUp: [], input: { turn: 0 }, kills: 0, gold: 0, admin: false };
+  const player: Player = { id, name, ship, laidUp: [], inventory: emptyInventory(), input: { turn: 0 }, kills: 0, gold: 0, admin: false };
   game.players.push(player);
   return player;
 }

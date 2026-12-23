@@ -54,6 +54,24 @@ export function paintShell(b: Brush, e: Flying): void {
   b.batches.putSoft(CUBE, matrix(e.pos.x - Math.cos(way) * 3, e.pos.y - Math.sin(way) * 3, high, way, [4.5, 0.12, 0.12], pitch), colour('#ffc86a'), 0.6);
 }
 
+/** Its motor burning behind it, and the smoke it leaves hanging along the way it came. */
+export function paintRocket(b: Brush, e: Flying): void {
+  const { way, pitch, high } = going(e);
+  const put = within(b, matrix(e.pos.x, e.pos.y, high, way, 1.4, pitch));
+  put(POST, '#5f6b3a', -1, 0, 0, [0.14, 1.4, 0.14], 0, -Math.PI / 2);
+  put(CONE, '#b5452c', 0.4, 0, 0, [0.3, 0.9, 0.3], 0, -Math.PI / 2);
+  put(CUBE, '#24282c', -0.9, 0, 0, [0.4, 0.05, 0.9]);
+  put(CUBE, '#24282c', -0.9, 0, 0, [0.4, 0.9, 0.05]);
+  const behind = (d: number) => [e.pos.x - Math.cos(way) * d, e.pos.y - Math.sin(way) * d] as const;
+  // The flame flickers.
+  const flame = 1 + Math.sin(b.t * 90) * 0.25;
+  b.batches.putSoft(BALL, matrix(...behind(2.4), high, way, [1.5 * flame, 0.4, 0.4], pitch), colour('#ffb950'), 0.9);
+  b.batches.putSoft(BALL, matrix(...behind(1.9), high, way, [0.7, 0.25, 0.25], pitch), colour('#fff3c4'), 0.95);
+  const speed = Math.hypot(e.motion.vx, e.motion.vy);
+  const trail = Math.min(70, e.flight.age * speed);
+  for (let d = 4; d < trail; d += 1) b.batches.putSoft(BALL, matrix(...behind(d), heightOf(e.flight, e.flight.age - d / speed) + d * 0.012, way, 0.6 + d * 0.02), colour('#dcdcd6'), 0.4 * (1 - d / trail));
+}
+
 /** Just under the water, with its track behind it. */
 export function paintTorpedo(b: Brush, e: Flying): void {
   const way = Math.atan2(e.motion.vy, e.motion.vx);

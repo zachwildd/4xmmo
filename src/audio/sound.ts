@@ -12,7 +12,7 @@ import { distanceToNearestShoreline } from '../sim/islands.ts';
 
 export type SoundId =
   | 'cannon' | 'splash' | 'hit' | 'thud' | 'sunk'
-  | 'torpedoBlast' | 'demolished' | 'sail'
+  | 'torpedoBlast' | 'rocket' | 'rocketBlast' | 'demolished' | 'sail'
   | 'click' | 'error' | 'open';
 
 /** Recordings that replace the synthesised sound of the same name, e.g. { cannon: ['/sounds/cannon1.ogg', '/sounds/cannon2.ogg'] }. */
@@ -99,6 +99,10 @@ const DEFS: Record<SoundId, Def> = {
   sunk: { reach: 500, bus: 'effects', length: 1.8, make: (v) => { noise(v, 'lowpass', 600, 80, 0.7, 1.6, 1, 0, 0.2); for (let i = 0; i < 7; i++) tone(v, 'sine', 300 + i * 50, 500 + i * 70, 0.07, 0.18, 0.25 + i * 0.17); } },
   // A torpedo going off: a deep boom felt more than heard, and a long fall of water after it. The loudest thing at sea.
   torpedoBlast: { reach: 600, bus: 'effects', length: 1.7, make: (v) => { noise(v, 'highpass', 1500, 1500, 0.7, 0.05, 0.25, 0, 0.002); tone(v, 'sine', 85, 28, 0.9, 0.55, 0, 0.004); noise(v, 'lowpass', 900, 80, 0.7, 0.8, 0.5); noise(v, 'bandpass', 700, 1800, 0.8, 1.3, 0.4, 0.3, 0.25); } },
+  // A rocket leaving: a crack, and then a hiss that rushes away.
+  rocket: { reach: 500, bus: 'effects', length: 1, make: (v) => { noise(v, 'highpass', 1800, 1800, 0.7, 0.05, 0.35, 0, 0.002); noise(v, 'bandpass', 2600, 500, 0.9, 0.95, 0.9, 0.02, 0.04); tone(v, 'sawtooth', 190, 60, 0.5, 0.12, 0.02, 0.03); } },
+  // A rocket going off: sharper and shorter than a torpedo, with bits of ship coming down after it.
+  rocketBlast: { reach: 550, bus: 'effects', length: 1.1, make: (v) => { noise(v, 'highpass', 2200, 1200, 0.7, 0.07, 0.4, 0, 0.002); tone(v, 'sine', 130, 34, 0.55, 0.4, 0, 0.003); noise(v, 'lowpass', 1600, 120, 0.7, 0.55, 0.36); for (let i = 0; i < 5; i++) knock(v, 340 - i * 35, 0.16, 0.35 + i * 0.13); } },
   demolished: { reach: 150, bus: 'effects', length: 0.5, make: (v) => { noise(v, 'lowpass', 800, 150, 0.7, 0.4, 0.5); tone(v, 'triangle', 392, 392, 0.14, 0.22); tone(v, 'triangle', 294, 294, 0.2, 0.22, 0.12); } },
   sail: { reach: 0, bus: 'effects', length: 0.35, make: (v) => noise(v, 'bandpass', 400, 900, 0.8, 0.3, 0.9, 0, 0.08) },
   click: { reach: 0, bus: 'interface', length: 0.05, make: (v) => tone(v, 'sine', 1200, 1200, 0.03, 0.15, 0, 0.002) },
@@ -107,15 +111,25 @@ const DEFS: Record<SoundId, Def> = {
 };
 
 /** Which sound an event makes, and whether it happens at a place in the world. */
-const EVENT_SOUND: Record<Exclude<GameEvent['type'], 'impact'>, SoundId> = {
-  fire: 'cannon', sunk: 'sunk',
-  broke: 'demolished',
+const EVENT_SOUND: Record<Exclude<GameEvent['type'], 'impact' | 'fire'>, SoundId> = {
+  sunk: 'sunk',
+  broke: 'demolished', collision: 'hit',
 };
 
 /** The sound of shot coming down on each sort of thing. */
 const IMPACT_SOUND: Record<Surface, SoundId> = { hull: 'hit', structure: 'thud', land: 'thud', water: 'splash' };
 /** The same for a torpedo, which goes off against anything but the end of its run. */
 const TORPEDO_SOUND: Record<Surface, SoundId> = { hull: 'torpedoBlast', structure: 'torpedoBlast', land: 'torpedoBlast', water: 'splash' };
+
+/** The same for a rocket, which goes off on whatever it comes down on. */
+const ROCKET_SOUND: Record<Surface, SoundId> = { hull: 'rocketBlast', structure: 'rocketBlast', land: 'rocketBlast', water: 'rocketBlast' };
+
+/** The sound a thing that happened makes. */
+function soundOf(e: GameEvent): SoundId {
+  if (e.type === 'fire') return e.shot === 'rocket' ? 'rocket' : 'cannon';
+  if (e.type === 'impact') return (e.shot === 'torpedo' ? TORPEDO_SOUND : e.shot === 'rocket' ? ROCKET_SOUND : IMPACT_SOUND)[e.surface];
+  return EVENT_SOUND[e.type];
+}
 
 /** No more than this many sounds at once; beyond it, new ones are dropped rather than piling up. */
 const MAX_VOICES = 24;
@@ -241,8 +255,7 @@ export class Sound {
 
   /** The sound of something that happened in the world. */
   event(e: GameEvent, ears: { x: number; y: number }): void {
-    const id = e.type === 'impact' ? (e.shot === 'torpedo' ? TORPEDO_SOUND : IMPACT_SOUND)[e.surface] : EVENT_SOUND[e.type];
-    this.play(id, 'x' in e ? e : undefined, ears);
+    this.play(soundOf(e), 'x' in e ? e : undefined, ears);
   }
 
   /** The sounds that are always there: open sea, the hull through the water, surf on a shore. Call every frame. */

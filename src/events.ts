@@ -26,6 +26,7 @@ export type Press =
  * down: waking the sound, and stopping the browser's own answer to a key or click.
  * The right button turns the camera while it is dragged, and does nothing else. `page` is the
  * refit screen: its buttons say what they do, and a drag anywhere else on it turns the ship there.
+ * So does one that starts on a gun, which is only pressed if the mouse comes up where it went down.
  */
 export function listen(canvas: HTMLCanvasElement, page: HTMLElement, queue: Press[], sound: Sound): void {
   const mouse = (e: MouseEvent): Press => {
@@ -43,6 +44,8 @@ export function listen(canvas: HTMLCanvasElement, page: HTMLElement, queue: Pres
   let turning = false;
   /** How far the mouse has moved since a button went down on the refit screen, or null if none did. */
   let dragged: number | null = null;
+  /** The gun on the ship there that the button went down on. */
+  let held: ButtonPress | null = null;
   window.addEventListener('mousemove', (e) => {
     queue.push(mouse(e));
     if (turning) queue.push({ on: 'turn', dx: e.movementX, dy: e.movementY });
@@ -60,15 +63,17 @@ export function listen(canvas: HTMLCanvasElement, page: HTMLElement, queue: Pres
     // A button that was clicked must not keep the keyboard: Enter would press it again.
     e.preventDefault();
     const button = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-press]');
-    if (!button) {
-      turning = e.target instanceof HTMLCanvasElement;
+    const gun = button?.closest('.marks') ? button : null;
+    if (!button || gun) {
+      turning = gun !== null || e.target instanceof HTMLCanvasElement;
+      held = gun && (JSON.parse(gun.dataset.press!) as ButtonPress);
       dragged = turning ? 0 : null;
     } else if (e.button === 0 && !button.disabled) queue.push({ on: 'button', press: JSON.parse(button.dataset.press!) as ButtonPress });
   });
   window.addEventListener('mouseup', (e) => {
     if (e.button === 2 || dragged !== null) turning = false;
-    // A click on the sea round the ship there, which is not a drag, shuts what is open.
-    if (e.button === 0 && dragged !== null && dragged < 4) queue.push({ on: 'button', press: { do: 'back' } });
+    // A click on the sea round the ship there, which is not a drag, shuts what is open. One on a gun chooses it.
+    if (e.button === 0 && dragged !== null && dragged < 4) queue.push({ on: 'button', press: held ?? { do: 'back' } });
     dragged = null;
   });
   window.addEventListener('blur', () => {

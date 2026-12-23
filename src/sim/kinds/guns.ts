@@ -1,4 +1,4 @@
-import type { Mount, MountType } from '../components/guns.ts';
+import type { Lot, Mount, MountType } from '../components/guns.ts';
 import type { KindDef } from '../kinds.ts';
 
 // Guns, and what they fire: every number of a ship's guns, her torpedo tubes, their shot and
@@ -33,6 +33,12 @@ export const AMMO = {
     family: 'shell',
     cannonball: { damage: 18, hole: 1.2 },
   },
+  /** What an RPG fires. It takes less off a hull than a torpedo and wrecks far more of the ship: its hole is the biggest there is, and it breaks nearly anything within about twice that of where it strikes, on the side it hits. It flies as a cannonball does, and has a painter of its own. */
+  rocket: {
+    name: 'Rocket',
+    family: 'rocket',
+    cannonball: { damage: 45, hole: 3.6 },
+  },
   /** What a torpedo tube launches. It runs through the water, where the others fly. */
   torpedo: {
     name: 'Torpedo',
@@ -49,6 +55,8 @@ export interface GunDef {
   name: string;
   /** Which sort of gun it is. It goes only on a mount of the same sort. */
   type: MountType;
+  /** Which lot it is fired with. Left out for one that goes with the rest of its sort: a tube with her tubes, and anything else with her guns. */
+  lot?: Lot;
   /** How big it is. It goes only on a mount that takes a gun this big or bigger. */
   size: GunSize;
   /** How long it is, in metres from the place it turns about on its mount to its muzzle. */
@@ -93,6 +101,9 @@ const TURRET_SWING = 1.5;
  * A deck gun is a steel ship's gun, in a gunhouse that goes only on a mount for a turret. It
  * throws a shell faster, further and straighter than any cannon and loads in half the time. The
  * twin has two barrels and fires both at once, and takes a little longer to load.
+ *
+ * An RPG stands on a mount for a cannon, and is fired by an order of its own. It is for crippling a ship and not for sinking her: one
+ * rocket breaks most of what it lands near. It throws less far than any cannon and is long in loading.
  */
 export const GUNS = {
   'light-cannon': { name: 'Iron light cannon', type: 'gun', size: 1, length: 1.5, price: 50, upgradeTo: 'bronze-light-cannon', power: 1, reload: 4, speed: SPEED, range: 170, spread: 0.035, shot: 'light-cannonball' },
@@ -103,6 +114,7 @@ export const GUNS = {
   'bronze-heavy-cannon': { name: 'Bronze heavy cannon', type: 'gun', size: 3, length: 2.5, price: 400, power: 1.25, reload: 7.6, speed: SPEED, range: 285, spread: 0.035, shot: 'heavy-cannonball' },
   'deck-gun': { name: '4-inch gun', type: 'turret', size: 2, length: 3, price: 300, upgradeTo: 'twin-deck-gun', power: 1, reload: 3, speed: 260, range: 320, swing: TURRET_SWING, spread: 0.02, shot: 'shell' },
   'twin-deck-gun': { name: 'Twin 4-inch gun', type: 'turret', size: 2, length: 3, barrels: 2, price: 700, power: 1, reload: 3.5, speed: 260, range: 320, swing: TURRET_SWING, spread: 0.02, shot: 'shell' },
+  rpg: { name: 'RPG', type: 'gun', lot: 'rpg', size: 2, length: 2, price: 500, power: 1, reload: 16, speed: 90, range: 150, spread: 0.02, shot: 'rocket' },
   'torpedo-tube': { name: 'Torpedo tube', type: 'tube', size: 2, length: 3, price: 300, power: 1, reload: 20, speed: 25, range: 400, spread: 0.01, shot: 'torpedo' },
 } satisfies Record<string, GunDef>;
 

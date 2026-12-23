@@ -1,9 +1,9 @@
-import { chooseFiring, openMenu, showRefit, shutTopic } from './actions.ts';
+import { chooseFiring, goBack, openMenu, showRefit } from './actions.ts';
 import { step } from './outputs.ts';
 import type { Output, Step } from './outputs.ts';
-import type { Firing, State } from './state.ts';
+import type { State } from './state.ts';
 import { SAIL_NOTCHES } from './sim/components/sails.ts';
-import { pointerWorld, tubeFitted } from './view.ts';
+import { pointerWorld, secondaries } from './view.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
 
@@ -24,19 +24,19 @@ export function offer(s: State, take: (layer: Layer) => Step | null | undefined)
   return step(s);
 }
 
-/** The number keys choose which of her guns a click fires. */
-const FIRING_KEYS: Record<string, Firing> = { Digit1: 'gun', Digit2: 'tube' };
+/** The number keys choose what a click fires: 1 is her guns, and 2 her secondary weapon, or the next of them if one is chosen already. */
+const FIRING_KEYS = ['Digit1', 'Digit2'];
 
-// With the refit screen up, Escape shuts the label that is open, then goes back to the menu of
+// With the refit screen up, Escape shuts the list and then the label that is open, then goes back to the menu of
 // ships, and then puts the screen away, which R does at once. She can still be steered and her sails
 // set behind it, but nothing is fired, since where it would go cannot be seen.
 const refitLayer: Layer = {
   active: (s) => s.refit !== null,
   key(s, code) {
-    if (code === 'Space' || FIRING_KEYS[code]) return step(s);
+    if (code === 'Space' || FIRING_KEYS.includes(code)) return step(s);
     if (code !== 'KeyR' && code !== 'Escape') return null;
     const { topic, menu } = s.refit!;
-    const next = code === 'KeyR' || menu ? showRefit(s, false) : topic ? shutTopic(s) : openMenu(s);
+    const next = code === 'KeyR' || menu ? showRefit(s, false) : topic ? goBack(s) : openMenu(s);
     return step(next, { play: 'click' });
   },
   click: (s) => step(s),
@@ -49,17 +49,20 @@ function sail(s: State, d: 1 | -1): Step {
   return step(s, ...heard, { send: { c: 'sail', d } });
 }
 
-// A click fires at the point under the mouse, from every gun of the sort chosen
-// that is loaded and can bear on it: 1 is her guns and 2 her torpedo tubes.
-// R opens the refit screen, where her guns and the ship herself are changed. Space launches her torpedoes at the same
-// point whichever is chosen, and does nothing on a ship with no tube fitted.
+// A click fires at the point under the mouse, from every gun of the lot chosen
+// that is loaded and can bear on it. 1 chooses her guns. 2 chooses her secondary weapon, her
+// torpedoes or her RPGs, and pressed again goes on to the next if she has more than one. This is
+// how War Thunder does it: one button fires whichever weapon is selected.
+// R opens the refit screen, where her guns and the ship herself are changed. Space fires her secondary weapon at the same
+// point without choosing it, and does nothing on a ship that has none. With more than one, it is the one that is chosen, or else the first.
 const sailingLayer: Layer = {
   active: () => true,
   key(s, code) {
-    const firing = FIRING_KEYS[code];
-    if (firing) {
-      const can = firing === 'gun' || tubeFitted(s);
-      return step(can ? chooseFiring(s, firing) : s, { play: can ? 'click' : 'error' });
+    if (FIRING_KEYS.includes(code)) {
+      const others = secondaries(s);
+      // Her guns are not among the others, so from them this is the first.
+      const firing = code === 'Digit1' ? 'gun' : others[(others.indexOf(s.firing) + 1) % others.length];
+      return step(firing ? chooseFiring(s, firing) : s, { play: firing ? 'click' : 'error' });
     }
     switch (code) {
       case 'KeyW':
@@ -69,9 +72,10 @@ const sailingLayer: Layer = {
       case 'ArrowDown':
         return sail(s, -1);
       case 'Space': {
-        if (!tubeFitted(s)) return null;
+        const others = secondaries(s);
+        if (!others.length) return null;
         const { x, y } = pointerWorld(s);
-        return step(s, { send: { c: 'fire', x, y, type: 'tube' } });
+        return step(s, { send: { c: 'fire', x, y, type: others.includes(s.firing) ? s.firing : others[0] } });
       }
       case 'KeyR': {
         const opened = showRefit(s, true);
@@ -83,7 +87,7 @@ const sailingLayer: Layer = {
   },
   click(s) {
     const { x, y } = pointerWorld(s);
-    return step(s, { send: s.firing === 'tube' ? { c: 'fire', x, y, type: 'tube' } : { c: 'fire', x, y } });
+    return step(s, { send: s.firing === 'gun' ? { c: 'fire', x, y } : { c: 'fire', x, y, type: s.firing } });
   },
 };
 

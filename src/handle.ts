@@ -1,4 +1,4 @@
-import { awaitPrize, chooseGun, keyDown, keyUp, lookAt, moveMouse, openMenu, openTopic, releaseKeys, say, setMuted, showRefit, shutTopic, turnCamera, turnShip, zoomBy } from './actions.ts';
+import { awaitPrize, chooseGun, goBack, isBuying, keyDown, keyUp, lookAt, moveMouse, openMenu, openTopic, pick, releaseKeys, say, setMuted, showRefit, turnCamera, turnShip, zoomBy } from './actions.ts';
 import type { ButtonPress } from './buttons.ts';
 import type { Press } from './events.ts';
 import { offer } from './layers.ts';
@@ -59,14 +59,18 @@ function pressButton(s: State, press: ButtonPress): Step {
       return step(openTopic(s, press.topic), { play: 'click' });
     case 'gun':
       return step(chooseGun(s, press.mount), { play: 'click' });
+    case 'pick':
+      return step(pick(s, press.id), { play: 'click' });
     case 'back':
-      return s.refit?.topic ? step(shutTopic(s), { play: 'click' }) : step(s);
+      return s.refit?.topic ? step(goBack(s), { play: 'click' }) : step(s);
     case 'shut':
       return step(showRefit(s, false), { play: 'click' });
     case 'buy': {
+      if (isBuying(s)) return step(s);
       const card = offered(s);
-      if (!card || card.price === null || card.price > s.me.gold) return step(s, { play: 'error' });
-      return step(awaitPrize(s, card), { play: 'click' }, ...card.commands.map((send) => ({ send })));
+      if (!card || card.price > s.me.gold) return step(s, { play: 'error' });
+      // One that is owned already is only fitted. It is not shown as something new.
+      return step(card.price ? awaitPrize(s, card) : s, { play: 'click' }, ...card.commands.map((send) => ({ send })));
     }
   }
 }

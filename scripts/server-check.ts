@@ -9,6 +9,7 @@ import type { World } from '../src/sim/game.ts';
 import { earn, playerById, stepGame } from '../src/sim/game.ts';
 import { restoreGuns } from '../src/sim/components/guns.ts';
 import { def } from '../src/sim/kinds.ts';
+import { putIn } from '../src/sim/inventory.ts';
 import { seenBy } from './solo.ts';
 import type { Viewpoint } from './solo.ts';
 import { HOME } from '../src/sim/islands.ts';
@@ -97,6 +98,7 @@ const b = await connect('Bart');
   a.cmd({ c: 'fit', ship: hers, mount: 2, gun: 'heavy-cannon' });
   a.cmd({ c: 'fit', ship: hers, mount: 2, gun: 'constructor' });
   a.cmd({ c: 'fit', ship: hers, mount: 99, gun: 'light-cannon' });
+  a.cmd({ c: 'buy', sort: 'gun', item: 'light-cannon', n: 1 });
   a.cmd({ c: 'fit', ship: hers, mount: 0, gun: 'light-cannon' });
   await sleep(300);
   const mine = a.game().player.guns.mounts.map((gun) => gun.gun).join(' ');
@@ -114,6 +116,8 @@ const b = await connect('Bart');
   b.cmd({ c: 'fit-part', ship: hers, slot: 'cloth', part: 'fine' });
   a.cmd({ c: 'fit-part', ship: hers, slot: 'cloth', part: 'balanced' });
   a.cmd({ c: 'fit-part', ship: hers, slot: 'constructor', part: 'fine' });
+  a.cmd({ c: 'buy', sort: 'rudder', item: 'balanced', n: 1 });
+  a.cmd({ c: 'buy', sort: 'cloth', item: 'fine', n: 1 });
   a.cmd({ c: 'fit-part', ship: hers, slot: 'rudder', part: 'balanced' });
   a.cmd({ c: 'fit-part', ship: hers, slot: 'cloth', part: 'fine' });
   await sleep(300);
@@ -143,6 +147,7 @@ const b = await connect('Bart');
   // The brig is laid up: Cass is told of her, can have her bettered, and has her still after signing in again. Bart is told nothing.
   const laidUp = () => c.game().local.laidUp;
   earn(cass, 150);
+  c.cmd({ c: 'buy', sort: 'cloth', item: 'fine', n: 1 });
   c.cmd({ c: 'fit-part', ship: laidUp()[0]?.id ?? 0, slot: 'cloth', part: 'fine' });
   await sleep(300);
   const [brig] = laidUp();
@@ -226,6 +231,12 @@ const b = await connect('Bart');
   await sleep(200);
   const hisView = b.game().players.find((p) => p.name === 'Anne')?.gold;
   check('a player\'s gold arrives in their snapshot, and in everyone else\'s', a.game().local.gold === 150 && hisView === 150, `Anne sees ${a.game().local.gold} gold; Bart sees her with ${hisView}`);
+  // She has an RPG in her inventory, which she is told of and nobody else is.
+  putIn(anne.inventory, 'gun', 'rpg');
+  await sleep(200);
+  const hers = a.game().local.inventory.gun.rpg;
+  const his = b.game().players.find((p) => p.name === 'Anne')!.inventory.gun.rpg;
+  check('a player is told what is in their own inventory, and nobody else is', hers === 1 && his === undefined, `Anne sees ${hers} RPG; Bart sees her with ${his ?? 'none'}`);
   // One mount is left empty, and a bronze gun stands on another.
   restoreGuns(anne.ship.guns, def(anne.ship, 'guns'), ['light-cannon', null, 'bronze-light-cannon']);
   anne.ship.health.hp = 63;
@@ -247,6 +258,7 @@ const b = await connect('Bart');
   check('but her gold is not saved: a restart is a new match', g2.local.gold === 0 && server.game.players[0].gold === 0, `${g2.local.gold} gold after the restart`);
   const guns = g2.player.guns.mounts.map((gun) => gun.gun ?? 'empty').join(' ');
   check('and her guns are on their mounts, and an empty mount is still empty', guns === 'light-cannon empty bronze-light-cannon cannon cannon cannon cannon cannon', guns);
+  check('and her inventory is as it was', g2.local.inventory.gun.rpg === 1 && server.game.players[0].inventory.gun.rpg === 1, JSON.stringify(g2.local.inventory));
   check('and the rudder she had fitted is still fitted', JSON.stringify(g2.player.sails.fitted) === '{"cloth":"canvas","rudder":"balanced"}', JSON.stringify(g2.player.sails.fitted));
 
   // Signing in twice: the newer connection takes over.

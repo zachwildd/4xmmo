@@ -1,8 +1,9 @@
 import { gunsToward } from '../sim/components/guns.ts';
+import type { Lot } from '../sim/components/guns.ts';
 import { SAIL_NOTCHES } from '../sim/components/sails.ts';
 import { def } from '../sim/kinds.ts';
-import type { Firing, State } from '../state.ts';
-import { pointerWorld, tubeFitted } from '../view.ts';
+import type { State } from '../state.ts';
+import { pointerWorld, secondaries } from '../view.ts';
 
 // The strip along the bottom of the screen: which of her guns a click fires and how many are
 // loaded, what is left of her hull, and her sails. How it looks is in hud.css.
@@ -12,19 +13,22 @@ const LOW = 0.35;
 
 const percent = (share: number) => `${Math.round(Math.max(0, Math.min(1, share)) * 50) * 2}%`;
 
+const LOT_NAMES: Record<Lot, string> = { gun: 'Guns', tube: 'Torpedoes', rpg: 'RPG' };
+
 /** One lot of guns: its key, its name, and a dot for each gun on the side the cursor is, filled if it is loaded. */
-function slot(s: State, type: Firing, key: string, name: string): string {
+function slot(s: State, lot: Lot, key: string): string {
   const { x, y } = pointerWorld(s);
-  const pips = gunsToward(s.me.ship, x, y, type).map((g) => `<span class="pip${g.loaded >= 1 ? ' ready' : ''}"></span>`);
-  return `<div class="slot${s.firing === type ? ' chosen' : ''}">${key}${name}<span class="pips">${pips.join('')}</span></div>`;
+  const pips = gunsToward(s.me.ship, x, y, lot).map((g) => `<span class="pip${g.loaded >= 1 ? ' ready' : ''}"></span>`);
+  return `<div class="slot${s.firing === lot ? ' chosen' : ''}">${key}${LOT_NAMES[lot]}<span class="pips">${pips.join('')}</span></div>`;
 }
 
 /** What the strip reads now, as HTML. Empty while she is sinking. */
 export function stripFor(s: State): string {
   const { ship } = s.me;
   if (ship.hull.sinking > 0) return '';
+  const others = secondaries(s);
   // The keys are only worth showing where there is a choice.
-  const guns = tubeFitted(s) ? slot(s, 'gun', '1 ', 'Guns') + slot(s, 'tube', '2 ', 'Torpedoes') : slot(s, 'gun', '', 'Guns');
+  const guns = others.length ? slot(s, 'gun', '1 ') + others.map((lot) => slot(s, lot, '2 ')).join('') : slot(s, 'gun', '');
   const left = ship.health.hp / def(ship, 'health').max;
   const sails = Array.from({ length: SAIL_NOTCHES }, (_, i) =>
     `<span class="sail${i < ship.sails.notch ? ' ordered' : ''}"><i style="height:${percent(ship.sails.set * SAIL_NOTCHES - i)}"></i></span>`);
