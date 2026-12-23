@@ -15,7 +15,7 @@ import { realistic, realisticLook } from './realistic.ts';
 // measurements began as those of her drawing in docs/research/ship-art/test-page.html, and she has
 // since lost her oars and the frame they rested on: metres, bow
 // toward +x, starboard toward +z, and the water at y = 0. The sea, the sky and the camera are the game's.
-// The address can set the view, for taking pictures: ?turn=-1.5&tilt=0.5&zoom=7&better&slots&fleet&plain&plaindeck&look=realistic
+// The address can set the view, for taking pictures: ?turn=-1.5&tilt=0.5&zoom=7&better&slots&fleet&flat&plain&plaindeck&look=realistic
 
 const RED = '#a92f27';
 const OCHRE = '#cfa548';
@@ -287,6 +287,7 @@ function stern(g: THREE.Object3D): void {
   box(cabin, OCHRE, 8, 1.6, 5, 0, 0, 0);
   for (const s of [1, -1]) for (let i = 0; i < 9; i++) add(cabin, new THREE.BoxGeometry(0.5, 0.6, 0.1), GLOW, -3.5 + i * 0.87, 1, s * 2.52);
   const roof = add(cabin, new THREE.CylinderGeometry(2.6, 2.6, 8.3, 12, 1, false, 0, Math.PI), paint(SLATE), 0, 1.6, 0);
+  roof.userData.metal = true;
   roof.rotation.z = Math.PI / 2;
   roof.scale.x = 0.62;
   g.add(cabin);
@@ -336,11 +337,19 @@ const PLANKS = 16;
 /** How bright the picture is on the whole, so that her colours can be brought back up to what they were. */
 const BRIGHT = 0.8;
 
-/** A picture of planks in greys, which darkens whatever colour it is laid over. It is drawn here, and meets itself at every edge. */
-function plankPicture(): THREE.Texture {
+/** What the planks are drawn as: `shade` in greys, which darkens whatever colour it is laid over; `bumps`, which way each spot faces; and `shine`, how dull it is in green and how much of a metal in blue. */
+interface PlankPictures { shade: THREE.Texture; bumps: THREE.Texture; shine: THREE.Texture }
+
+/** The pictures of planks. They are drawn here, line up with each other, and meet themselves at every edge. */
+function plankPictures(): PlankPictures {
   const c = document.createElement('canvas');
   [c.width, c.height] = [1024, 1024];
   const p = c.getContext('2d')!;
+  // How high each spot stands, in greys, from which the bumps are worked out.
+  const h = document.createElement('canvas');
+  const o = document.createElement('canvas');
+  h.width = h.height = o.width = o.height = c.width;
+  const [rise, shine] = [h.getContext('2d', { willReadFrequently: true })!, o.getContext('2d')!];
   const any = seeded(1690);
   const grey = (v: number, a = 1) => `rgba(${v},${v},${v},${a})`;
   const high = c.height / PLANKS;
@@ -350,25 +359,56 @@ function plankPicture(): THREE.Texture {
     const start = any() * 512;
     for (const [from, long] of [[start, 512], [start + 512, 512]]) {
       const tone = 188 + any() * 44;
-      for (const x of [from, from - c.width]) { p.fillStyle = grey(tone); p.fillRect(x, y, long, high); }
+      for (const x of [from, from - c.width]) { p.fillStyle = grey(tone); p.fillRect(x, y, long, high);
+        // Each plank stands a little higher or lower than the next, with its long edges rounded, and is its own dullness.
+        for (let e = 0; e < 9; e++) { rise.fillStyle = grey(tone - 80 + e * 8); rise.fillRect(x, y + e, long, high - 2 * e); }
+        shine.fillStyle = `rgb(0,${Math.round(110 + (232 - tone) * 2)},0)`; shine.fillRect(x, y, long, high);
+      }
       for (let n = 0; n < 16; n++) {
         const [gx, gy, gl, dark, thick] = [from + any() * 400, y + 4 + any() * (high - 8), 60 + any() * 200, any() < 0.7, 1 + any() * 2];
         p.fillStyle = grey(dark ? 90 : 255, 0.1 + any() * 0.14);
-        for (const x of [gx, gx - c.width]) p.fillRect(x, gy, Math.min(gl, from + long - gx), thick);
+        for (const x of [gx, gx - c.width]) { p.fillRect(x, gy, Math.min(gl, from + long - gx), thick); if (dark) { rise.fillStyle = grey(0, 0.12); rise.fillRect(x, gy, Math.min(gl, from + long - gx), thick); } }
       }
       for (const x of [from, from - c.width]) {
         p.fillStyle = grey(70, 0.8);
         p.fillRect(x, y, 3, high);
-        for (const nx of [10, long - 14]) for (const ny of [0.28, 0.72]) p.fillRect(x + nx, y + ny * high, 5, 5);
+        rise.fillStyle = grey(20); rise.fillRect(x, y, 4, high);
+        for (const nx of [10, long - 14]) for (const ny of [0.28, 0.72]) {
+          p.fillRect(x + nx, y + ny * high, 5, 5);
+          rise.fillStyle = grey(255); rise.fillRect(x + nx, y + ny * high, 5, 5);
+          shine.fillStyle = 'rgb(0,90,255)'; shine.fillRect(x + nx, y + ny * high, 5, 5);
+        }
       }
     }
     p.fillStyle = grey(60, 0.85);
     p.fillRect(0, y, c.width, 5);
   }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
-  return t;
+  const texture = (from: HTMLCanvasElement) => {
+    const t = new THREE.CanvasTexture(from);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+    return t;
+  };
+  return { shade: texture(c), bumps: texture(facing(rise)), shine: texture(o) };
+}
+
+/** Which way each spot of a picture of heights faces, written as the colours of a normal map. */
+function facing(heights: CanvasRenderingContext2D): HTMLCanvasElement {
+  const n = heights.canvas.width;
+  const from = heights.getImageData(0, 0, n, n).data;
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  const p = c.getContext('2d')!;
+  const to = p.createImageData(n, n);
+  const high = (x: number, y: number) => from[(((y + n) % n) * n + ((x + n) % n)) * 4] / 255;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    // A canvas is counted down from its top, and a normal map up from its foot.
+    const [dx, dy] = [(high(x - 1, y) - high(x + 1, y)) * 4, (high(x, y + 1) - high(x, y - 1)) * 4];
+    const long = Math.hypot(dx, dy, 1);
+    to.data.set([(dx / long) * 127.5 + 127.5, (dy / long) * 127.5 + 127.5, (1 / long) * 127.5 + 127.5, 255], (y * n + x) * 4);
+  }
+  p.putImageData(to, 0, 0);
+  return c;
 }
 
 /** Mark a mesh as made of planks. `sheer` is the height, at each place along her, of the line they run beside. */
@@ -378,11 +418,15 @@ function planked(m: THREE.Mesh, sheer: (x: number) => number): void {
 
 const PLAIN = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
 const PLANKED = PLAIN.clone();
-PLANKED.map = plankPicture();
+const PICTURES = plankPictures();
+PLANKED.map = PICTURES.shade;
 PLANKED.color.setScalar(1 / BRIGHT);
+/** The same planks with bumps, dull and shiny places, and nails of iron. */
+const BUMPY = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, map: PICTURES.shade, normalMap: PICTURES.bumps, roughnessMap: PICTURES.shine, metalnessMap: PICTURES.shine, metalness: 1 });
+BUMPY.color.setScalar(1 / BRIGHT);
 
 /** Lay planks on every mesh marked for them: on what stands up if `sides`, and on what is flat enough to walk on if `decks`. */
-function layPlanks(g: THREE.Object3D, sides: boolean, decks: boolean): void {
+function layPlanks(g: THREE.Object3D, sides: boolean, decks: boolean, maps: boolean): void {
   g.traverse((o) => {
     const sheer = o.userData.sheer as ((x: number) => number) | undefined;
     if (!sheer) return;
@@ -408,11 +452,11 @@ function layPlanks(g: THREE.Object3D, sides: boolean, decks: boolean): void {
       return all;
     }, []);
     m.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    m.material = [PLAIN, PLANKED];
+    m.material = [PLAIN, maps ? BUMPY : PLANKED];
   });
 }
 
-function galleass(better: boolean, slots: boolean, wood: boolean, deckWood: boolean): THREE.Group {
+function galleass(better: boolean, slots: boolean, wood: boolean, deckWood: boolean, maps: boolean): THREE.Group {
   const g = new THREE.Group();
   hull(g);
   waist(g);
@@ -421,7 +465,7 @@ function galleass(better: boolean, slots: boolean, wood: boolean, deckWood: bool
   stern(g);
   batteries(g, better, slots);
   for (const mast of MASTS) lateen(g, mast);
-  if (wood || deckWood) layPlanks(g, wood, deckWood);
+  if (wood || deckWood) layPlanks(g, wood, deckWood, maps);
   return g;
 }
 
@@ -439,6 +483,8 @@ const slots = document.querySelector<HTMLInputElement>('#slots')!;
 const fleet = document.querySelector<HTMLInputElement>('#fleet')!;
 const wood = document.querySelector<HTMLInputElement>('#wood')!;
 const deckWood = document.querySelector<HTMLInputElement>('#deckwood')!;
+const maps = document.querySelector<HTMLInputElement>('#maps')!;
+maps.checked = !query.has('flat');
 wood.checked = !query.has('plain');
 deckWood.checked = !query.has('plaindeck');
 better.checked = query.has('better');
@@ -465,7 +511,12 @@ scene.add(sun, soft, sky.group, sea.mesh);
 
 /** The same ship twice, bow to stern: in the style of the game, and in a realistic one. `both` is the middle of the two. */
 const PLACES = { both: 0, game: -40, realistic: 40 };
-const realLook = realisticLook(renderer, light);
+const looks = new Map<boolean, ReturnType<typeof realisticLook>>();
+/** What the realistic one is made of, with its maps or without, made the first time it is asked for. */
+function realLook(maps: boolean): ReturnType<typeof realisticLook> {
+  if (!looks.has(maps)) looks.set(maps, realisticLook(renderer, light, maps));
+  return looks.get(maps)!;
+}
 const look = document.querySelector<HTMLSelectElement>('#look')!;
 look.value = query.get('look') ?? 'both';
 const lookAt = () => { cam = { ...cam, x: PLACES[look.value as keyof typeof PLACES] ?? 0 }; };
@@ -476,8 +527,8 @@ let shown = new THREE.Group();
 function build(): void {
   scene.remove(shown);
   shown = new THREE.Group();
-  const plain = galleass(better.checked, slots.checked, wood.checked, deckWood.checked);
-  const real = realistic(galleass(better.checked, slots.checked, false, false), realLook);
+  const plain = galleass(better.checked, slots.checked, wood.checked, deckWood.checked, maps.checked);
+  const real = realistic(galleass(better.checked, slots.checked, false, false, false), realLook(maps.checked));
   plain.position.x = PLACES.game;
   real.position.x = PLACES.realistic;
   shown.add(plain, real);
@@ -485,7 +536,7 @@ function build(): void {
   if (fleet.checked) (['destroyer', 'galleon', 'reaver', 'brig', 'sloop'] as ShipId[]).forEach((id, i) => { const ship = buildShip(id); ship.position.set([-128, -70, 66, 108, 142][i], 0, -85); shown.add(ship); });
   scene.add(shown);
 }
-wood.onchange = deckWood.onchange = better.onchange = slots.onchange = fleet.onchange = build;
+maps.onchange = wood.onchange = deckWood.onchange = better.onchange = slots.onchange = fleet.onchange = build;
 document.querySelector<HTMLButtonElement>('#reset')!.onclick = () => { cam = { ...START }; lookAt(); };
 canvas.onpointerdown = (e) => canvas.setPointerCapture(e.pointerId);
 canvas.onpointermove = (e) => { if (e.buttons) cam = { ...cam, turn: cam.turn + e.movementX * 0.006, tilt: Math.min(TILT_MAX, Math.max(TILT_MIN, cam.tilt + e.movementY * 0.005)) }; };
