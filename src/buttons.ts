@@ -13,7 +13,7 @@ export type ButtonPress =
   | { do: 'look'; kind: KindId | null }
   /** A label on the ship: open it. */
   | { do: 'open'; topic: TopicKey }
-  /** A gun's dot: choose that gun by itself, or no longer. */
+  /** A gun's tile in the tray: choose that gun by itself, or no longer. */
   | { do: 'gun'; mount: number }
   /** Buy what is offered. With `instead`, it is that one of the guns the chosen one could be changed for, counting from 0. */
   | { do: 'buy'; instead?: number }

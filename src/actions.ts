@@ -54,7 +54,7 @@ export function closeStale(s: State): State {
   if (looking === s.me.ship.kind) return lookAt(next, null);
   const open = topicOpen(s);
   if (topic && !open) return shutTopic(next);
-  return gun !== null && !open?.dots.some((d) => d.mount === gun) ? refit(next, { gun: null }) : next;
+  return gun !== null && !open?.slots.some((slot) => slot.mount === gun) ? refit(next, { gun: null }) : next;
 }
 
 /** Put up a message for each thing that has just happened and is worth one, and take down those that have had their time. */
@@ -116,9 +116,9 @@ export function openTopic(s: State, topic: TopicKey): State {
 
 /** Choose one gun of the open label by itself and turn her to show it, or no longer if it was chosen. */
 export function chooseGun(s: State, mount: number): State {
-  const dot = topicOpen(s)?.dots.find((d) => d.mount === mount);
-  if (!dot || s.refit!.gun === mount) return refit(s, { gun: null });
-  return refit(s, { gun: mount, turn: facing(s, dot.at[0], dot.at[1]) });
+  const slot = topicOpen(s)?.slots.find((one) => one.mount === mount);
+  if (!slot || s.refit!.gun === mount) return refit(s, { gun: null });
+  return refit(s, { gun: mount, turn: facing(s, slot.at[0], slot.at[1]) });
 }
 
 /** Shut the label that is open. */

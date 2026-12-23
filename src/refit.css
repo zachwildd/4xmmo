@@ -70,7 +70,7 @@
 }
 
 /* The foot of the page. With nothing chosen it is only her name and her hull. */
-.refit .foot { position: absolute; left: 0; right: 0; bottom: 22px; display: grid; justify-items: center; pointer-events: none; }
+.refit .foot { position: absolute; left: 0; right: 0; bottom: 22px; display: grid; justify-items: center; gap: 16px; pointer-events: none; }
 .refit .foot > * { pointer-events: auto; }
 .name-plate { text-align: center; font: 700 38px/1 var(--display); color: var(--paper); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8); }
 .name-plate small { display: block; margin-top: 4px; font: 600 var(--size)/1 system-ui, sans-serif; }
@@ -86,16 +86,6 @@
 .board .facts { display: flex; gap: 20px; white-space: nowrap; }
 .board .better b { color: var(--gain); }
 .board .worse b { color: var(--loss); }
-.board .close { position: absolute; right: -14px; top: -14px; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--brass); background: var(--wood-dark); color: var(--paper); font: 700 15px/1 system-ui, sans-serif; cursor: pointer; }
-.board .guns { display: flex; gap: 22px; margin-top: 12px; }
-.board .guns > span { display: flex; align-items: center; gap: 7px; }
-.dot { position: relative; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; font: 700 13px/1 system-ui, sans-serif; color: #fff; background: radial-gradient(circle at 35% 30%, #7c868d, #24282c 65%); }
-.dot.best { background: radial-gradient(circle at 35% 30%, #ffd9a0, #c8873a 55%, #8a5520); }
-.dot.other { background: radial-gradient(circle at 35% 30%, #b9cf8f, #5f7a35 55%, #37491d); }
-.dot.empty { background: none; box-shadow: inset 0 0 0 2px var(--ink); }
-.dot.broken { background: var(--loss); }
-.dot:hover { box-shadow: 0 0 0 3px rgba(58, 36, 19, 0.3); }
-.dot.chosen { box-shadow: 0 0 0 2px var(--paper), 0 0 0 5px var(--ink); }
 .board .offer { flex: none; width: 190px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: center; }
 .board .offer:disabled { cursor: default; }
 .board .offer small { display: block; margin-bottom: 5px; font-size: var(--size); }
@@ -116,6 +106,24 @@
 .board .same { background: var(--ink); }
 .board .more { background: #6fa53c; }
 .board .less { background: repeating-linear-gradient(115deg, var(--loss) 0 3px, transparent 3px 6px); }
+
+/* The tray along the bottom. Its tiles are the same for every part of the ship, and where there is no room for them all in one row they go in two. */
+.tray { position: relative; display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 8px 20px; max-width: calc(100vw - 100px); padding: 10px 20px 12px; border: 3px solid var(--brass); border-radius: 10px; color: var(--paper); background: linear-gradient(var(--wood), var(--wood-dark)); box-shadow: 0 0 0 3px var(--wood-dark), 0 14px 34px rgba(0, 0, 0, 0.5); }
+.tray h3 { align-self: center; margin: 0 4px 0 0; font: 700 24px/1 var(--display); white-space: nowrap; }
+.tray .close { position: absolute; right: -14px; top: -14px; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--brass); background: var(--wood-dark); color: var(--paper); font: 700 15px/1 system-ui, sans-serif; cursor: pointer; }
+.tray .group > div { display: flex; gap: 6px; }
+.tray .group small { display: block; min-height: 13px; margin-bottom: 5px; font: 600 var(--small)/1 system-ui, sans-serif; opacity: 0.8; }
+.tile { position: relative; box-sizing: border-box; min-width: 64px; height: 62px; padding: 3px 3px 0; border: 2px solid var(--brass-dark); border-radius: 7px; text-align: center; font: 600 var(--small)/1 system-ui, sans-serif; color: var(--ink); background: radial-gradient(circle at 45% 30%, #f8ecca, var(--paper-dark)); }
+button.tile { cursor: pointer; }
+button.tile:hover { border-color: var(--accent); }
+.tile img { display: block; width: 58px; height: 38px; margin: 0 auto; object-fit: contain; }
+.tile span { display: block; padding: 1px 6px 0; white-space: nowrap; }
+.tile i { display: block; font: 700 22px/38px system-ui, sans-serif; }
+.tile.empty { border-style: dashed; color: var(--paper); background: none; }
+.tile.broken { color: #fff; background: var(--loss); }
+.tile.all { padding: 0; color: var(--paper); background: none; }
+.tile.all b { display: block; margin-top: 4px; font: 700 21px/1 var(--display); }
+.tile.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 0 16px rgba(255, 200, 87, 0.6); }
 
 /* What is shown for a moment when something is bought: the thing itself, with light behind it and coins flying off. */
 .prize { position: fixed; left: 50%; top: 40%; width: 0; height: 0; pointer-events: none; animation: prize 1.7s both; }

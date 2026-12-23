@@ -101,7 +101,7 @@ export class Yard {
     const half = Math.tan((this.camera.fov * Math.PI) / 360);
     const far = Math.max((length * 0.62) / (half * aspect * 0.72), (top * 0.74) / half) + length * 0.25;
     const open = topicOpen(s);
-    const at = open && high(ship, open.dots.find((d) => d.mount === s.refit!.gun)?.at ?? open.at);
+    const at = open && high(ship, open.slots.find((slot) => slot.mount === s.refit!.gun)?.at ?? open.at);
     const k = 1 - Math.exp(-EASE * s.dt);
     // The short way round.
     const { turn } = s.refit!;
@@ -139,7 +139,7 @@ export class Yard {
     });
     const marks = inside('.marks');
     const pointed = this.page.querySelector<HTMLElement>('[data-gun]:hover')?.dataset.gun ?? String(s.refit!.gun);
-    [...brokenOn(ship), ...(topicOpen(s)?.dots ?? [])].forEach(({ at }, i) => {
+    [...brokenOn(ship), ...(topicOpen(s)?.slots ?? [])].forEach(({ at }, i) => {
       const [x, y] = onPage(at);
       marks[i].style.transform = `translate(${x}px, ${y}px)`;
       const mark = marks[i].firstElementChild as HTMLElement;

@@ -3,11 +3,11 @@ import type { Picture } from '../render3d/portraits.ts';
 import { def, kindDef } from '../sim/kinds.ts';
 import type { State } from '../state.ts';
 import { barsFor, brokenOn, changesOf, cheapest, fleetOf, isForSale, offered, offeredInstead, ownShip, shipShown, topicOpen, topicsOf, topicsShown } from '../upgrades.ts';
-import type { Bar, Card } from '../upgrades.ts';
+import type { Bar, Card, Topic } from '../upgrades.ts';
 
 // The refit screen, where a player's gold is spent: a menu of every ship, and a whole page for each,
 // whether she is theirs or one they might buy. This writes everything on it but the ship: the menu,
-// the labels, and the board at the foot. render3d/yard.ts draws the ship and puts the labels
+// the labels, and at the foot the tray and the board over it. render3d/yard.ts draws the ship and puts the labels
 // where they belong on her. How it looks is in src/refit.css.
 
 type PictureOf = (of: Picture) => string;
@@ -64,16 +64,37 @@ function labelsFor(s: State, pictureOf: PictureOf): string {
   }).join('');
 }
 
-/** A mark on each thing that is broken, and then a ring round each gun of the open label, which is seen when its dot is chosen or pointed at. yard.ts puts them in place in this order. */
+/** A mark on each thing that is broken, and then a ring round each gun of the open label, which is seen when its tile is chosen or pointed at. yard.ts puts them in place in this order. */
 function marksFor(s: State): string {
   return (
     brokenOn(shipShown(s)).map((b) => `<div class="pin"><div class="mark broken" data-tip="${b.name}">✕</div></div>`).join('') +
-    (topicOpen(s)?.dots ?? []).map((d) => `<div class="pin"><div class="mark gun" data-ring="${d.mount}"></div></div>`).join('')
+    (topicOpen(s)?.slots ?? []).map((slot) => `<div class="pin"><div class="mark gun" data-ring="${slot.mount}"></div></div>`).join('')
   );
 }
 
+/**
+ * The tray: a tile for each slot of the open label, with a picture of what is in it. It is the same
+ * for every part of her. A part there is only one of has one tile, and guns have a last tile for all of them.
+ */
+function trayFor(t: Topic, chosen: number | null, pictureOf: PictureOf): string {
+  const picture = (of: Picture) => `<img src="${pictureOf(of)}" alt="" draggable="false" />`;
+  const group = (name: string, tiles: string) => `<div class="group"><small>${name}</small><div>${tiles}</div></div>`;
+  const groups = [...new Set(t.slots.map((slot) => slot.group))].map((name) => {
+    const tiles = t.slots.filter((slot) => slot.group === name).map((slot, i, all) => {
+      const look = slot.broken ? ' broken' : slot.gun ? '' : ' empty';
+      const inside = slot.broken ? '<i>✕</i>' : slot.gun ? picture(slot.gun) : '<i>–</i>';
+      return `<button class="tile${look}${slot.mount === chosen ? ' on' : ''}" data-gun="${slot.mount}" ${does({ do: 'gun', mount: slot.mount })} data-tip="${slot.name}">${inside}<span>${all.length > 1 ? i + 1 : ''}</span></button>`;
+    });
+    return group(name, tiles.join(''));
+  });
+  if (!t.slots.length) groups.push(group('', `<div class="tile on">${picture(t.picture)}<span>${t.has}</span></div>`));
+  // Opening the label again is how one gun is let go of, and all of them are chosen.
+  if (t.slots.length > 1) groups.push(group('', `<button class="tile all${chosen === null ? ' on' : ''}" ${does({ do: 'open', topic: t.key })}>All<b>${t.slots.length}</b></button>`));
+  return `<div class="tray"><button class="close" ${does({ do: 'back' })}>✕</button><h3>${t.title}</h3>${groups.join('')}</div>`;
+}
+
 /** The foot of the page: her name, or what there is to say of the open label, or of a ship for sale. */
-function footFor(s: State): string {
+function footFor(s: State, pictureOf: PictureOf): string {
   const { looking, gun } = s.refit!;
   const { me } = s;
   const ship = shipShown(s);
@@ -85,15 +106,13 @@ function footFor(s: State): string {
     const left = ship.health.hp / def(ship, 'health').max;
     return `<div class="name-plate">${kindDef(ship.kind).name}${looking ? '<small>Laid up</small>' : ''}<div class="hull-left${left < 0.35 ? ' low' : ''}"><i style="width:${left * 100}%"></i></div></div>`;
   }
-  const rows = [...new Set(t.dots.map((d) => d.row))];
-  const dots = rows.map((row) => `<span>${row}${t.dots.filter((d) => d.row === row).map((d) => `<button class="dot ${d.look}${d.mount === gun ? ' chosen' : ''}" data-gun="${d.mount}" ${does({ do: 'gun', mount: d.mount })} data-tip="${d.name}">${d.look === 'broken' ? '✕' : ''}</button>`).join('')}</span>`).join('');
-  const count = t.card?.commands.length ?? 0;
-  const label = gun !== null ? 'Upgrade this one' : !t.dots.length ? 'Upgrade' : count === t.dots.length ? `Upgrade all ${count}` : `Upgrade the other ${count}`;
+  const count = t.card?.commands.filter((c) => c.c === 'fit').length ?? 0;
+  const label = gun !== null ? 'Upgrade this one' : !t.slots.length ? 'Upgrade' : count === t.slots.length ? `Upgrade all ${count}` : `Upgrade the other ${count}`;
   // The other guns that could stand on the mount that is chosen, each with what it would change.
   const instead = offeredInstead(s).map((c, i) => `<button class="offer instead" ${does({ do: 'buy', instead: i })}${me.gold < c.price! ? ' disabled' : ''}><small>Swap for: ${c.name}</small><span class="facts">${changesOf(c).join('')}</span>${priceTag(c.price!, me.gold)}</button>`).join('');
   // With nothing better to be had, it says so in place of a price.
   const best = !isForSale(s) && !card && !instead && t.key !== 'hull' && t.key !== 'tube' ? '<p>The best there is</p>' : '';
-  return `<div class="board"><button class="close" ${does({ do: 'back' })}>✕</button><div><h3>${t.heading}</h3>${t.text ? `<p>${t.text}</p>` : ''}<div class="facts">${t.facts.join('')}</div>${dots ? `<div class="guns">${dots}</div>` : ''}</div>${button(label)}${instead}${best}</div>`;
+  return `<div class="board"><div><h3>${t.heading}</h3>${t.text ? `<p>${t.text}</p>` : ''}<div class="facts">${t.facts.join('')}</div></div>${button(label)}${instead}${best}</div>${trayFor(t, gun, pictureOf)}`;
 }
 
 /** What each part of the page is showing, so that it is only rewritten when that changes. */
@@ -114,6 +133,6 @@ export function writeRefit(page: HTMLElement, s: State, pictureOf: PictureOf): v
   write(page, '.purse', `${gold(s.me.gold)}<button ${does({ do: 'shut' })}>Set sail</button>`);
   write(page, '.labels', labelsFor(s, pictureOf));
   write(page, '.marks', marksFor(s));
-  write(page, '.foot', footFor(s));
+  write(page, '.foot', footFor(s, pictureOf));
   write(page, '.won', prize && s.now - prize.at < PRIZE_MS ? `<!-- ${prize.at} -->${prizeFor(prize.card, pictureOf)}` : '');
 }

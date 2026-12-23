@@ -200,12 +200,14 @@ function shipCard(ship: Ship, to: KindId): Card {
 /** Metres forward of midships, to starboard, and above the water. The last is left out for a gun, which is as high as the deck it stands on. */
 export type Place = [x: number, y: number, high?: number];
 
-/** One gun of a lot, for its dot. */
-export interface GunDot {
+/** One mount, for its tile in the tray: what stands on it, and where it is. */
+export interface Slot {
   mount: number;
   name: string;
-  row: string;
-  look: 'plain' | 'best' | 'other' | 'empty' | 'broken';
+  /** Which of her mounts it is among: "Port". */
+  group: string;
+  gun: GunId | null;
+  broken: boolean;
   at: Place;
 }
 
@@ -219,11 +221,14 @@ export interface Topic {
   /** Where its line starts on a ship seen from starboard, and how far off the label stands, in pixels right and down. */
   at: Place;
   off: [number, number];
-  /** What she has, and after an arrow what it can be changed for. */
+  /** The name of what she has. */
+  has: string;
+  /** The same, and after an arrow what it can be changed for. */
   heading: string;
   text: string;
   facts: string[];
-  dots: GunDot[];
+  /** For guns, every mount of the sort, from the bow. Empty for a part there is only one of. */
+  slots: Slot[];
   /** The best there is to buy, and for guns the same for one gun by itself. */
   card: Card | null;
   one: (mount: number) => Card | null;
@@ -254,28 +259,28 @@ function gunTopic(ship: Ship, type: MountType, own: boolean, picked: number | nu
   const row: GunDef = GUNS[has];
   const next = own ? (row.upgradeTo as GunId | undefined) : undefined;
   const count = [0, 0, 0];
-  const dots = mine.map((mount): GunDot => {
+  const slots = mine.map((mount): Slot => {
     const { gun: id, wrecked } = ship.guns.mounts[mount];
     const side = type === 'turret' ? 2 : (sideOf(mounts[mount]) ?? 2);
     const nth = ++count[side];
     const name = type === 'turret' ? (nth === 1 ? 'Forward turret' : 'After turret') : `${side ? 'Starboard' : 'Port'} ${type === 'tube' ? 'tube' : `gun ${nth}`}`;
-    const look = wrecked ? 'broken' : !id ? 'empty' : (GUNS[id] as GunDef).upgradeTo || type === 'tube' ? 'plain' : standsAlone(id) ? 'other' : 'best';
-    return { mount, name: `${name}: ${wrecked ? 'knocked out' : id ? GUNS[id].name.toLowerCase() : 'empty'}`, row: type === 'turret' ? '' : side ? 'Starboard' : 'Port', look, at: [mounts[mount].x, mounts[mount].y] };
+    return { mount, name: `${name}: ${wrecked ? 'knocked out' : id ? GUNS[id].name.toLowerCase() : 'empty'}`, group: type === 'turret' ? (nth === 1 ? 'Forward' : 'After') : side ? 'Starboard' : 'Port', gun: id, broken: !!wrecked, at: [mounts[mount].x, mounts[mount].y] };
   });
-  const middle = dots.filter((d) => d.at[1] >= 0);
+  const middle = slots.filter((d) => d.at[1] >= 0);
   return [{
     key: type,
     title: { gun: 'Guns', turret: 'Turrets', tube: 'Torpedoes' }[type],
     picture: has,
-    at: type === 'turret' ? dots[0].at : middle[middle.length >> 1].at,
+    at: type === 'turret' ? slots[0].at : middle[middle.length >> 1].at,
     off: type === 'turret' ? [70, -95] : [10, 105],
+    has: row.name,
     heading: next ? arrow(row.name, GUNS[next].name) : row.name,
     text: '',
     facts: ([['Damage', damageOf], ['Reload', (g) => `${g.reload} s`], ['Range', (g) => `${g.range} m`]] as [string, (g: GunDef) => string][]).map(([what, of]) => {
       const better = next ? of(GUNS[next]) : of(row);
       return better === of(row) ? fact(what, better) : `<span class="${what === 'Reload' && GUNS[next!].reload > row.reload ? 'worse' : 'better'}">${what} <b>${of(row)} → ${better}</b></span>`;
     }),
-    dots,
+    slots,
     card: own && all ? forSale(all) : null,
     one: (mount) => {
       const id = ship.guns.mounts[mount].gun;
@@ -289,12 +294,13 @@ function gunTopic(ship: Ship, type: MountType, own: boolean, picked: number | nu
 export function topicsOf(ship: Ship, own: boolean, picked: number | null, inventory: Inventory): Topic[] {
   const priced = (card: Card | null) => card && withBuying(card, inventory);
   const { hull, sails, health } = kindDef(ship.kind) as Required<ReturnType<typeof kindDef>>;
-  const nothing = { dots: [], one: () => null };
+  const nothing = { slots: [], one: () => null };
   const main = [...sails.masts].sort((a, b) => b.yard - a.yard)[0];
   const part = (slot: 'cloth' | 'rudder', plain: string, at: Place, off: [number, number], text: string): Topic => {
     const card = partCard(ship, slot);
     const buying = own ? forSale(card) : null;
-    return { ...nothing, key: slot, title: card.title, picture: card.picture, at, off, card: buying, heading: buying ? arrow(plain, card.name) : card.price === null ? card.name : plain, facts: buying ? changesOf(card) : [], text: buying ? '' : text };
+    const has = card.price === null ? card.name : plain;
+    return { ...nothing, key: slot, title: card.title, picture: card.picture, at, off, card: buying, has, heading: buying ? arrow(has, card.name) : has, facts: buying ? changesOf(card) : [], text: buying ? '' : text };
   };
   const topics: Topic[] = [
     ...gunTopic(ship, 'gun', own, picked),
@@ -305,7 +311,7 @@ export function topicsOf(ship: Ship, own: boolean, picked: number | null, invent
       : part('cloth', 'Standard engines', [-7.8, 0, 8.2], [-60, -90], 'They drive her. Lose a funnel and she slows.'),
     part('rudder', 'Plain rudder', [-hull.length * 0.48, 0, 0.6], [-120, 62], 'It turns her. Broken, she answers slowly.'),
     {
-      ...nothing, key: 'hull', title: 'Hull', picture: ship.kind as Picture, at: [hull.length * 0.42, 0, hull.height * 0.6], off: [135, 62], card: null,
+      ...nothing, key: 'hull', title: 'Hull', picture: ship.kind as Picture, at: [hull.length * 0.42, 0, hull.height * 0.6], off: [135, 62], card: null, has: `${kindDef(ship.kind).name} hull`,
       heading: `Hull <span>${Math.round(ship.health.hp)} of ${health.max}</span>`, facts: [fact('Length', `${hull.length} m`), fact('Beam', `${hull.beam} m`)],
       text: '',
     },
@@ -355,7 +361,7 @@ export function topicsShown(s: State): Topic[] {
 
 /** What the cheapest thing costs that would better a ship, or Infinity if she has the best of everything. */
 export function cheapest(topics: Topic[]): number {
-  return Math.min(...topics.flatMap((t) => [t.card, ...t.dots.map((d) => t.one(d.mount))]).map((card) => card?.price ?? Infinity));
+  return Math.min(...topics.flatMap((t) => [t.card, ...t.slots.map((slot) => t.one(slot.mount))]).map((card) => card?.price ?? Infinity));
 }
 
 /** Every kind of ship there is to have, the cheapest first, and before them any the player owns that is not for sale. They are always in this order. */
