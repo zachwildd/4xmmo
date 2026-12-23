@@ -22,12 +22,14 @@ export interface Refit {
   looking: KindId | null;
   /** The label on her that is open. */
   topic: TopicKey | null;
-  /** The mount of the gun that is chosen by itself, counted as her kind lists them. */
-  gun: number | null;
+  /** The mount that is chosen in the tray, counted as her kind lists them, or all of them together. */
+  gun: number | 'all' | null;
+  /** What was picked from the list of what could go there, by its id. Until something is, it is what is fitted. */
+  picked: string | null;
   /** Which way she is seen from: 0 is straight out to starboard, and more is toward her bow. */
   turn: number;
-  /** What has been asked for and not yet heard of from the server. */
-  buying: Card | null;
+  /** What has been asked for and not yet heard of from the server, and when. */
+  buying: { card: Card; at: number } | null;
   /** What was last bought, and when. */
   prize: { card: Card; at: number } | null;
 }

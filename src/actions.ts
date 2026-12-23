@@ -11,7 +11,7 @@ import type { Lot } from './sim/components/guns.ts';
 import type { Refit, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
-import { shipShown, topicOpen } from './upgrades.ts';
+import { choicesShown, shipShown, topicOpen, topicsShown } from './upgrades.ts';
 import type { Card, TopicKey } from './upgrades.ts';
 import { refitting, secondaries } from './view.ts';
 
@@ -38,7 +38,7 @@ export function takeWorld(s: State, world: World, you: number): State {
   if (s.refit) {
     const { buying } = s.refit;
     if (more >= 0 || !buying) return next;
-    return refit(next, { buying: null, prize: { card: buying, at: s.now } });
+    return refit(next, { buying: null, prize: { card: buying.card, at: s.now } });
   }
   return more ? say(next, `${more > 0 ? '+' : '−'}${Math.abs(more)} gold: you have ${me.gold}`) : next;
 }
@@ -55,7 +55,7 @@ export function closeStale(s: State): State {
   if (looking === s.me.ship.kind) return lookAt(next, null);
   const open = topicOpen(s);
   if (topic && !open) return shutTopic(next);
-  return gun !== null && !open?.slots.some((slot) => slot.mount === gun) ? refit(next, { gun: null }) : next;
+  return typeof gun === 'number' && !open?.slots.some((slot) => slot.mount === gun) ? refit(next, { gun: null, picked: null }) : next;
 }
 
 /** Put up a message for each thing that has just happened and is worth one, and take down those that have had their time. */
@@ -90,7 +90,7 @@ export function setMuted(s: State, muted: boolean): State {
 
 /** Open the refit screen on the menu of ships, or put it away. It does not open for a ship that is sinking. */
 export function showRefit(s: State, open: boolean): State {
-  return { ...s, refit: open && refitting(s) ? { menu: true, looking: null, topic: null, gun: null, turn: 0.55, buying: null, prize: null } : null };
+  return { ...s, refit: open && refitting(s) ? { menu: true, looking: null, topic: null, gun: null, picked: null, turn: 0.55, buying: null, prize: null } : null };
 }
 
 /** Change what is open on the refit screen, if it is up. */
@@ -100,36 +100,55 @@ function refit(s: State, change: Partial<Refit>): State {
 
 /** Go back to the menu of ships. */
 export function openMenu(s: State): State {
-  return refit(s, { menu: true, looking: null, topic: null, gun: null });
+  return refit(s, { menu: true, looking: null, topic: null, gun: null, picked: null });
 }
 
 /** Open the page for a kind of ship, or for the one the player is sailing. */
 export function lookAt(s: State, looking: KindId | null): State {
-  return refit(s, { menu: false, looking, topic: null, gun: null });
+  return refit(s, { menu: false, looking, topic: null, gun: null, picked: null });
 }
 
 /** Open a label on the ship that is shown, and turn her so that it can be seen. */
 export function openTopic(s: State, topic: TopicKey): State {
-  const next = refit(s, { topic, gun: null });
+  const next = refit(s, { topic, gun: null, picked: null });
   const open = topicOpen(next);
   return open ? refit(next, { turn: facing(next, open.at[0], 0) }) : s;
 }
 
-/** Choose one gun of the open label by itself and turn her to show it, or no longer if it was chosen. */
-export function chooseGun(s: State, mount: number): State {
-  const slot = topicOpen(s)?.slots.find((one) => one.mount === mount);
-  if (!slot || s.refit!.gun === mount) return refit(s, { gun: null });
-  return refit(s, { gun: mount, turn: facing(s, slot.at[0], slot.at[1]) });
+/** Choose one mount, which opens the label it is under, or all of those under the open label, and turn her to show it. One that was chosen already is let go of. */
+export function chooseGun(s: State, mount: number | 'all'): State {
+  const open = mount === 'all' ? topicOpen(s) : topicsShown(s).find((t) => t.slots.some((one) => one.mount === mount));
+  const slot = open?.slots.find((one) => one.mount === mount);
+  if (s.refit?.gun === mount || !open?.slots.length) return refit(s, { gun: null, picked: null });
+  return refit(s, { topic: open.key, gun: mount, picked: null, ...(slot && { turn: facing(s, slot.at[0], slot.at[1]) }) });
+}
+
+/** Pick one of the things that could go in the slot that is chosen. */
+export function pick(s: State, id: string): State {
+  return choicesShown(s).some((c) => c.id === id) ? refit(s, { picked: id }) : s;
+}
+
+/** Go back one thing: from the list to the tray, and from that to the ship. */
+export function goBack(s: State): State {
+  return s.refit?.gun != null ? refit(s, { gun: null, picked: null }) : shutTopic(s);
 }
 
 /** Shut the label that is open. */
 export function shutTopic(s: State): State {
-  return refit(s, { topic: null, gun: null });
+  return refit(s, { topic: null, gun: null, picked: null });
+}
+
+/** How long the server is given to see to what was asked for, in milliseconds. */
+const BUYING_MS = 1000;
+
+/** Is something still being bought? Until it is seen to, a second press would buy another. */
+export function isBuying(s: State): boolean {
+  return !!s.refit?.buying && s.now - s.refit.buying.at < BUYING_MS;
 }
 
 /** Note what has been asked for, so that it can be shown when the server says it is hers. */
 export function awaitPrize(s: State, card: Card): State {
-  return refit(s, { buying: card });
+  return refit(s, { buying: { card, at: s.now } });
 }
 
 /** Turn the ship on the refit screen, by how far the mouse was dragged. */
