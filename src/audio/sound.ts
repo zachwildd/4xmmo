@@ -109,7 +109,7 @@ const DEFS: Record<SoundId, Def> = {
 /** Which sound an event makes, and whether it happens at a place in the world. */
 const EVENT_SOUND: Record<Exclude<GameEvent['type'], 'impact'>, SoundId> = {
   fire: 'cannon', sunk: 'sunk',
-  broke: 'demolished',
+  broke: 'demolished', collision: 'hit',
 };
 
 /** The sound of shot coming down on each sort of thing. */

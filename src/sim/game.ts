@@ -34,6 +34,8 @@ type Happening =
   | { type: 'impact'; x: number; y: number; shot: KindId; surface: Surface; dir: number; ship?: number; on?: KindId; z?: number }
   /** Something on a ship is broken by a hit: told to whoever she belongs to. */
   | { type: 'broke'; x: number; y: number; what: SpotSort }
+  /** A ship ran into land or another ship hard enough to be hurt. `speed` is how fast she drove into it, in metres a second. */
+  | { type: 'collision'; x: number; y: number; ship: number; speed: number }
   | { type: 'sunk'; x: number; y: number };
 
 /** `to` names the one player an event concerns; without it, everyone in sight hears of it. */

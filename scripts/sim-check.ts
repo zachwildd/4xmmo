@@ -10,7 +10,7 @@ import { byId, create, each, remove as removeEntity } from '../src/sim/entities.
 import type { Component, Entity } from '../src/sim/entities.ts';
 import { checkKinds, def, eachOf, kindDef, KINDS, MAX_HULL_CIRCLES } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
-import type { Game, Player, PlayerInput } from '../src/sim/game.ts';
+import type { Game, GameEvent, Player, PlayerInput } from '../src/sim/game.ts';
 import { Ledger, Picture, toldNothing } from '../src/net/changes.ts';
 import { between, decode } from '../src/net/wire.ts';
 import type { Snapshot } from '../src/net/wire.ts';
@@ -27,7 +27,7 @@ import { batteryLoaded, batteryOf, bears, canFire, fit, fitBlock, gunReach, guns
 import type { Mount } from '../src/sim/components/guns.ts';
 import { buyBlock, collideShip, hullMetBetween, hullShape, pointInHull, rebuild, separateShips, ships, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
-import { speed } from '../src/sim/components/motion.ts';
+import { drive, speed } from '../src/sim/components/motion.ts';
 import { ENEMY_KINDS, spawnEnemy } from '../src/sim/components/patrol.ts';
 import { orderSail, partBlock, restoreParts, sail, stow, topSpeed } from '../src/sim/components/sails.ts';
 import { blobRadius, directionAwayFromShape, distanceToShape } from '../src/sim/shapes.ts';
@@ -35,6 +35,8 @@ import type { Shape } from '../src/sim/shapes.ts';
 import { directionAwayFromNearestLand, distanceToNearestShoreline, firstPointWithin, HOME, islandInCell, onLand } from '../src/sim/islands.ts';
 
 const STEP = 1 / 60;
+/** A world for ships that sail alone, to take what happens to them: a knock against the shore is told here. */
+const SEA = createWorld(1);
 /** The world as this player's client would have it, had they just joined. */
 function seenOf(g: Game, who: Player): Snapshot {
   const ledger = new Ledger();
@@ -67,7 +69,7 @@ function run(seconds: number, setup: (s: Ship) => void, turn = 0) {
   let t = 0;
   for (let i = 0; i < seconds / STEP; i++) {
     sail(s, turn, STEP);
-    collideShip(s, STEP);
+    collideShip(s, SEA, STEP);
     t += STEP;
   }
   return s;
@@ -131,13 +133,52 @@ if (target) {
   let hit = false;
   for (let i = 0; i < 600 / STEP && !hit; i++) {
     sail(s, 0, STEP);
-    collideShip(s, STEP);
+    collideShip(s, SEA, STEP);
     hit = s.hull.aground;
   }
   const d = Math.hypot(s.pos.x - isl.x, s.pos.y - isl.y);
   check('runs aground on an island', hit && d > isl.r * 0.5, `dist ${d.toFixed(0)} m, island r ${isl.r.toFixed(0)} m`);
 } else {
   check('found an island near spawn', false, 'none within 5 cells');
+}
+
+// Running hard into land hurts a ship, and says how hard she struck.
+if (target) {
+  const s = loneShip('brig', SPAWN.x, SPAWN.y);
+  s.heading = Math.atan2(target.y - s.pos.y, target.x - s.pos.x);
+  s.sails.notch = 3;
+  const before = SEA.events.length;
+  let hit = false;
+  for (let i = 0; i < 600 / STEP && !hit; i++) {
+    sail(s, 0, STEP);
+    collideShip(s, SEA, STEP);
+    hit = s.hull.aground;
+  }
+  const knocks = SEA.events.slice(before).filter((e) => e.type === 'collision') as Extract<GameEvent, { type: 'collision' }>[];
+  const hurtFor = kindDef('brig').health!.max - s.health.hp;
+  check('running hard aground hurts a ship, and says how hard she struck', hit && hurtFor > 0 && knocks.length === 1 && knocks[0].ship === s.id && knocks[0].speed > 2.5, `took ${hurtFor} off her hull; ${knocks.length} collision at ${knocks[0]?.speed.toFixed(1)} m/s`);
+}
+
+// Two ships that meet hard hurt each other; a gentle touch does not.
+{
+  const meet = (closing: number) => {
+    const g = soloGame(1, SPAWN);
+    const a = shipAt(g, SPAWN.x, SPAWN.y, 'brig', 97);
+    const b = shipAt(g, SPAWN.x + 24, SPAWN.y, 'brig', 98);
+    g.ships = [a, b];
+    for (const e of g.entities) if (e !== a && e !== b && e.hull) e.removed = true;
+    a.heading = 0;
+    b.heading = 0;
+    drive(a.motion, closing / 2, 0);
+    drive(b.motion, -closing / 2, 0);
+    separateShips(g);
+    return { a: a.health.hp, b: b.health.hp, knocks: g.events.filter((e) => e.type === 'collision').length };
+  };
+  const max = kindDef('brig').health!.max;
+  const hard = meet(10);
+  check('two ships meeting hard hurt each other alike', hard.a < max && hard.a === hard.b && hard.knocks === 2, `hulls ${hard.a} and ${hard.b} of ${max}; ${hard.knocks} collisions`);
+  const gentle = meet(2);
+  check('a gentle knock between two ships does no harm', gentle.a === max && gentle.b === max && gentle.knocks === 0, `hulls ${gentle.a} and ${gentle.b}; ${gentle.knocks} collisions`);
 }
 
 // --- Gunnery -------------------------------------------------------------------
