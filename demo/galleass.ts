@@ -473,7 +473,7 @@ function galleass(better: boolean, slots: boolean, wood: boolean, deckWood: bool
 
 const query = new URLSearchParams(location.search);
 const number = (name: string, otherwise: number) => (query.has(name) ? Number(query.get(name)) : otherwise);
-/** What a player starts with, looking at the middle of her: `newState` in src/state.ts. */
+/** What a player starts with, looking at the middle of her: `defaults` in src/state.ts. */
 const START: Camera = { x: 0, y: 0, z: 0, zoom: 7, turn: NORTH, tilt: 0.5 };
 let cam: Camera = { ...START, turn: number('turn', START.turn), tilt: number('tilt', START.tilt), zoom: number('zoom', START.zoom) };
 
