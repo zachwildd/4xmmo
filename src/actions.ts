@@ -6,12 +6,13 @@ import type { GameEvent, World } from './sim/game.ts';
 import { clamp, wrapAngle } from './sim/math.ts';
 import { def } from './sim/kinds.ts';
 import type { KindId } from './sim/kinds.ts';
-import type { Firing, Refit, State } from './state.ts';
+import type { Lot } from './sim/components/guns.ts';
+import type { Refit, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
 import { shipShown, topicOpen } from './upgrades.ts';
 import type { Card, TopicKey } from './upgrades.ts';
-import { refitting, tubeFitted } from './view.ts';
+import { refitting, secondaries } from './view.ts';
 
 // Every change to the client's state is one of these. Each takes a state and returns the
 // next one; none changes the state it is given, and none sends, plays or draws anything.
@@ -42,12 +43,12 @@ export function takeWorld(s: State, world: World, you: number): State {
 }
 
 /**
- * What is open has to still make sense: a ship with no torpedo tube goes back to firing her guns.
+ * What is open has to still make sense: a ship that has lost the secondary weapon that was chosen goes back to firing her guns.
  * The refit screen shuts when the ship begins to sink. When the player has bought the ship whose page
  * is open, it is the page for the one they are sailing, and no label or gun she has not got is open.
  */
 export function closeStale(s: State): State {
-  const next: State = { ...s, firing: tubeFitted(s) ? s.firing : 'gun' };
+  const next: State = { ...s, firing: secondaries(s).includes(s.firing) ? s.firing : 'gun' };
   if (!s.refit || !refitting(s)) return { ...next, refit: null };
   const { looking, topic, gun } = s.refit;
   if (looking === s.me.ship.kind) return lookAt(next, null);
@@ -155,7 +156,7 @@ export function keyUp(s: State, code: string): State {
 }
 
 /** Choose which of her guns a click fires. */
-export function chooseFiring(s: State, firing: Firing): State {
+export function chooseFiring(s: State, firing: Lot): State {
   return { ...s, firing };
 }
 

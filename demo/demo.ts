@@ -43,6 +43,10 @@ const find = (id: string) => document.getElementById(id)!;
 
   show('Destroyer, torpedoes chosen', { ...made('destroyer'), firing: 'tube' });
 
+  const armed = made('brig');
+  armed.me.ship.guns.mounts.forEach((gun, i) => { if (i === 2 || i === 3) gun.gun = 'rpg'; });
+  show('Brig with an RPG each side, chosen', { ...armed, firing: 'rpg' });
+
   const hurt = made('brig');
   hurt.me.ship.health.hp = 22;
   hurt.me.ship.hull.aground = true;

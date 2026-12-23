@@ -29,7 +29,8 @@ export type Surface = 'hull' | 'structure' | 'land' | 'water';
 
 /** Things that happened this step, for the renderer (and later, the network) to react to. */
 type Happening =
-  | { type: 'fire'; x: number; y: number; dir: number }
+  /** A gun went off: `shot` is the kind of what it fired, and `dir` the way that went. */
+  | { type: 'fire'; x: number; y: number; dir: number; shot: KindId }
   /** Shot came down: `shot` is its kind, `surface` is what on, `dir` the way it was going. On a hull, `ship` is hers and `z` how high it struck; on a structure, `on` is its kind. */
   | { type: 'impact'; x: number; y: number; shot: KindId; surface: Surface; dir: number; ship?: number; on?: KindId; z?: number }
   /** Something on a ship is broken by a hit: told to whoever she belongs to. */

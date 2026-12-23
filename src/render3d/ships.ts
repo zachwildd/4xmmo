@@ -139,6 +139,20 @@ export function buildGun(id: GunId): THREE.Group {
     for (const z of [-0.4, 0.4]) barrel(0.34, 0.8, z);
     return g;
   }
+  if (row.lot === 'rpg') {
+    // A launcher on a post: a tube open at both ends and flared behind, a shield, and the rocket's head out in front.
+    post(g, '#24282c', 0.5, 0.2, 0.95, 0.5, 0, 0);
+    const along = (colour: string, r0: number, r1: number, length: number, x: number) => {
+      add(g, new THREE.CylinderGeometry(r1, r0, length, 8), paint(colour), x, 1.15, 0).rotation.z = -Math.PI / 2;
+    };
+    along('#5f6b3a', 0.2, 0.2, 2.2, 0.6);
+    along('#24282c', 0.42, 0.2, 0.5, -0.7);
+    along('#8a5a34', 0.25, 0.25, 0.7, 0.5);
+    along('#b5452c', 0.2, 0.36, 0.35, 1.85);
+    along('#b5452c', 0.36, 0.05, 0.75, 2.4);
+    box(g, '#4c5630', 0.1, 0.9, 1.3, 1.15, 0.55, 0);
+    return g;
+  }
   box(g, '#5f4128', row.length * 0.7, 0.45, 0.9, row.length * 0.4, 0, 0);
   barrel(0.16 + row.size * 0.06, 0.65, 0, row.length + 0.7);
   return g;

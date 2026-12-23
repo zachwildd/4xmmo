@@ -91,6 +91,7 @@
 .board .guns > span { display: flex; align-items: center; gap: 7px; }
 .dot { position: relative; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; font: 700 13px/1 system-ui, sans-serif; color: #fff; background: radial-gradient(circle at 35% 30%, #7c868d, #24282c 65%); }
 .dot.best { background: radial-gradient(circle at 35% 30%, #ffd9a0, #c8873a 55%, #8a5520); }
+.dot.other { background: radial-gradient(circle at 35% 30%, #b9cf8f, #5f7a35 55%, #37491d); }
 .dot.empty { background: none; box-shadow: inset 0 0 0 2px var(--ink); }
 .dot.broken { background: var(--loss); }
 .dot:hover { box-shadow: 0 0 0 3px rgba(58, 36, 19, 0.3); }
@@ -98,6 +99,9 @@
 .board .offer { flex: none; width: 190px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: center; }
 .board .offer:disabled { cursor: default; }
 .board .offer small { display: block; margin-bottom: 5px; font-size: var(--size); }
+.board .instead { padding-left: 24px; border-left: 2px solid rgba(58, 36, 19, 0.25); }
+.board .instead .facts { display: grid; gap: 2px; margin-bottom: 7px; font-size: 13px; text-align: left; }
+.board .instead .facts span { display: flex; justify-content: space-between; }
 .board .buy {
   display: block; padding: 9px 0 10px; font-size: 21px; border-radius: 6px; color: #3a2008; background: linear-gradient(#ffe79a, var(--accent) 45%, #d18f1f);
   box-shadow: 0 0 0 1.5px var(--brass-dark), 0 3px 0 var(--brass-dark); text-shadow: 0 1px 0 rgba(255, 245, 200, 0.7);

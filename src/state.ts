@@ -1,6 +1,7 @@
 import { NORTH } from './camera.ts';
 import type { Camera } from './camera.ts';
 import type { Viewport } from './render/frame.ts';
+import type { Lot } from './sim/components/guns.ts';
 import { playerById } from './sim/game.ts';
 import type { Player, World } from './sim/game.ts';
 import type { KindId } from './sim/kinds.ts';
@@ -10,9 +11,6 @@ import type { Card, TopicKey } from './upgrades.ts';
 // Everything the client holds, as one plain value. It is made when the world first arrives (see main.ts).
 // It is never changed: each step of a frame returns a new one (see update.ts), built by actions.ts.
 // It holds no connection, sound or canvas; those belong to main.ts.
-
-/** Which of a ship's guns a click fires: her guns, her turrets among them, or her torpedo tubes. */
-export type Firing = 'gun' | 'tube';
 
 /** What is open on the refit screen. */
 export interface Refit {
@@ -60,8 +58,8 @@ export interface State {
   /** What the refit screen has open. Null while it is shut. */
   readonly refit: Readonly<Refit> | null;
 
-  /** Which of her guns a click fires. */
-  readonly firing: Firing;
+  /** Which lot of her guns a click fires. */
+  readonly firing: Lot;
   /** Every key that is down. */
   readonly keys: ReadonlySet<string>;
 }

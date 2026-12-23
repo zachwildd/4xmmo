@@ -5,7 +5,7 @@ import { offer } from './layers.ts';
 import { step } from './outputs.ts';
 import type { Step } from './outputs.ts';
 import type { State } from './state.ts';
-import { offered } from './upgrades.ts';
+import { offered, offeredInstead } from './upgrades.ts';
 import { pointerWorld } from './view.ts';
 
 // What the keyboard, the mouse and the buttons on screen lead to. Each function here decides
@@ -64,7 +64,7 @@ function pressButton(s: State, press: ButtonPress): Step {
     case 'shut':
       return step(showRefit(s, false), { play: 'click' });
     case 'buy': {
-      const card = offered(s);
+      const card = press.instead === undefined ? offered(s) : offeredInstead(s)[press.instead];
       if (!card || card.price === null || card.price > s.me.gold) return step(s, { play: 'error' });
       return step(awaitPrize(s, card), { play: 'click' }, ...card.commands.map((send) => ({ send })));
     }

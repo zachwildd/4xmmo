@@ -2,7 +2,7 @@ import type { ButtonPress } from '../buttons.ts';
 import type { Picture } from '../render3d/portraits.ts';
 import { def, kindDef } from '../sim/kinds.ts';
 import type { State } from '../state.ts';
-import { barsFor, brokenOn, cheapest, fleetOf, isForSale, offered, ownShip, shipShown, topicOpen, topicsOf, topicsShown } from '../upgrades.ts';
+import { barsFor, brokenOn, changesOf, cheapest, fleetOf, isForSale, offered, offeredInstead, ownShip, shipShown, topicOpen, topicsOf, topicsShown } from '../upgrades.ts';
 import type { Bar, Card } from '../upgrades.ts';
 
 // The refit screen, where a player's gold is spent: a menu of every ship, and a whole page for each,
@@ -88,9 +88,11 @@ function footFor(s: State): string {
   const dots = rows.map((row) => `<span>${row}${t.dots.filter((d) => d.row === row).map((d) => `<button class="dot ${d.look}${d.mount === gun ? ' chosen' : ''}" data-gun="${d.mount}" ${does({ do: 'gun', mount: d.mount })} data-tip="${d.name}">${d.look === 'broken' ? '✕' : ''}</button>`).join('')}</span>`).join('');
   const count = t.card?.commands.length ?? 0;
   const label = gun !== null ? 'Upgrade this one' : !t.dots.length ? 'Upgrade' : count === t.dots.length ? `Upgrade all ${count}` : `Upgrade the other ${count}`;
+  // The other guns that could stand on the mount that is chosen, each with what it would change.
+  const instead = offeredInstead(s).map((c, i) => `<button class="offer instead" ${does({ do: 'buy', instead: i })}${me.gold < c.price! ? ' disabled' : ''}><small>Swap for: ${c.name}</small><span class="facts">${changesOf(c).join('')}</span>${priceTag(c.price!, me.gold)}</button>`).join('');
   // With nothing better to be had, it says so in place of a price.
-  const best = !isForSale(s) && !card && t.key !== 'hull' && t.key !== 'tube' ? '<p>The best there is</p>' : '';
-  return `<div class="board"><button class="close" ${does({ do: 'back' })}>✕</button><div><h3>${t.heading}</h3>${t.text ? `<p>${t.text}</p>` : ''}<div class="facts">${t.facts.join('')}</div>${dots ? `<div class="guns">${dots}</div>` : ''}</div>${button(label)}${best}</div>`;
+  const best = !isForSale(s) && !card && !instead && t.key !== 'hull' && t.key !== 'tube' ? '<p>The best there is</p>' : '';
+  return `<div class="board"><button class="close" ${does({ do: 'back' })}>✕</button><div><h3>${t.heading}</h3>${t.text ? `<p>${t.text}</p>` : ''}<div class="facts">${t.facts.join('')}</div>${dots ? `<div class="guns">${dots}</div>` : ''}</div>${button(label)}${instead}${best}</div>`;
 }
 
 /** What each part of the page is showing, so that it is only rewritten when that changes. */

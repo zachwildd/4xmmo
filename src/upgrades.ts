@@ -60,7 +60,10 @@ function change(what: string, was: number, is: number, text: string, lowerIsBett
 const hits = (gun: GunDef) => gun.power * (gun.barrels ?? 1);
 const GUN_TITLES: Record<MountType, string> = { gun: 'Guns', turret: 'Turrets', tube: 'Torpedoes' };
 
-/** The card for all her guns of one sort. They are changed as a set, for the next better gun than the first that has one. */
+/** Is this a gun that is neither the better of another nor has a better one, as an RPG is? It is bought in place of the gun on a mount, and not as an upgrade of it. */
+const standsAlone = (id: GunId) => !(GUNS[id] as GunDef).upgradeTo && !Object.values(GUNS).some((g: GunDef) => g.upgradeTo === id);
+
+/** The card for all her guns of one sort. They are changed as a set, for the next better gun than the first that has one. A gun that stands alone is left where it is. */
 function gunCard(ship: Ship, type: MountType): Card[] {
   const mounts = def(ship, 'guns').mounts.flatMap((m, i) => (m.type === type ? [i] : []));
   const standing = mounts.map((i) => ship.guns.mounts[i].gun).filter((gun) => gun !== null);
@@ -71,7 +74,10 @@ function gunCard(ship: Ship, type: MountType): Card[] {
   if (!was.upgradeTo) return Object.values(GUNS).some((g: GunDef) => g.upgradeTo === first) ? [{ title: GUN_TITLES[type], name: was.name, picture: first, changes: [], price: null, commands: [] }] : [];
   const to = was.upgradeTo as GunId;
   const is: GunDef = GUNS[to];
-  const changing = mounts.filter((mount) => ship.guns.mounts[mount].gun !== to);
+  const changing = mounts.filter((mount) => {
+    const { gun } = ship.guns.mounts[mount];
+    return gun !== to && !(gun && standsAlone(gun));
+  });
   return [{
     title: GUN_TITLES[type],
     name: is.name,
@@ -84,6 +90,36 @@ function gunCard(ship: Ship, type: MountType): Card[] {
     price: changing.length * is.price,
     commands: changing.map((mount) => ({ c: 'fit', ship: ship.id, mount, gun: to })),
   }];
+}
+
+/** The cards for the guns that could stand on one mount in place of the one there: every gun that stands alone, and, where one of those stands now, the gun the mount had when she was new. */
+function cardsInstead(ship: Ship, mount: number): Card[] {
+  const m = def(ship, 'guns').mounts[mount];
+  const has = ship.guns.mounts[mount].gun;
+  if (!has) return [];
+  const was: GunDef = GUNS[has];
+  const hole = (gun: GunDef) => {
+    const shot = kindDef(gun.shot as KindId);
+    return shot.cannonball?.hole ?? shot.torpedo?.hole ?? 0;
+  };
+  return (Object.keys(GUNS) as GunId[])
+    .filter((id) => id !== has && GUNS[id].type === m.type && GUNS[id].size <= m.takes && (standsAlone(id) || (standsAlone(has) && id === m.standard)))
+    .map((id) => {
+      const is: GunDef = GUNS[id];
+      return {
+        title: GUN_TITLES[m.type],
+        name: is.name,
+        picture: id,
+        changes: [
+          ...change('Damage', harmOf(was), harmOf(is), `${damageOf(was)} → ${damageOf(is)}`),
+          ...change('Hole', hole(was), hole(is), `${hole(was)} → ${hole(is)} m`),
+          ...change('Reload', was.reload, is.reload, `${was.reload} → ${is.reload} s`, true),
+          ...change('Range', was.range, is.range, `${was.range} → ${is.range} m`),
+        ],
+        price: is.price,
+        commands: [{ c: 'fit', ship: ship.id, mount, gun: id }],
+      };
+    });
 }
 
 /** The card for her sails or her rudder: the next dearer than what she has. A ship with no masts has engines where others have sails. */
@@ -104,12 +140,14 @@ function partCard(ship: Ship, slot: PartSlot): Card {
   return { title, name: called(to), picture, changes, price: price(to), commands: [{ c: 'fit-part', ship: ship.id, slot, part: to }] };
 }
 
-/** What a gun does to a hull in a second of steady firing. */
-function harm(id: GunId): number {
-  const gun: GunDef = GUNS[id];
+/** What a gun does to a hull each time it fires. */
+function harmOf(gun: GunDef): number {
   const shot = kindDef(gun.shot as KindId);
-  return ((shot.cannonball?.damage ?? shot.torpedo?.damage ?? 0) * hits(gun)) / gun.reload;
+  return (shot.cannonball?.damage ?? shot.torpedo?.damage ?? 0) * hits(gun);
 }
+
+/** What a gun does to a hull in a second of steady firing. */
+const harm = (id: GunId) => harmOf(GUNS[id]) / GUNS[id].reload;
 
 /** A ship's strengths: her hull, what she can fire to one side, how fast she is and how quickly she turns. `guns` is what stands on each mount. */
 function strengths(kind: KindId, guns: (GunId | null | undefined)[], speed = 1, turn = 1): Record<string, number> {
@@ -152,7 +190,7 @@ export interface GunDot {
   mount: number;
   name: string;
   row: string;
-  look: 'plain' | 'best' | 'empty' | 'broken';
+  look: 'plain' | 'best' | 'other' | 'empty' | 'broken';
   at: Place;
 }
 
@@ -183,7 +221,8 @@ function damageOf(gun: GunDef): string {
 }
 
 const fact = (what: string, value: string | number) => `<span>${what} <b>${value}</b></span>`;
-const changesOf = (card: Card) => card.changes.map((c) => `<span class="${c.worse ? 'worse' : 'better'}">${c.what} <b>${c.to}</b></span>`);
+/** What a card would change, as HTML. */
+export const changesOf = (card: Card) => card.changes.map((c) => `<span class="${c.worse ? 'worse' : 'better'}">${c.what} <b>${c.to}</b></span>`);
 
 const forSale = (card: Card) => (card.price === null ? null : card);
 const arrow = (has: string, next: string) => `${has} <span>→</span> ${next}`;
@@ -205,7 +244,7 @@ function gunTopic(ship: Ship, type: MountType, own: boolean, picked: number | nu
     const side = type === 'turret' ? 2 : (sideOf(mounts[mount]) ?? 2);
     const nth = ++count[side];
     const name = type === 'turret' ? (nth === 1 ? 'Forward turret' : 'After turret') : `${side ? 'Starboard' : 'Port'} ${type === 'tube' ? 'tube' : `gun ${nth}`}`;
-    const look = wrecked ? 'broken' : !id ? 'empty' : (GUNS[id] as GunDef).upgradeTo || type === 'tube' ? 'plain' : 'best';
+    const look = wrecked ? 'broken' : !id ? 'empty' : (GUNS[id] as GunDef).upgradeTo || type === 'tube' ? 'plain' : standsAlone(id) ? 'other' : 'best';
     return { mount, name: `${name}: ${wrecked ? 'knocked out' : id ? GUNS[id].name.toLowerCase() : 'empty'}`, row: type === 'turret' ? '' : side ? 'Starboard' : 'Port', look, at: [mounts[mount].x, mounts[mount].y] };
   });
   const middle = dots.filter((d) => d.at[1] >= 0);
@@ -319,4 +358,10 @@ export function offered(s: State): Card | null {
   const topic = topicOpen(s);
   if (!topic) return isForSale(s) ? shipCard(s.me.ship, s.refit.looking!) : null;
   return s.refit.gun === null ? topic.card : topic.one(s.refit.gun);
+}
+
+/** What else the gun that is chosen could be changed for, besides its upgrade. Nothing with no gun chosen, or on a ship that is not the player's. */
+export function offeredInstead(s: State): Card[] {
+  const gun = s.refit?.gun ?? null;
+  return gun === null || !topicOpen(s) || isForSale(s) ? [] : cardsInstead(shipShown(s), gun);
 }

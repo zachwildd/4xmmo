@@ -1697,6 +1697,38 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   c.hit(-def(c.hulk, 'hull').length / 2, 0, 0.5, 100);
   check('with her rudder broken she turns slowly, but turns', isBroken(c.hulk, 'rudder') && handling(c.hulk).turn < turn * 0.5 && handling(c.hulk).turn > 0, `turn ${turn} → ${handling(c.hulk).turn.toFixed(2)}`);
 
+  // One of each shot into the middle of a brig's side, fired from the player's ship.
+  const struckBy = (kind: 'cannonball' | 'rocket' | 'torpedo') => {
+    const { g, hulk } = range();
+    const { x, y } = g.player.pos;
+    const whole = hulk.health.hp;
+    if (kind === 'torpedo') fireTorpedo(g, g.player, x, y, 25, 0, 16);
+    else fireCannonball(g, g.player, x, y, 90, 0, 60 / 90, kind);
+    for (let i = 0; i < 4 / STEP && !hulk.breakage.holes.length; i++) stepGame(g, STEP);
+    return { lost: whole - hulk.health.hp, broken: hulk.breakage.broken.length, hole: hulk.breakage.holes[0]?.[3] ?? 0 };
+  };
+  const [ball, rocket, torpedo] = [struckBy('cannonball'), struckBy('rocket'), struckBy('torpedo')];
+  const told = (s: typeof ball) => `${s.lost} off her hull, ${s.broken} things broken, a hole of ${s.hole} m`;
+  check('a rocket makes the biggest hole and breaks at least as much as a torpedo, for less off her hull', ball.lost > 0 && rocket.lost > ball.lost && rocket.lost < torpedo.lost && rocket.hole > torpedo.hole && torpedo.hole > ball.hole && rocket.broken >= 4 && rocket.broken >= torpedo.broken && ball.broken === 0, `cannonball: ${told(ball)}; rocket: ${told(rocket)}; torpedo: ${told(torpedo)}`);
+
+  // An RPG among her cannons is fired by an order of its own, at an aim of its own.
+  const mixed = soloGame(1, SPAWN);
+  mixed.maxEnemies = 0; mixed.ships = [mixed.player];
+  const ship = mixed.player;
+  const rpgAt = def(ship, 'guns').mounts.findIndex((m) => m.face > 0);
+  ship.guns.mounts[rpgAt].gun = 'rpg';
+  const off = (far: number) => [ship.pos.x - Math.sin(ship.heading) * far, ship.pos.y + Math.cos(ship.heading) * far] as const;
+  const waiting = () => ship.guns.mounts.flatMap((m) => (m.fireIn >= 0 ? [m.gun] : [])).join(' ');
+  orderFire(ship, ...off(200));
+  const byGuns = waiting();
+  applyCommand(mixed, mixed.local, { c: 'fire', x: off(100)[0], y: off(100)[1], type: 'rpg' });
+  const byBoth = waiting();
+  for (let i = 0; i < 0.5 / STEP; i++) stepGame(mixed, STEP);
+  const flying = [...each(mixed, 'cannonball', 'flight', 'motion')].map((e) => ({ kind: e.kind, far: Math.hypot(e.motion.vx, e.motion.vy) * e.flight.life }));
+  const [rocketFar] = flying.filter((e) => e.kind === 'rocket').map((e) => e.far);
+  const ballsFar = flying.filter((e) => e.kind === 'cannonball').map((e) => e.far);
+  check('an RPG keeps its fire when her cannons are ordered to, and fires at its own aim when it is', byGuns === 'cannon cannon cannon' && byBoth.split(' ').sort().join(' ') === 'cannon cannon cannon rpg' && ballsFar.length === 3 && ballsFar.every((far) => far > 180) && rocketFar > 85 && rocketFar < 110 && gunReach(ship) === GUNS.cannon.range && gunReach(ship, 'rpg') === GUNS.rpg.range, `ordered: ${byGuns}, then ${byBoth}; the balls go ${ballsFar.map((far) => far.toFixed(0)).join(', ')} m and the rocket ${rocketFar?.toFixed(0)} m`);
+
   // Her crew put things right one at a time once she is let alone, but the holes stay until she is made new.
   a.hit(gun.x, gun.y, 3, 100);
   const wrong = a.hulk.breakage.broken.length;

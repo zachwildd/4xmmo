@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bears, firedWith, gunsToward, pivot } from '../sim/components/guns.ts';
+import { bears, gunsToward, lotOf, pivot } from '../sim/components/guns.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import { def } from '../sim/kinds.ts';
 import { GUNS } from '../sim/kinds/guns.ts';
@@ -48,7 +48,7 @@ export function paintRange(b: Brush, s: State): void {
   const areas = new Map<string, { x: number; y: number; n: number; face: number; arc: number; reach: number; faces: boolean; off: number }>();
   def(ship, 'guns').mounts.forEach((m, i) => {
     const g = ship.guns.mounts[i];
-    if (g.gun === null || g.wrecked || !firedWith(m.type, s.firing)) return;
+    if (g.gun === null || g.wrecked || lotOf(g) !== s.firing) return;
     const from = pivot(ship, m);
     const reach = GUNS[g.gun].range;
     const off = Math.abs(wrapAngle(Math.atan2(at.y - ship.pos.y, at.x - ship.pos.x) - ship.heading - m.face)) - m.arc;

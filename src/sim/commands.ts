@@ -1,5 +1,5 @@
 import { fit, fitBlock, orderFire } from './components/guns.ts';
-import type { MountType } from './components/guns.ts';
+import type { Lot } from './components/guns.ts';
 import { buyBlock } from './components/hull.ts';
 import type { Ship } from './components/hull.ts';
 import { GUNS } from './kinds/guns.ts';
@@ -20,8 +20,8 @@ import type { KindId } from './kinds.ts';
 
 export type Command =
   | { c: 'sail'; d: 1 | -1 }
-  /** Fire at a point in the world with whatever can bear on it: her guns, or her torpedo tubes if `type` is 'tube'. */
-  | { c: 'fire'; x: number; y: number; type?: MountType }
+  /** Fire at a point in the world with whatever can bear on it: her guns, or the lot that `type` names. */
+  | { c: 'fire'; x: number; y: number; type?: Lot }
   /** Stand another gun on one of the mounts of a ship of yours, in place of the one there. `mount` is its place in her kind's list of mounts. */
   | { c: 'fit'; ship: number; mount: number; gun: GunId }
   /** Buy a ship of a kind you have not got, for its price in gold. You are in her at once, where you are, and the ship you were sailing is laid up. */
@@ -66,8 +66,8 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       if (cmd.d === -1) orderSail(ship.sails, ship.sails.notch - 1);
       return;
     case 'fire':
-      // Anything but a plain 'tube' is taken as her guns, as a command with no type is.
-      if (afloat && num(cmd.x) && num(cmd.y)) orderFire(ship, cmd.x, cmd.y, cmd.type === 'tube' ? 'tube' : 'gun');
+      // Anything but the name of another lot is taken as her guns, as a command with no type is.
+      if (afloat && num(cmd.x) && num(cmd.y)) orderFire(ship, cmd.x, cmd.y, cmd.type === 'tube' || cmd.type === 'rpg' ? cmd.type : 'gun');
       return;
     case 'fit': {
       const s = num(cmd.ship) ? shipCalled(game, who, cmd.ship) : undefined;
