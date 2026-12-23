@@ -73,7 +73,7 @@ function change(what: string, was: number, is: number, text: string, lowerIsBett
 }
 
 const hits = (gun: GunDef) => gun.power * (gun.barrels ?? 1);
-const GUN_TITLES: Record<MountType, string> = { gun: 'Guns', turret: 'Turrets', tube: 'Torpedoes' };
+const GUN_TITLES: Record<MountType, string> = { gun: 'Guns', turret: 'Turrets', tube: 'Torpedoes', battery: 'Batteries' };
 
 /** Is this a gun that is neither the better of another nor has a better one, as an RPG is? It is bought in place of the gun on a mount, and not as an upgrade of it. */
 const standsAlone = (id: GunId) => !(GUNS[id] as GunDef).upgradeTo && !Object.values(GUNS).some((g: GunDef) => g.upgradeTo === id);
@@ -263,13 +263,13 @@ function gunTopic(ship: Ship, type: MountType, own: boolean, picked: number | nu
     const { gun: id, wrecked } = ship.guns.mounts[mount];
     const side = type === 'turret' ? 2 : (sideOf(mounts[mount]) ?? 2);
     const nth = ++count[side];
-    const name = type === 'turret' ? (nth === 1 ? 'Forward turret' : 'After turret') : `${side ? 'Starboard' : 'Port'} ${type === 'tube' ? 'tube' : `gun ${nth}`}`;
+    const name = type === 'turret' ? (nth === 1 ? 'Forward turret' : 'After turret') : `${side ? 'Starboard' : 'Port'} ${type === 'tube' ? 'tube' : `${type} ${nth}`}`;
     return { mount, name: `${name}: ${wrecked ? 'knocked out' : id ? GUNS[id].name.toLowerCase() : 'empty'}`, group: type === 'turret' ? (nth === 1 ? 'Forward' : 'After') : side ? 'Starboard' : 'Port', gun: id, broken: !!wrecked, at: [mounts[mount].x, mounts[mount].y] };
   });
   const middle = slots.filter((d) => d.at[1] >= 0);
   return [{
     key: type,
-    title: { gun: 'Guns', turret: 'Turrets', tube: 'Torpedoes' }[type],
+    title: GUN_TITLES[type],
     picture: has,
     at: type === 'turret' ? slots[0].at : middle[middle.length >> 1].at,
     off: type === 'turret' ? [70, -95] : [10, 105],
@@ -304,6 +304,7 @@ export function topicsOf(ship: Ship, own: boolean, picked: number | null, invent
   };
   const topics: Topic[] = [
     ...gunTopic(ship, 'gun', own, picked),
+    ...gunTopic(ship, 'battery', own, picked),
     ...gunTopic(ship, 'turret', own, picked),
     ...gunTopic(ship, 'tube', own, picked),
     main

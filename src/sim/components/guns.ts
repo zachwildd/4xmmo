@@ -20,10 +20,10 @@ import type { Ship } from './hull.ts';
 // throws, what it fires) is its row in `kinds/guns.ts`. A ship is ordered to fire at a point:
 // every gun that can bear on it and is loaded goes off, one after another from the bow.
 
-/** The sorts of mount there are, and so the sorts of gun: a `gun` is a cannon on its carriage, a `turret` is a gun in a gunhouse that turns on the deck of a steel ship, and a `tube` launches a torpedo. A gun goes only on a mount of its own sort. */
-export type MountType = 'gun' | 'turret' | 'tube';
+/** The sorts of mount there are, and so the sorts of gun: a `gun` is a cannon on its carriage, a `turret` is a gun in a gunhouse that turns on the deck of a steel ship, a `tube` launches a torpedo, and a `battery` is several cannons below deck, each at a port of its own in her side, that are one gun to load, aim and fire. A gun goes only on a mount of its own sort. */
+export type MountType = 'gun' | 'turret' | 'tube' | 'battery';
 
-/** The lots her guns are fired in, each by its own order: `gun` is her cannons and her turrets, `tube` her torpedo tubes, and `rpg` her RPGs. */
+/** The lots her guns are fired in, each by its own order: `gun` is her cannons, her turrets and her batteries, `tube` her torpedo tubes, and `rpg` her RPGs. */
 export type Lot = 'gun' | 'tube' | 'rpg';
 
 /** A place on a ship where a gun may stand, and which she carries there as standard. */
@@ -193,24 +193,24 @@ export function sideOf(m: Mount): Side | null {
  * wherever they stand. A turret is with the guns: it is of the side it faces, or of the centre.
  * Every mount is in exactly one.
  */
-export type Battery = 'port' | 'starboard' | 'centre' | 'tubes';
+export type Bank = 'port' | 'starboard' | 'centre' | 'tubes';
 
-/** Which battery a mount is in. */
-export function batteryOf(m: Mount): Battery {
+/** Which bank a mount is in. */
+export function bankOf(m: Mount): Bank {
   if (m.type === 'tube') return 'tubes';
   const side = sideOf(m);
   return side === null ? 'centre' : side === 0 ? 'port' : 'starboard';
 }
 
-/** The indexes of a ship's mounts that are in a battery, bow first. */
-function inBattery(ship: Ship, battery: Battery): number[] {
+/** The indexes of a ship's mounts that are in a bank, bow first. */
+function inBank(ship: Ship, bank: Bank): number[] {
   const { mounts } = def(ship, 'guns');
-  return mounts.flatMap((m, i) => (batteryOf(m) === battery ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
+  return mounts.flatMap((m, i) => (bankOf(m) === bank ? [i] : [])).sort((a, b) => mounts[b].x - mounts[a].x);
 }
 
-/** Does she have any mount in this battery, with a gun on it or without? */
-export function hasBattery(ship: Ship, battery: Battery): boolean {
-  return inBattery(ship, battery).length > 0;
+/** Does she have any mount in this bank, with a gun on it or without? */
+export function hasBank(ship: Ship, bank: Bank): boolean {
+  return inBank(ship, bank).length > 0;
 }
 
 /** How far a gun is loaded, 0 to 1. One that is about to go off counts as fired, but a turret still swinging to its aim is loaded all the while. 0 for a broken gun, or for none. */
@@ -238,11 +238,11 @@ export function gunsToward(ship: Ship, x: number, y: number, lot: Lot = 'gun'): 
     });
 }
 
-/** How ready a battery is to fire, 0 to 1: the average of its guns, each as far loaded as it is. 0 for a battery with no gun in it. */
-export function batteryLoaded(ship: Ship, battery: Battery): number {
+/** How ready a bank is to fire, 0 to 1: the average of its guns, each as far loaded as it is. 0 for a bank with no gun in it. */
+export function bankLoaded(ship: Ship, bank: Bank): number {
   let total = 0;
   let guns = 0;
-  for (const i of inBattery(ship, battery)) {
+  for (const i of inBank(ship, bank)) {
     const g = ship.guns.mounts[i];
     if (g.gun === null) continue;
     total += gunLoaded(g);
@@ -381,8 +381,10 @@ export function stepGuns(game: Game, dt: number): void {
 /** A turret this near to pointing at its aim is on it, in radians. */
 const ON_AIM = 1e-6;
 
-/** How far apart the barrels of a gun with more than one are, in metres from the middle of one to the middle of the next. */
+/** How far apart the barrels of a gun with more than one are where its row does not say, in metres from the middle of one to the middle of the next. */
 const BARREL_GAP = 0.6;
+/** How far below one deck of a battery the next is, in metres. */
+export const DECK_GAP = 1.6;
 
 /**
  * A gun goes off toward an aim: `gun` is the row of the one on the mount. First it
@@ -397,6 +399,9 @@ const BARREL_GAP = 0.6;
  * and flies as far on its own. The one event says the gun has fired, however many barrels it
  * has, so that it is seen and heard as one gun: it is at the muzzle, the way the first shot went.
  *
+ * A battery goes off all at once too, but it is several cannons, and each is seen and heard: there
+ * is an event for every barrel, at its own port. Those on a lower deck fire from lower down.
+ *
  * A gun whose shot is a torpedo launches it the same way, from the same place. A torpedo is not
  * aimed to come down anywhere: it runs the whole range of its tube, at a steady speed.
  */
@@ -409,13 +414,15 @@ function fireGun(game: Game, ship: Ship, m: Mount, g: Gun, gun: GunDef, aim: { x
   const dx = aim.x - at.x;
   const dy = aim.y - at.y;
   const barrels = gun.barrels ?? 1;
+  // How many of them are abreast, on each deck.
+  const abreast = barrels / (gun.decks ?? 1);
   // What it fires says how it is launched: a torpedo into the water, anything else through the air as a cannonball.
   const shot = gun.shot as KindId;
   const torpedo = kindDef(shot).torpedo !== undefined;
-  let first = points;
   for (let b = 0; b < barrels; b++) {
-    // How far to the side of the muzzle this barrel is: nothing for a gun with one.
-    const aside = (b - (barrels - 1) / 2) * BARREL_GAP;
+    // How far to the side of the muzzle this barrel is: nothing for a gun with one. The upper deck comes first.
+    const aside = ((b % abreast) - (abreast - 1) / 2) * (gun.gap ?? BARREL_GAP);
+    const down = Math.floor(b / abreast) * DECK_GAP;
     const x = at.x - Math.sin(points) * aside;
     const y = at.y + Math.cos(points) * aside;
     const dir = points + (game.rng() * 2 - 1) * gun.spread;
@@ -425,9 +432,9 @@ function fireGun(game: Game, ship: Ship, m: Mount, g: Gun, gun: GunDef, aim: { x
     } else {
       const speed = gun.speed * (1 + (game.rng() - 0.5) * 0.04);
       const flight = (Math.min(Math.max(Math.hypot(dx, dy), 1), gun.range) / speed) * (1 + (game.rng() - 0.5) * 0.04);
-      fireCannonball(game, ship, x, y, Math.cos(dir) * speed, Math.sin(dir) * speed, flight, shot, gun.power);
+      fireCannonball(game, ship, x, y, Math.cos(dir) * speed, Math.sin(dir) * speed, flight, shot, gun.power, down);
     }
-    if (b === 0) first = dir;
+    if (gun.type === 'battery') game.events.push({ type: 'fire', x, y, dir, shot });
+    else if (b === 0) game.events.push({ type: 'fire', x: at.x, y: at.y, dir, shot });
   }
-  game.events.push({ type: 'fire', x: at.x, y: at.y, dir: first, shot });
 }

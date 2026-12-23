@@ -63,6 +63,10 @@ export interface GunDef {
   length: number;
   /** How many barrels it has, all fired at once, side by side: one shot from each, and one loading for the lot. 1 where left out. */
   barrels?: number;
+  /** How far apart they are, in metres from the middle of one to the middle of the next. Close together where left out, as in a twin turret. */
+  gap?: number;
+  /** How many decks they are shared out over, as many on each, one deck above another. 1 where left out. */
+  decks?: number;
   /** What it costs to have one fitted, in gold, paid by the player whose ship it goes on. */
   price: number;
   /** How much it makes of its shot: what a hit takes off a hull is the shot's damage times this. 1 for a plain gun, more for a better one. */
@@ -102,6 +106,9 @@ const TURRET_SWING = 1.5;
  * throws a shell faster, further and straighter than any cannon and loads in half the time. The
  * twin has two barrels and fires both at once, and takes a little longer to load.
  *
+ * A battery is four cannons below deck, two over two, and goes only on a mount for one. Its shot
+ * and its loading are those of the cannon it is made of, and it costs as much as four of them.
+ *
  * An RPG stands on a mount for a cannon, and is fired by an order of its own. It is for crippling a ship and not for sinking her: one
  * rocket breaks most of what it lands near. It throws less far than any cannon and is long in loading.
  */
@@ -114,6 +121,8 @@ export const GUNS = {
   'bronze-heavy-cannon': { name: 'Bronze heavy cannon', type: 'gun', size: 3, length: 2.5, price: 400, power: 1.25, reload: 7.6, speed: SPEED, range: 285, spread: 0.035, shot: 'heavy-cannonball' },
   'deck-gun': { name: '4-inch gun', type: 'turret', size: 2, length: 3, price: 300, upgradeTo: 'twin-deck-gun', power: 1, reload: 3, speed: 260, range: 320, swing: TURRET_SWING, spread: 0.02, shot: 'shell' },
   'twin-deck-gun': { name: 'Twin 4-inch gun', type: 'turret', size: 2, length: 3, barrels: 2, price: 700, power: 1, reload: 3.5, speed: 260, range: 320, swing: TURRET_SWING, spread: 0.02, shot: 'shell' },
+  battery: { name: 'Iron battery', type: 'battery', size: 2, length: 2, barrels: 4, gap: 2.2, decks: 2, price: 400, upgradeTo: 'bronze-battery', power: 1, reload: 6, speed: SPEED, range: 228, spread: 0.035, shot: 'cannonball' },
+  'bronze-battery': { name: 'Bronze battery', type: 'battery', size: 2, length: 2, barrels: 4, gap: 2.2, decks: 2, price: 800, power: 1.25, reload: 5, speed: SPEED, range: 250, spread: 0.035, shot: 'cannonball' },
   rpg: { name: 'RPG', type: 'gun', lot: 'rpg', size: 2, length: 2, price: 500, power: 1, reload: 16, speed: 90, range: 150, spread: 0.02, shot: 'rocket' },
   'torpedo-tube': { name: 'Torpedo tube', type: 'tube', size: 2, length: 3, price: 300, power: 1, reload: 20, speed: 25, range: 400, spread: 0.01, shot: 'torpedo' },
 } satisfies Record<string, GunDef>;

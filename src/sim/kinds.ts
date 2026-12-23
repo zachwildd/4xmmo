@@ -74,7 +74,7 @@ export function* eachOf<K extends Component>(world: World, family: Family, ...ha
 }
 
 /** Every sort of mount and of gun there is, for `checkKinds` to hold a row against. */
-const MOUNT_TYPES: readonly MountType[] = ['gun', 'turret', 'tube'];
+const MOUNT_TYPES: readonly MountType[] = ['gun', 'turret', 'tube', 'battery'];
 
 /**
  * What is wrong with the kinds as written, one line each; nothing if all is well. The server
@@ -113,7 +113,7 @@ export function checkKinds(): string[] {
           else if ((GUNS[m.standard] as GunDef).type !== m.type) say(`a mount carries as standard a gun that is not the sort it takes: ${m.standard}`);
           else if (GUNS[m.standard].size > m.takes) say(`a mount has no room for the gun it carries as standard: ${m.standard}`);
         }
-        if (!MOUNT_TYPES.includes(m.type)) say(`every mount takes a gun, a turret or a tube: ${m.type}`);
+        if (!MOUNT_TYPES.includes(m.type)) say(`every mount takes a gun, a turret, a tube or a battery: ${m.type}`);
         if (![1, 2, 3].includes(m.takes)) say('every mount takes a gun of size 1, 2 or 3');
         if (![m.x, m.y, m.face].every(Number.isFinite) || !(m.arc > 0 && m.arc <= Math.PI)) say('every mount needs a place, a way it faces, and an arc of more than 0 and at most half a turn');
       }
@@ -130,8 +130,10 @@ export function checkKinds(): string[] {
   }
   for (const [id, gun] of Object.entries(GUNS) as [string, GunDef][]) {
     if (!gun.name) wrong.push(`gun ${id}: it needs a name`);
-    if (!MOUNT_TYPES.includes(gun.type)) wrong.push(`gun ${id}: it must be a gun, a turret or a tube: ${gun.type}`);
+    if (!MOUNT_TYPES.includes(gun.type)) wrong.push(`gun ${id}: it must be a gun, a turret, a tube or a battery: ${gun.type}`);
     if (gun.barrels !== undefined && !(Number.isInteger(gun.barrels) && gun.barrels >= 1)) wrong.push(`gun ${id}: its barrels must be a whole number, 1 or more: ${gun.barrels}`);
+    if (gun.gap !== undefined && !(gun.gap > 0)) wrong.push(`gun ${id}: its barrels must be more than 0 m apart: ${gun.gap}`);
+    if (gun.decks !== undefined && !(Number.isInteger(gun.decks) && gun.decks >= 1 && Number.isInteger((gun.barrels ?? 1) / gun.decks))) wrong.push(`gun ${id}: its barrels must share out evenly over a whole number of decks: ${gun.decks}`);
     if (![1, 2, 3].includes(gun.size)) wrong.push(`gun ${id}: its size must be 1, 2 or 3`);
     if (!(Number.isFinite(gun.length) && gun.length > 0)) wrong.push(`gun ${id}: its length must be a number above 0`);
     const better = gun.upgradeTo !== undefined ? (GUNS as Record<string, GunDef>)[gun.upgradeTo] : undefined;

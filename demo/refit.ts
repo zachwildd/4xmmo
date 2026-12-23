@@ -68,7 +68,7 @@ const viewport = () => ({ width: innerWidth, height: innerHeight, dpr: devicePix
 const sent = () => ({ ...game, players: game.players.map((p) => ({ ...p })) });
 const me = () => game.players[0];
 const row = (id: GunId): GunDef => GUNS[id];
-const MOUNTS: readonly string[] = ['gun', 'turret', 'tube'] satisfies MountType[];
+const MOUNTS: readonly string[] = ['gun', 'turret', 'tube', 'battery'] satisfies MountType[];
 
 function start(kind: KindId): void {
   game = createWorld(1);
@@ -296,7 +296,7 @@ function trayFor(ship: Ship): string {
     ? mine.map((i, n) => group(n ? 'After' : 'Forward', one(i, ''))).join('')
     : ([0, 1] as const).map((side) => group(side ? 'Starboard' : 'Port', mine.filter((i) => sideOf(mounts[i]) === side).map((i, n) => one(i, topic === 'tube' ? '' : String(n + 1))).join(''))).join('');
   const all = mine.length > 1 ? `<button class="tile every${whole ? ' on' : ''}" data-every>All<b>${mine.length}</b></button>` : '';
-  return wrap({ gun: 'Guns', turret: 'Turrets', tube: 'Torpedoes' }[topic as MountType], groups + all);
+  return wrap({ gun: 'Guns', turret: 'Turrets', tube: 'Torpedoes', battery: 'Batteries' }[topic as MountType], groups + all);
 }
 
 /** What a mount is called: "Starboard gun 2", counting from the bow. */
@@ -305,7 +305,7 @@ function nameOf(ship: Ship, i: number): string {
   const m = mounts[i];
   if (m.type === 'turret') return m.x > 0 ? 'Forward turret' : 'After turret';
   const nth = mounts.filter((o) => o.type === m.type && sideOf(o) === sideOf(m) && o.x >= m.x).length;
-  return `${sideOf(m) === 0 ? 'Port' : 'Starboard'} ${m.type === 'tube' ? 'tube' : `gun ${nth}`}`;
+  return `${sideOf(m) === 0 ? 'Port' : 'Starboard'} ${m.type === 'tube' ? 'tube' : `${m.type} ${nth}`}`;
 }
 
 function titleOf(ship: Ship): string {
@@ -314,7 +314,7 @@ function titleOf(ship: Ship): string {
   if (topic === 'cloth') return def(ship, 'sails').masts.length ? 'Sails' : 'Engines';
   if (topic === 'rudder') return 'Rudder';
   if (topic === 'hull') return 'Hull';
-  return `All ${mountsOpen(ship).length} ${{ gun: 'guns', turret: 'turrets', tube: 'tubes' }[topic as MountType]}`;
+  return `All ${mountsOpen(ship).length} ${{ gun: 'guns', turret: 'turrets', tube: 'tubes', battery: 'batteries' }[topic as MountType]}`;
 }
 
 let laid = '';
