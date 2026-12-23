@@ -75,7 +75,7 @@ export class World3D {
     this.effects.update(s.dt);
     this.ground.update(cam.x, cam.y);
 
-    const b: Brush = { batches: this.batches, t: world.time, x: cam.x, y: cam.y };
+    const b: Brush = { batches: this.batches, t: world.time, x: cam.x, y: cam.y, ships: s.flags.ships };
     const whose = (ship: Ship) => (ship.owner === me.id ? 'mine' : ship.owner !== undefined ? 'other' : 'enemy');
     this.batches.begin(cam.x, cam.y, SHADED * 1.5);
     beginShips(new Set(ships(world).map((ship) => ship.id)));

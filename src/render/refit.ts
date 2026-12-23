@@ -141,7 +141,7 @@ function optionsFor(s: State, pictureOf: PictureOf): string {
   if (!t || (t.slots.length && gun === null)) return '';
   const all = choicesShown(s);
   const shown = choiceShown(s, all);
-  const title = gun === 'all' ? `All ${t.slots.length} ${{ gun: 'guns', turret: 'turrets', tube: 'tubes' }[t.key as MountType]}` : (t.slots.find((slot) => slot.mount === gun)?.name ?? t.title);
+  const title = gun === 'all' ? `All ${t.slots.length} ${{ gun: 'guns', turret: 'turrets', tube: 'tubes', battery: 'batteries', bow: 'bow guns' }[t.key as MountType]}` : (t.slots.find((slot) => slot.mount === gun)?.name ?? t.title);
   const status = (c: Choice) => ({ locked: 'Too big', fitted: 'Fitted', owned: 'Owned', dear: gold(c.price), buying: gold(c.price) })[c.look];
   const lines = all.map((c) => `<button class="option ${c.look}${c === shown ? ' on' : ''}" ${does({ do: 'pick', id: c.id })}><img src="${pictureOf(c.picture)}" alt="" draggable="false" /><b>${c.name}</b><span>${status(c)}</span></button>`);
   return `<div class="panel choices"><h3>${title}</h3>${lines.join('') || '<p>Nothing is fitted here.</p>'}</div>${shown ? cardFor(shown, s.me.gold, pictureOf) : ''}<button class="close" ${does({ do: 'back' })}>✕</button>`;

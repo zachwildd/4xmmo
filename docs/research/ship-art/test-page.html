@@ -8,7 +8,8 @@
 <script>
 // A throwaway page: today's brig beside four hand-made vector drawings, at the zoom used on deck
 // and the zoom used when sailing. Nothing here is part of the game.
-const W = 1500, H = 860, DPR = 2;
+// The default view is the main sheet, with the galleass below it; every other view is one screen.
+const W = 1500, H = location.search ? 860 : 860 + 1610, DPR = 2;
 const cv = document.getElementById('c');
 cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px';
 const c = cv.getContext('2d');
@@ -142,6 +143,25 @@ function lantern(x, y) {
   c.fillStyle = '#d1a340'; c.beginPath(); c.arc(x, y, 0.34, 0, TAU); c.fill();
   c.fillStyle = '#fff1c2'; c.beginPath(); c.arc(x, y, 0.17, 0, TAU); c.fill();
 }
+/** A person seen from above, as the game draws one: a coat 1.6 m across the shoulders, a head and a hat. The player's coat is blue. */
+function person(x, y, heading, coat = '#2f6fd6') {
+  const r = 0.6 * 1.35; // the body's radius in the game, drawn a little larger there than it is
+  c.save(); c.translate(x, y);
+  c.fillStyle = 'rgba(0, 20, 20, 0.25)'; c.beginPath(); c.arc(0.15, 0.2, r, 0, TAU); c.fill();
+  c.rotate(heading);
+  c.fillStyle = coat; c.strokeStyle = '#16335f'; c.lineWidth = 0.08; c.beginPath(); c.ellipse(0, 0, r * 0.62, r, 0, 0, TAU); c.fill(); c.stroke();
+  c.fillStyle = '#e1b48c'; c.beginPath(); c.arc(0, 0, r * 0.5, 0, TAU); c.fill();
+  c.fillStyle = '#3a2616'; c.beginPath(); c.arc(-r * 0.08, 0, r * 0.42, 0, TAU); c.fill();
+  c.restore();
+}
+
+/** A lateen yard slung long across a mast: under sail, or furled as a bundle of cloth along the yard. */
+function yard(set, x, len, slant, bulge) {
+  if (set) return lateen(x, len, slant, bulge);
+  const fx = x + Math.cos(slant) * len * 0.4, fy = -Math.sin(slant) * len * 0.4, ax = x - Math.cos(slant) * len * 0.6, ay = Math.sin(slant) * len * 0.6;
+  spar(fx, fy, ax, ay, 0.95, '#d9c9a0'); spar(fx, fy, ax, ay, 0.34); mastHead(x, 0.5);
+}
+
 function anchor(x, y, side) {
   c.save(); c.translate(x, y); c.scale(1, side);
   c.strokeStyle = '#1b1c20'; c.lineWidth = 0.16; c.lineCap = 'round'; c.beginPath();
@@ -979,6 +999,254 @@ function today(L, B, masts) {
   pennant(masts.reduce((a, b) => (b.yard > a.yard ? b : a)).x);
 }
 
+// ---------- the galleass, after Passebon's engraving of about 1690 ----------
+// Her side view is measured off the engraving (docs/research/ship-art/iron-reavers/galleass-passebon-1690.jpg),
+// turned to face right, at 14.16 of its pixels to the metre. That makes her 68 m over all, about a third
+// longer than a real one, so that she is the largest ship in the game. Bow toward +x; up is -y and the sea is 0.
+// From above she is worked out from the side view, since no plan of her was found.
+const GAL = {
+  red: '#a92f27', ochre: '#cfa548', ochreDark: '#a37a2c', wood: '#7b4a2b', woodDark: '#4c2b19', slate: '#6d8792', slateDark: '#3d525c', ink: '#24160d',
+  sail: '#c2ab58', sailDark: '#94803a', oars: 26, oarFirst: 16.9, oarGap: 1.46,
+  // Each mast: where it stands, its height, the low and high end of its yard, and the free corner of its sail.
+  masts: [
+    { x: 25.2, top: 25.5, low: [35.1, 9.6], high: [9.3, 40.1], clew: [8.3, 5.9] },
+    { x: 3.1, top: 29.5, low: [15.6, 8.3], high: [-15.8, 42.7], clew: [-13, 6.7] },
+    { x: -16.1, top: 21, low: [-7.7, 8], high: [-26.7, 28.3], clew: [-25.7, 10.6] },
+  ],
+};
+/** The height of the frame her oars rest on: level forward and climbing toward her stern. */
+const oarFrame = (x) => 2.35 + (x < 8 ? (8 - x) ** 2 * 0.002 : 0);
+const oarAt = (i) => GAL.oarFirst - i * GAL.oarGap;
+/** Her broadside, as [x, height]: one gun in every gap between two oars, eight in her forecastle and seven aft. */
+const GAL_GUNS = {
+  waist: Array.from({ length: GAL.oars - 1 }, (_, i) => oarAt(i) - GAL.oarGap / 2),
+  fore: [[29.4, 6.6], [27.2, 6.4], [23.2, 6.05], [21.2, 5.9], [19.6, 5.75], [28.4, 3.7], [22.6, 3.5], [20.4, 3.5]],
+  aft: [[-22.6, 5.5], [-24.2, 5.75], [-25.8, 6], [-27.4, 6.3], [-29, 6.6], [-23.4, 3.2], [-26, 3.4]],
+};
+
+function shape(fill, line, width, draw) {
+  c.beginPath(); draw(); if (fill) { c.fillStyle = fill; c.fill(); } if (line) { c.strokeStyle = line; c.lineWidth = width; c.stroke(); }
+}
+const through = (pts) => pts.forEach(([x, h], i) => (i ? c.lineTo(x, -h) : c.moveTo(x, -h)));
+const block = (pts, fill, line = GAL.ink, width = 0.12) => shape(fill, line, width, () => { through(pts); c.closePath(); });
+const strake = (pts, colour, width) => shape(null, colour, width, () => through(pts));
+
+function galleassSide() {
+  const G = GAL, xs = (a, b, f) => Array.from({ length: 41 }, (_, i) => { const x = a + ((b - a) * i) / 40; return [x, f(x)]; });
+  // Masts go behind everything on deck.
+  for (const m of G.masts) shape(null, G.ink, 0.95, () => through([[m.x, 4], [m.x, m.top]])), shape(null, G.wood, 0.7, () => through([[m.x, 4], [m.x, m.top]]));
+  // Her rudder, then her hull: a tall curved stem, and a round run up to the sternpost.
+  shape(G.slate, G.ink, 0.14, () => { c.moveTo(-28.4, 0); c.quadraticCurveTo(-31.2, -2.4, -31, -8.2); c.lineTo(-30.1, -8.2); c.lineTo(-28, 0); c.closePath(); });
+  const body = () => {
+    c.moveTo(34, -7.9); c.bezierCurveTo(34.4, -4.4, 32.4, -1.2, 28.8, 0); c.lineTo(-25.5, 0); c.bezierCurveTo(-28.6, -0.4, -30.2, -2.8, -30.4, -7.6);
+    c.lineTo(-20.5, -oarFrame(-20.5)); for (let x = -20; x <= 18; x += 1) c.lineTo(x, -oarFrame(x)); c.lineTo(18.5, -5.4); c.lineTo(31.4, -6.2); c.lineTo(32.8, -7.2); c.closePath();
+  };
+  const g = c.createLinearGradient(0, -7, 0, 0); g.addColorStop(0, '#96603a'); g.addColorStop(0.6, G.wood); g.addColorStop(1, G.woodDark);
+  shape(g, G.ink, 0.16, body);
+  c.save(); c.beginPath(); body(); c.clip();
+  for (let h = 0.3; h < 4; h += 0.38) strake(xs(34, -31, (x) => h + Math.max(0, oarFrame(x) - 2.35) * 0.9 + (x > 18 ? (x - 18) ** 2 * 0.006 : 0)), 'rgba(35, 18, 8, 0.28)', 0.05);
+  // The two red strakes that run her whole length.
+  for (const h of [0.7, 1.25]) strake(xs(34, -31, (x) => h + Math.max(0, oarFrame(x) - 2.35) * 0.95 + (x > 18 ? (x - 18) ** 2 * 0.009 : 0)), G.red, 0.17);
+  c.restore();
+  // The head: a gilded stem and red rails swept up from it to the forecastle.
+  shape(null, G.ochre, 0.45, () => { c.moveTo(33.7, -7.6); c.quadraticCurveTo(34, -4.6, 32.4, -2.6); });
+  for (const k of [0, 1, 2, 3]) shape(null, G.red, 0.2, () => { c.moveTo(33.1 - k * 0.15, -7.2 + k * 1.05); c.quadraticCurveTo(31.8, -4.6 + k * 0.75, 30.2, -5.2 + k * 0.9); });
+  shape(G.red, G.ink, 0.1, () => c.arc(33.5, -8.2, 0.7, 0, TAU));
+  // The forecastle: a lower side, and a gun deck standing out over it, rounded at the front.
+  block([[30.6, 5.4], [30.2, 2.5], [18.7, 2.4], [18.7, 5.2]], G.ochreDark);
+  strake([[30.3, 3], [18.7, 2.8]], G.red, 0.2); strake([[30.5, 4.5], [18.7, 4.3]], G.red, 0.2);
+  block([[31.4, 7.7], [30.9, 5.5], [18, 5], [17.6, 6.5]], G.ochre);
+  shape('#33231a', G.red, 0.28, () => c.ellipse(30.9, -6.5, 0.65, 1.15, 0.1, 0, TAU));
+  strake([[31.5, 7.8], [17.4, 6.6]], G.red, 0.42); strake([[30.9, 5.6], [17.8, 5.05]], G.red, 0.28);
+  // Her anchor, lashed to the bow.
+  c.save(); c.translate(24.6, -3.9); c.rotate(0.22);
+  shape(null, '#2f3a42', 0.3, () => { c.moveTo(3, 0); c.lineTo(-2, 0); c.moveTo(-0.7, -1.5); c.quadraticCurveTo(-3.2, 0, -0.7, 1.5); c.moveTo(-1.3, -1.6); c.lineTo(-0.2, -1.3); c.moveTo(-1.3, 1.6); c.lineTo(-0.2, 1.3); });
+  strake([[2.3, 1.5], [2.3, -1.5]], G.woodDark, 0.42); shape(null, '#2f3a42', 0.16, () => c.arc(3.35, 0, 0.35, 0, TAU));
+  c.restore();
+  // The waist: a painted screen that hides the rowers, and the frame the oars rest on.
+  block([...xs(18.5, -20.4, (x) => oarFrame(x) + 2.2), ...xs(-20.4, 18.5, oarFrame)], G.ochre);
+  for (const h of [0.75, 1.4]) strake(xs(18.5, -20.4, (x) => oarFrame(x) + h), 'rgba(70, 95, 70, 0.65)', 0.13);
+  strake(xs(18.5, -20.4, (x) => oarFrame(x) + 2.2), G.slate, 0.24);
+  block([...xs(18.5, -20.6, oarFrame), ...xs(-20.6, 18.5, (x) => oarFrame(x) - 0.85)], G.slateDark);
+  for (let x = 18; x > -20.4; x -= 0.73) strake([[x, oarFrame(x) - 0.05], [x - 0.45, oarFrame(x) - 0.8]], '#a9bcc2', 0.16);
+  // Aft: the lower gallery, slung out from her side on a gilded bracket.
+  block([[-20.4, oarFrame(-20.4)], [-30.2, 5.6], [-30.3, 7.8], [-20.4, 5.9]], '#b9a267');
+  block([[-20.2, 5.9], [-30.3, 7.8], [-30.1, 8.3], [-20.2, 6.5]], G.slate);
+  strake([[-20.4, 4], [-30.4, 5.6]], '#a9bcc2', 0.3);
+  shape(null, G.red, 0.3, () => { for (const x of [-22.8, -24.6, -26.4]) { c.moveTo(-24.6, -1.7); c.quadraticCurveTo(-24.6, -3, x, -4.3); } });
+  shape(G.ochre, G.ink, 0.08, () => c.arc(-24.6, -1.7, 0.4, 0, TAU));
+  shape(null, '#a9bcc2', 0.14, () => { c.moveTo(-20.6, -4); c.lineTo(-21, -1); c.moveTo(-21.5, -4.1); c.lineTo(-21.9, -1); for (let h = 1.3; h < 4; h += 0.45) { c.moveTo(-20.5 - (4 - h) * 0.13, -h); c.lineTo(-21.5 - (4 - h) * 0.13, -h); } });
+  // Her upper stern: a long gilded side that climbs and reaches out past the rudder, and an arched cabin on it.
+  block([[-13.6, 5.3], [-20.4, 6.5], [-30.2, 8.3], [-32, 7.7], [-33.4, 9.4], [-34, 11.2], [-26, 9.4], [-13.6, 6.9]], G.ochre);
+  strake([[-14, 5.9], [-30, 8.7], [-33.4, 9.6]], G.red, 0.24);
+  shape(null, G.ochreDark, 0.12, () => { for (let x = -30.6; x > -33.4; x -= 0.55) { const h = 9.1 + (-30.6 - x) * 0.32; c.moveTo(x + 0.2, -h); c.arc(x, -h, 0.2, 0, TAU); } });
+  shape(G.ochre, G.ink, 0.12, () => { c.moveTo(-20.6, -8.2); c.lineTo(-20.6, -9.4); c.quadraticCurveTo(-20.7, -10.3, -21.6, -10.4); c.lineTo(-28.4, -11.7); c.lineTo(-28.4, -9.8); c.closePath(); });
+  shape(G.slate, G.ink, 0.12, () => { c.moveTo(-20.5, -9.3); c.quadraticCurveTo(-20.7, -10.4, -21.6, -10.5); c.lineTo(-28.6, -11.9); c.lineTo(-28.6, -11); c.closePath(); });
+  shape(null, G.ink, 0.07, () => { for (let x = -22; x > -28; x -= 0.45) { const h = 9.1 + (-22 - x) * 0.19; c.moveTo(x, -h); c.lineTo(x, -h - 0.55); } });
+  strake([[-13.6, 7], [-26, 9.5], [-34, 11.3]], G.red, 0.3); strake([[-28.6, 11], [-34, 12.3]], G.red, 0.2);
+  shape(null, G.red, 0.14, () => { for (let x = -28.8; x > -34; x -= 0.6) { const h = 10.1 + (-28.8 - x) * 0.23; c.moveTo(x, -h); c.lineTo(x, -h - 1); } });
+  shape(G.red, G.ink, 0.08, () => c.arc(-34.1, -12, 0.35, 0, TAU));
+  // The stern lantern in its red hoop, and her ensign.
+  shape(null, G.red, 0.24, () => { c.moveTo(-26.8, -11.4); c.lineTo(-26.8, -13); c.arc(-27.5, -13, 0.7, 0, Math.PI, true); c.lineTo(-28.2, -11.8); });
+  shape('#f0dc9a', G.ink, 0.08, () => { c.moveTo(-27.5, -13.3); c.lineTo(-27.1, -12.6); c.lineTo(-27.5, -11.9); c.lineTo(-27.9, -12.6); c.closePath(); });
+  shape(null, G.woodDark, 0.25, () => through([[-32, 11], [-32, 19.2]]));
+  shape('#c4473f', '#7d2620', 0.1, () => { c.moveTo(-32.1, -19); c.bezierCurveTo(-34.4, -19.6, -35.4, -16.6, -39.6, -13.6); c.bezierCurveTo(-37.6, -12.8, -38.4, -11.4, -38, -10.4); c.bezierCurveTo(-35.8, -13.4, -34, -11.8, -32.1, -13.4); c.closePath(); });
+  // Guns: a dark port and a muzzle in it.
+  const port = ([x, h], r) => { shape('#1a1210', G.red, 0.1, () => c.rect(x - r, -h - r, r * 2, r * 2)); shape('#8d979b', '#1a1210', 0.06, () => c.arc(x, -h, r * 0.62, 0, TAU)); };
+  for (const p of GAL_GUNS.fore) port(p, 0.4);
+  for (const p of GAL_GUNS.aft) port(p, 0.38);
+  for (const x of GAL_GUNS.waist) port([x, oarFrame(x) + 0.36], 0.28);
+  // People on the forecastle and before the cabin.
+  [30, 28.3, 27, 24, 22.8, 21.7, 20, 18.6].forEach((x, i) => { const h = 6.7 + (x - 17.4) * 0.085; shape(['#5a6f7c', '#a0402f', '#4b5a3c'][i % 3], null, 0, () => c.rect(x - 0.25, -h - 0.8, 0.5, 0.8)); shape('#d8ab84', null, 0, () => c.arc(x, -h - 1, 0.23, 0, TAU)); });
+  // Oars, run in and cocked up toward her stern as in the engraving.
+  for (let i = 0; i < G.oars; i++) {
+    const x = oarAt(i), h = oarFrame(x) + 0.45, end = [x - 7.6, h + 2.7 + Math.max(0, oarFrame(x - 7.6) - oarFrame(x)) * 0.8];
+    strake([[x, h], end], '#5d1814', 0.34); strake([[x, h], end], '#bb3a30', 0.22);
+  }
+  // Shrouds, then sails, then the long yards over them.
+  for (const m of G.masts) shape(null, 'rgba(36, 22, 13, 0.6)', 0.08, () => { for (const k of [-6, -4.6, -3.3, -2.1, 1.8, 3, 4.2, 5.4]) { c.moveTo(m.x, -m.top + 2); c.lineTo(m.x + k * (m.top / 27), -(m.x > 20 ? 7 : oarFrame(m.x + k) + 2.3 + (m.x < -10 ? 1.4 : 0))); } });
+  for (const { low, high, clew } of G.masts) {
+    const leech = [high[0] + (clew[0] - high[0]) * 0.55 + (low[0] - high[0]) * 0.2, high[1] + (clew[1] - high[1]) * 0.55];
+    const cloth = new Path2D(); cloth.moveTo(low[0], -low[1]); cloth.lineTo(high[0], -high[1]);
+    cloth.quadraticCurveTo(leech[0], -leech[1], clew[0], -clew[1]);
+    cloth.quadraticCurveTo((low[0] + clew[0]) / 2 - 1, -(low[1] + clew[1]) / 2 - 3.6, low[0], -low[1]); cloth.closePath();
+    const sg = c.createLinearGradient(low[0], 0, high[0], 0); sg.addColorStop(0, G.sailDark); sg.addColorStop(0.55, G.sail); sg.addColorStop(1, '#a8923f');
+    c.fillStyle = sg; c.fill(cloth);
+    c.save(); c.clip(cloth); shape(null, 'rgba(80, 62, 20, 0.3)', 0.07, () => { for (let x = high[0] - 2; x < low[0]; x += 1.1) { c.moveTo(x, -44); c.quadraticCurveTo(x + 1.6, -20, x - 0.6, 0); } }); c.restore();
+    c.strokeStyle = '#5c4a1c'; c.lineWidth = 0.14; c.stroke(cloth);
+    strake([low, high], G.ink, 0.75); strake([low, high], '#96603a', 0.52);
+    for (const t of [0.36, 0.44, 0.52]) { const at = (k) => [low[0] + (high[0] - low[0]) * k, low[1] + (high[1] - low[1]) * k]; strake([at(t), at(t + 0.018)], G.ink, 0.95); }
+  }
+  for (const m of G.masts) { shape(G.red, '#7d2620', 0.08, () => { c.moveTo(m.x, -m.top - 2.2); c.quadraticCurveTo(m.x - 1.4, -m.top - 2.8, m.x - 3, -m.top - 1.8); c.lineTo(m.x - 2.9, -m.top - 0.1); c.quadraticCurveTo(m.x - 1.4, -m.top - 0.8, m.x, -m.top - 0.2); c.closePath(); }); strake([[m.x, m.top - 1], [m.x, m.top + 2.4]], G.ink, 0.2); }
+}
+
+/** From above. Under sail her oars trail aft; furled, they are out and she is rowing. */
+function galleass(set = true) {
+  const G = GAL, half = 7.9;
+  const H = [[33.8, 0.3], [32.6, 1.8], [30.6, 3.9], [27.5, 5.5], [23, 6.4], [14, 6.8], [0, 6.9], [-12, 6.6], [-20, 6], [-26, 5], [-30.4, 3.9]];
+  const hp = hull(H, false), wide = (x) => widthAt(H, x);
+  shadow(hp, 2.2, 2.6);
+  for (let i = 0; i < G.oars; i++) for (const s of [-1, 1]) {
+    const x = oarAt(i), a = [x, s * (half - 0.3)], b = set ? [x - 7.4, s * (half + 1.9)] : [x - 3.4, s * (half + 9.4)];
+    c.lineCap = 'butt'; c.strokeStyle = '#5d1814'; c.lineWidth = 0.3; c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke();
+    c.strokeStyle = '#bb3a30'; c.lineWidth = 0.19; c.stroke();
+    // The blade, broader than the loom, is only in sight when she is rowing.
+    if (!set) { c.strokeStyle = '#d3b98a'; c.lineWidth = 0.4; c.beginPath(); c.moveTo(b[0] + 0.72, b[1] - s * 2); c.lineTo(...b); c.stroke(); }
+  }
+  rudder(-31.6);
+  // The gallery that reaches out past her rudder.
+  const ov = new Path2D(); for (const [x, y] of mirrored([[-28, 4.3], [-32.4, 3.5], [-34, 2.6]])) ov.lineTo(x, y); ov.closePath();
+  shadow(ov, 1.2, 1.5); c.fillStyle = G.ochre; c.fill(ov); c.strokeStyle = G.red; c.lineWidth = 0.3; c.stroke(ov);
+  hullFill(hp, 7, G.woodDark, G.wood); c.save(); c.clip(hp); c.strokeStyle = G.red; c.lineWidth = 0.7; c.stroke(hp); c.restore();
+  // The oar frame: a long straight-sided box laid over her curved hull.
+  const box = new Path2D(); box.rect(-20.6, -half, 39.2, half * 2);
+  shadow(box, 1.4, 1.7); c.fillStyle = G.slateDark; c.fill(box); c.strokeStyle = G.ink; c.lineWidth = 0.2; c.stroke(box);
+  c.strokeStyle = '#a9bcc2'; c.lineWidth = 0.14; c.beginPath(); for (let x = 18; x > -20.4; x -= 0.73) for (const s of [-1, 1]) { c.moveTo(x, s * 7.1); c.lineTo(x - 0.4, s * 7.8); } c.stroke();
+  const deck = new Path2D(); deck.rect(-20.6, -7, 39.2, 14); planks(deck, 18.6, -20.6, 7, '#a8804f');
+  // Benches slant down each side, with rowers on them; a gun stands in every gap.
+  for (let i = 0; i < G.oars; i++) for (const s of [-1, 1]) {
+    const x = oarAt(i); c.lineCap = 'butt';
+    c.strokeStyle = '#5a3a20'; c.lineWidth = 0.36; c.beginPath(); c.moveTo(x + 0.35, s * 1.6); c.lineTo(x - 0.15, s * 5); c.stroke();
+    for (let k = 0; k < 4; k++) { c.fillStyle = ['#c79a72', '#a0402f', '#b98a62'][(i + k) % 3]; c.beginPath(); c.arc(x + 0.28 - k * 0.12, s * (2 + k * 0.82), 0.27, 0, TAU); c.fill(); }
+  }
+  for (const x of GAL_GUNS.waist) for (const s of [-1, 1]) gun(x, s, 7.6, 0.72);
+  c.fillStyle = 'rgba(30, 16, 6, 0.3)'; c.fillRect(-20.6, -1.35, 39.2, 2.9);
+  const way = new Path2D(); way.rect(-20.6, -1.1, 39.2, 2.2); planks(way, 18.6, -20.6, 1.1, '#c49d68');
+  for (const x of [12, 7, -3, -9]) hatch(x + 0.9, x - 0.9, 1.3);
+  // The forecastle: broad, half round at the front, with guns that look ahead.
+  const fp = new Path2D(); fp.moveTo(17.6, -6.9); fp.lineTo(25.4, -6.5); fp.bezierCurveTo(33.6, -5.6, 33.6, 5.6, 25.4, 6.5); fp.lineTo(17.6, 6.9); fp.closePath();
+  shadow(fp, 1.3, 1.6); planks(fp, 32, 17.6, 7, '#c29a64');
+  c.strokeStyle = G.ochre; c.lineWidth = 0.9; c.stroke(fp); c.strokeStyle = G.red; c.lineWidth = 0.42; c.stroke(fp);
+  for (const [x] of GAL_GUNS.fore.slice(0, 5)) for (const s of [-1, 1]) if (x < 27) gun(x, s, 6.5, 0.9);
+  for (const a of [-0.95, -0.48, 0, 0.48, 0.95]) { c.save(); c.translate(26.2, 0); c.rotate(a - Math.PI / 2); gun(0, 1, a ? 5.5 : 5.2, 1.05); c.restore(); }
+  capstan(20.8, 0, 0.8); ladder(17.6, 3.8, -1);
+  // The stern: a raised deck, the arched cabin, and a lantern.
+  const D = [[-13.6, 5], [-20, 5.6], [-26, 4.7], [-30.4, 3.9], [-33.6, 2.5]], sp = new Path2D(); for (const [x, y] of mirrored(D)) sp.lineTo(x, y); sp.closePath();
+  shadow(sp, 1.1, 1.4); planks(sp, -13.6, -33.6, 5.7, '#c49d68'); c.strokeStyle = G.ochre; c.lineWidth = 0.8; c.stroke(sp); c.strokeStyle = G.red; c.lineWidth = 0.36; c.stroke(sp);
+  for (const s of [-1, 1]) { const q = new Path2D(); q.moveTo(-20.4, s * 5.7); q.lineTo(-20.4, s * 7.3); q.lineTo(-29.6, s * 5.7); q.lineTo(-30.3, s * 4.1); q.closePath(); c.fillStyle = G.slate; c.fill(q); c.strokeStyle = G.ink; c.lineWidth = 0.16; c.stroke(q); }
+  for (const [x] of GAL_GUNS.aft.slice(0, 5)) for (const s of [-1, 1]) { const y = 7.2 - (-20.4 - x) * 0.17; c.fillStyle = '#1b1c20'; c.fillRect(x - 0.17, s > 0 ? y - 0.3 : -y - 0.8, 0.34, 1.1); }
+  const cab = new Path2D(); cab.rect(-28.6, -2.5, 8.1, 5); shadow(cab, 1, 1.2);
+  const cg = c.createLinearGradient(0, -2.5, 0, 2.5); cg.addColorStop(0, G.slateDark); cg.addColorStop(0.45, '#9db3bb'); cg.addColorStop(1, G.slateDark);
+  c.fillStyle = cg; c.fill(cab); c.strokeStyle = G.ink; c.lineWidth = 0.16; c.stroke(cab);
+  c.strokeStyle = 'rgba(20, 35, 42, 0.4)'; c.lineWidth = 0.07; c.beginPath(); for (let x = -28; x < -20.6; x += 0.6) { c.moveTo(x, -2.5); c.lineTo(x, 2.5); } c.stroke();
+  wheel(-18.6); lantern(-30.2, 0); lantern(-33, 0);
+  person(-15, 2.4, 0); person(23.4, -2.6, 0, '#a0402f');
+  // Her three great slanting yards.
+  canvas(G.sail, G.sailDark, 'rgba(80, 62, 20, 0.6)');
+  yard(set, 25.2, 26, 0.13, 2.2); yard(set, 3.1, 31.5, 0.13, 2.6); yard(set, -16.1, 19, 0.13, 1.8);
+  canvas(); pennant(3.1, G.red, 9);
+}
+
+// ---------- how big she is beside what is in the game ----------
+const fillPoly = (pts) => { c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); c.fill(); };
+const mirrored = (half) => [...half, ...half.slice().reverse().map(([x, y]) => [x, -y])];
+const disc = (x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); };
+const bar = (x0, y0, x1, y1, w) => { c.lineWidth = w; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); };
+/** A square sail seen from her side: only its belly shows. */
+function sailEdge(x, foot, high) {
+  c.beginPath(); c.moveTo(x, -foot); c.quadraticCurveTo(x + high * 0.42, -foot - high * 0.45, x, -foot - high); c.closePath(); c.fill();
+}
+
+/** A ship that is in the game, from the same sums as `sailing` in src/render3d/ships.ts. */
+function shipInGame(L, B, masts, reaver) {
+  const plan = [[0.5, 0.03], [0.46, 0.3], [0.38, 0.62], [0.26, 0.88], [0.1, 1], [-0.12, 1], [-0.3, 0.93], [-0.42, 0.8], [-0.5, 0.66]];
+  const high = 0.7 + B * 0.26, deckAt = (x) => high + (x > 0 ? 2.6 : 3.4) * (x / L) ** 2 * high * 0.75;
+  const aft = -L * 0.41, cabin = B * 0.2, spar = [Math.cos(0.32) * L * 0.13, Math.sin(0.32) * L * 0.13];
+  return {
+    above() {
+      fillPoly(mirrored(plan.map(([u, w]) => [u * L, (w * B) / 2])));
+      for (const [x, yard] of masts) bar(x, -yard * 0.9, x, yard * 0.9, 0.5);
+      if (!reaver) return bar(L * 0.58 - spar[0], 0, L * 0.58 + spar[0], 0, 0.45);
+      for (const x of [9, 4.5, 0, -4.5, -9]) for (const s of [-1, 1]) disc(x, s * (B / 2 - 0.1), 1.3);
+      fillPoly([[14, -0.9], [20, 0], [14, 0.9]]);
+      for (const s of [-1, 1]) fillPoly([[-14, s * 2], [-17.2, s * 3.3], [-14, s * 3.2]]);
+    },
+    side() {
+      fillPoly([...plan.map(([u]) => [u * L, -deckAt(u * L) - 0.8]), [-L / 2, 0], [L / 2, 0]]);
+      c.fillRect(aft - L * 0.085, -deckAt(aft) - cabin - 0.3, L * 0.17, cabin + 0.5);
+      for (const [x, yard] of masts) {
+        const foot = deckAt(x), tall = yard * 2.75;
+        bar(x, -foot, x, -foot - tall, 0.5);
+        sailEdge(x + 0.35, foot + tall * 0.17, tall * 0.38); sailEdge(x + 0.35, foot + tall * 0.6, tall * 0.3);
+      }
+      if (!reaver) { const y = deckAt(L / 2) + 1.7; return bar(L * 0.58 - spar[0], -y + spar[1], L * 0.58 + spar[0], -y - spar[1], 0.4); }
+      fillPoly([[14, -0.1], [20, -1], [14, -1.9]]);
+      const y = deckAt(aft) + 2.6; fillPoly([[-14.5, -y + 2.3], [-17.2, -y - 1.9], [-13.6, -y + 1.6]]);
+    },
+  };
+}
+
+/** The destroyer's outline, from her row and her shape in the game. */
+const DESTROYER = {
+  above() { for (const [x, r] of [[27, 0.8], [25.4, 1.1], [23.3, 1.5], [20.6, 2], [17.3, 2.6], [13.5, 3.1], [9.5, 3.4], [-14.5, 3.4], [-18.5, 3.2], [-22.5, 2.8], [-25.8, 2.1]]) disc(x, 0, r); c.fillRect(-14.5, -3.45, 26, 6.9); },
+  side() { fillPoly([[28, 0], [28, -4.4], [13, -4.3], [13, -2.4], [-28, -2.4], [-28, 0]]); c.fillRect(7, -7.4, 6.4, 5.2); c.fillRect(2.1, -8.5, 2.6, 6.5); c.fillRect(-9.1, -8.5, 2.6, 6.5); c.fillRect(-14, -4.2, 3.2, 2); c.fillRect(15.4, -6, 3.2, 2); c.fillRect(-18.6, -4.2, 3.2, 2); bar(6.4, -2.4, 6.4, -15.6, 0.4); },
+};
+/** The galleass large from the side and from above, then at the sailing zoom, then in outline beside the ships in the game. */
+function galleassSheet(top) {
+  const put = (x, y, zoom, draw, ink) => { c.save(); c.translate(x, y); c.scale(zoom, zoom); c.lineCap = ink ? 'butt' : 'round'; c.lineJoin = 'round'; if (ink) c.fillStyle = c.strokeStyle = ink; draw(); c.restore(); };
+  const say = (s, x, y, bold) => { c.textAlign = bold ? 'center' : 'left'; c.font = (bold ? '600 14px' : '13px') + ' system-ui'; c.fillStyle = 'rgba(0,20,35,.85)'; c.fillText(s, x, y); };
+  c.fillStyle = '#c9d6d6'; c.fillRect(0, top, W, 1610);
+  c.fillStyle = '#4f8396'; c.fillRect(0, top + 640, W, 30);
+  say('Galleass, after Passebon about 1690: from the side, under sail (zoom 14)', 20, top + 24);
+  put(560, top + 646, 14, galleassSide);
+  put(1290, top + 646, 2.6, galleassSide); say('Sailing (zoom 2.6)', 1290, top + 500, true);
+  c.fillStyle = '#1c5878'; c.fillRect(0, top + 670, W, 560);
+  seed = 301; put(500, top + 950, 14, () => galleass(false));
+  seed = 301; put(1235, top + 800, 5.6, () => galleass(true));
+  seed = 301; put(1130, top + 1080, 2.6, () => galleass(true)); seed = 301; put(1340, top + 1080, 2.6, () => galleass(false));
+  c.textAlign = 'left'; c.font = '13px system-ui'; c.fillStyle = 'rgba(255,255,255,.75)';
+  c.fillText('From above, furled and rowing (zoom 14)', 20, top + 694); c.fillText('Under sail (zoom 5.6)', 1040, top + 694); c.fillText('Sailing (zoom 2.6)', 1040, top + 960);
+  say('Beside the ships in the game, all at one scale (zoom 4.2)', 20, top + 1254);
+  const dark = '#0d0f12';
+  let x = 30;
+  for (const [name, long, ship] of [['Galleass 68 m', 73, null], ['Destroyer 56 m', 57, DESTROYER], ['Galleon 42 m', 53, shipInGame(42, 12, [[12, 8.5], [1, 11.5], [-11, 9]], false)], ['Reaver 30 m', 38, shipInGame(30, 7.4, [[7, 6.6], [-4.5, 7.6]], true)], ['Brig 28 m', 36, shipInGame(28, 8, [[6.5, 6.8], [-4.5, 8]], false)], ['Sloop 20 m', 26, shipInGame(20, 6, [[1.5, 6]], false)]]) {
+    const mid = x + (long * 4.2) / 2;
+    if (ship) { put(mid, top + 1320, 4.2, ship.above, dark); put(mid, top + 1575, 4.2, ship.side, dark); }
+    else { seed = 301; put(mid + 6, top + 1320, 4.2, () => galleass(true)); put(mid + 6, top + 1575, 4.2 * 0.999, galleassSide); }
+    say(name, mid, top + 1598, true); x += long * 4.2 + 38;
+  }
+}
+
 // ---------- the sheet ----------
 const SHIPS = [
   ['Today: brig', () => today(28, 8, [{ x: 6.5, yard: 6.8 }, { x: -4.5, yard: 8 }])],
@@ -1072,5 +1340,6 @@ c.font = '13px system-ui'; c.fillStyle = 'rgba(255,255,255,.6)'; c.textAlign = '
 c.fillText('On deck (zoom 9)', 20, 28);
 c.fillText('Sailing (zoom 2.6)', 20, 690);
 row(2.6, 770, big);
+galleassSheet(860);
 }
 </script>

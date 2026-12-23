@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Galleass, a concept</title>
+    <style>
+      body { margin: 0; overflow: hidden; background: #0b1a24; }
+      canvas { display: block; }
+      .controls { position: fixed; left: 12px; bottom: 12px; display: grid; gap: 6px; padding: 10px; border-radius: 6px; background: #0b1a24cc; color: #f1f6f8; font: 12px system-ui, sans-serif; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div class="controls">
+      <span>Drag to turn, scroll to zoom</span>
+      <label>Look at <select id="look"><option value="both">both ships</option><option value="game">the game's style</option><option value="realistic">the realistic style</option></select></label>
+      <label><input id="maps" type="checkbox" /> Bumps, shine and metal (both styles)</label>
+      <label><input id="wood" type="checkbox" /> Wood on her hull (game's style)</label>
+      <label><input id="deckwood" type="checkbox" /> Wood on her decks (game's style)</label>
+      <label><input id="better" type="checkbox" /> Every battery upgraded</label>
+      <label><input id="slots" type="checkbox" /> Show her slots</label>
+      <label><input id="fleet" type="checkbox" /> The ships in the game beside her</label>
+      <button id="reset">The view a player starts with</button>
+    </div>
+    <script type="module" src="./galleass.ts"></script>
+  </body>
+</html>

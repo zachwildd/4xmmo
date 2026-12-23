@@ -2,11 +2,14 @@ import * as THREE from 'three';
 import { GUNS } from '../sim/kinds/guns.ts';
 import type { GunDef, GunId } from '../sim/kinds/guns.ts';
 import { SHIPS } from '../sim/kinds/ships.ts';
+import { barrelBack, DECK_GAP, isBattery } from '../sim/components/guns.ts';
 import type { Mount } from '../sim/components/guns.ts';
+import { galleass, railHigh } from './galleass.ts';
 import { add, box, Faces, GLOW, paint, post } from './parts.ts';
 
 // Ships, built from the game's own rows: her length, her beam, where her masts stand and where
-// her guns are. The rest is looks. A sailing ship is one recipe; the destroyer has her own.
+// her guns are. The rest is looks. A sailing ship is one recipe; the destroyer has her own, and
+// so has the galleass, in galleass.ts.
 
 export type ShipId = keyof typeof SHIPS;
 
@@ -139,6 +142,23 @@ export function buildGun(id: GunId): THREE.Group {
     for (const z of [-0.4, 0.4]) barrel(0.34, 0.8, z);
     return g;
   }
+  if (isBattery(row.type)) {
+    // All that shows of it is in her side: for each cannon a dark port with its red lid up, and the muzzle run out. Its lower deck is at the foot.
+    const decks = row.decks ?? 1;
+    const abreast = row.barrels! / decks;
+    for (let n = 0; n < row.barrels!; n++) {
+      const port = new THREE.Group();
+      const aside = ((n % abreast) - (abreast - 1) / 2) * row.gap!;
+      port.position.set(row.length - barrelBack(row, aside), 0.5 + (decks - 1 - Math.floor(n / abreast)) * DECK_GAP, aside);
+      // Round a bow each looks out its own way.
+      if (row.round) port.rotation.y = -Math.asin(aside / row.round);
+      box(port, '#120c0a', 0.12, 0.84, 0.84, 0, -0.42, 0);
+      box(port, '#a92f27', 0.1, 0.8, 0.9, 0.36, 0.28, 0).rotation.z = -1.15;
+      add(port, new THREE.CylinderGeometry(0.21, 0.27, 1.5, 8), paint(metal), 0.35, -0.04, 0).rotation.z = -Math.PI / 2;
+      g.add(port);
+    }
+    return g;
+  }
   if (row.lot === 'rpg') {
     // A launcher on a post: a tube open at both ends and flared behind, a shield, and the rocket's head out in front.
     post(g, '#24282c', 0.5, 0.2, 0.95, 0.5, 0, 0);
@@ -186,13 +206,15 @@ const FORE = 4.3;
 /** How high the gun on a mount stands. */
 export function gunHeight(id: ShipId, m: Mount): number {
   if (id === 'destroyer') return m.x > 13 ? FORE : LOW;
+  // Her batteries are in her side: the upper ports of one are a little under her rail, and it is built up from the lower.
+  if (id === 'galleass') return m.high === undefined ? railHigh(m.x) - 2.95 : m.high - 0.5;
   const { length, beam } = SHIPS[id].hull;
   const high = deckAmidships(beam);
   return high + sheer(m.x / length, high) + (id === 'reaver' ? 0.7 : 0.1);
 }
 
 /** Any ship with masts. Everything about her size follows from her row. */
-function sailing(id: Exclude<ShipId, 'destroyer'>): THREE.Group {
+function sailing(id: Exclude<ShipId, 'destroyer' | 'galleass'>): THREE.Group {
   const row = SHIPS[id];
   const L = row.hull.length;
   const B = row.hull.beam;
@@ -207,7 +229,10 @@ function sailing(id: Exclude<ShipId, 'destroyer'>): THREE.Group {
   // Her plan, as parts of her length and beam, and the rise of her deck toward each end.
   const plan: [number, number][] = [[0.5, 0.03], [0.46, 0.3], [0.38, 0.62], [0.26, 0.88], [0.1, 1], [-0.12, 1], [-0.3, 0.93], [-0.42, 0.8], [-0.5, 0.66]];
   const rise = (u: number) => sheer(u, high);
-  g.add(hull(plan.map(([u, w]) => [u * L, (w * B) / 2, high + rail + rise(u)]), B * 0.3, rail, colours));
+  const skin = hull(plan.map(([u, w]) => [u * L, (w * B) / 2, high + rail + rise(u)]), B * 0.3, rail, colours);
+  // The line of her rail, for her planks to follow.
+  skin.userData.sheer = (x: number) => high + rail + rise(x / L);
+  g.add(skin);
   const deckAt = (x: number) => high + rise(x / L);
 
   // Aft: a raised quarterdeck with stern windows, taller on a bigger ship.
@@ -313,5 +338,9 @@ function destroyer(): THREE.Group {
 
 /** A ship of one of the game's kinds. */
 export function buildShip(id: ShipId): THREE.Group {
-  return id === 'destroyer' ? destroyer() : sailing(id);
+  if (id === 'destroyer') return destroyer();
+  if (id !== 'galleass') return sailing(id);
+  const g = galleass();
+  for (const m of SHIPS.galleass.guns.mounts) gun(g, m, gunHeight(id, m));
+  return g;
 }

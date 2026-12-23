@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ShipStyle } from '../flags.ts';
 import { colour } from './batches.ts';
 import type { Batches } from './batches.ts';
 import { plain } from './parts.ts';
@@ -35,6 +36,8 @@ export interface Brush {
   /** Where the camera looks from, on the map. */
   x: number;
   y: number;
+  /** How ships are drawn. */
+  ships: ShipStyle;
 }
 
 /** Is something near enough to be worth drawing? */

@@ -6,6 +6,7 @@ import { closeStale, takeWorld } from '../src/actions.ts';
 import type { ButtonPress } from '../src/buttons.ts';
 import { toScreen, toWorld } from '../src/camera.ts';
 import type { Press } from '../src/events.ts';
+import { readFlags } from '../src/flags.ts';
 import { handle } from '../src/handle.ts';
 import type { Output, Step } from '../src/outputs.ts';
 import type { Command } from '../src/sim/commands.ts';
@@ -231,7 +232,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const press = (button: ButtonPress): Press => ({ on: 'button', press: button });
   const up: Press = { on: 'keyup', code: 'KeyR' };
   /** Open a label, choose a mount under it if it has any, and pick something from the list. */
-  const picking = (topic: 'gun' | 'cloth', id: string, mount?: number | 'all'): Press[] => [press({ do: 'open', topic }), ...(mount === undefined ? [] : [press({ do: 'gun', mount })]), press({ do: 'pick', id })];
+  const picking = (topic: 'gun' | 'cloth' | 'battery' | 'bow', id: string, mount?: number | 'all'): Press[] => [press({ do: 'open', topic }), ...(mount === undefined ? [] : [press({ do: 'gun', mount })]), press({ do: 'pick', id })];
   /** The same, and press the button on its card. */
   const having = (...of: Parameters<typeof picking>): Press[] => [...picking(...of), press({ do: 'buy' })];
   /** What is open, in short. */
@@ -294,6 +295,12 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const others = play(armed, having('gun', 'bronze-cannon', 'all'));
   const undone = play(armed, having('gun', 'cannon', 3));
   const unchosen = play(guns, [press({ do: 'pick', id: 'rpg' }), press({ do: 'buy' })]);
+  // The galleass has two sorts of battery, and all of one are changed without the other.
+  const great = opened('galleass', 20000);
+  const sides = play(great, having('battery', 'bronze-battery', 'all'));
+  const bow = play(great, having('bow', 'bronze-bow-battery', 20));
+  const mountsOf = (r: typeof sides) => sent(r).flatMap((c) => (c.c === 'fit' ? [c.mount] : []));
+  check('every side battery of a galleass is changed at once and her bow battery is not, and that is changed by itself', mountsOf(sides).length === 20 && !mountsOf(sides).includes(20) && mountsOf(bow).join() === '20', `sides: ${mountsOf(sides).length} fitted; bow: mount ${mountsOf(bow)}`);
   const small = play(opened('sloop', 9000), having('gun', 'rpg', 0));
   const short = play(opened('brig', 499), having('gun', 'rpg', 3));
   const fits = (st: typeof swapped) => sent(st).map((c) => (c.c === 'fit' ? `${c.gun} on ${c.mount}` : c.c)).join();
@@ -364,6 +371,12 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const without = sent(play(at(admin, there.x, there.y), [click()]));
   const letGo = sent(play(at(admin, there.x, there.y), [key('KeyT'), { on: 'keyup', code: 'KeyT' }, click()]));
   check('an admin holding T and clicking asks for their ship to be put at the cursor, and nobody else does', !refused.some((c) => c.c === 'teleport') && went?.c === 'teleport' && Math.hypot(went.x - there.x, went.y - there.y) < 5 && !without.some((c) => c.c === 'teleport') && !letGo.some((c) => c.c === 'teleport'), `not an admin: sent ${JSON.stringify(refused)}; an admin: sent ${JSON.stringify(went)}; without T: ${JSON.stringify(without)}`);
+}
+
+{
+  const read = (address: string) => readFlags(new URLSearchParams(address));
+  const [none, asked, wrong] = [read(''), read('ships=realistic'), read('ships=shiny')];
+  check('ships are low-poly unless the address asks for realistic, and an answer that is not one of the options is told of', none.flags.ships === 'low-poly' && !none.wrong.length && asked.flags.ships === 'realistic' && !asked.wrong.length && wrong.flags.ships === 'low-poly' && wrong.wrong.length === 1 && atHome().flags.ships === 'low-poly', `asked for nothing: ${none.flags.ships}; realistic: ${asked.flags.ships}; shiny: ${wrong.flags.ships}, "${wrong.wrong[0]}"`);
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall input checks passed');

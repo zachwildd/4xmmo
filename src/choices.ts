@@ -1,4 +1,5 @@
 import type { Command } from './sim/commands.ts';
+import { isBattery } from './sim/components/guns.ts';
 import type { Ship } from './sim/components/hull.ts';
 import type { Player } from './sim/game.ts';
 import { countOf } from './sim/inventory.ts';
@@ -59,7 +60,7 @@ const row = (id: GunId): GunDef => GUNS[id];
 const shotOf = (gun: GunDef) => kindDef(gun.shot as KindId).cannonball ?? kindDef(gun.shot as KindId).torpedo!;
 /** What a gun takes off a hull each time it fires, from all its barrels. */
 export const damageOf = (gun: GunDef): number => shotOf(gun).damage * gun.power * (gun.barrels ?? 1);
-const sortOf = (gun: GunDef) => (gun.type === 'turret' ? 'Turret' : gun.type === 'tube' ? 'Torpedo tube' : `${gun.lot === 'rpg' ? 'Launcher' : 'Cannon'} · ${SIZES[gun.size]}`);
+const sortOf = (gun: GunDef) => (gun.type === 'turret' ? 'Turret' : gun.type === 'tube' ? 'Torpedo tube' : gun.type === 'battery' ? 'Battery' : gun.type === 'bow' ? 'Bow battery' : `${gun.lot === 'rpg' ? 'Launcher' : 'Cannon'} · ${SIZES[gun.size]}`);
 const mountFor = (gun: GunDef) => (gun.type === 'gun' ? `${SIZES[gun.size]} mount` : `${gun.type} mount`);
 /** A hole this big, in metres, breaks what stands near it. */
 const BREAKS = 3;
@@ -68,7 +69,7 @@ function effectsOf(gun: GunDef): string[] {
   return [
     ...(shotOf(gun).hole >= BREAKS ? ['Breaks masts and guns nearby'] : []),
     ...(gun.swing ? ['Turns to follow your aim'] : []),
-    ...((gun.barrels ?? 1) > 1 ? [`Fires ${gun.barrels} barrels at once`] : []),
+    ...((gun.barrels ?? 1) > 1 ? [`Fires ${gun.barrels} ${isBattery(gun.type) ? 'cannons' : 'barrels'} at once`] : []),
     ...(gun.type === 'tube' ? ['Runs through the water'] : []),
     ...(gun.type === 'tube' || gun.lot ? ['Fired with Space'] : []),
   ];

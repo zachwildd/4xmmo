@@ -1,5 +1,7 @@
 import { NORTH } from './camera.ts';
 import type { Camera } from './camera.ts';
+import { readFlags } from './flags.ts';
+import type { Flags } from './flags.ts';
 import type { Viewport } from './render/frame.ts';
 import type { Lot } from './sim/components/guns.ts';
 import { playerById } from './sim/game.ts';
@@ -45,6 +47,8 @@ export interface State {
   /** Who this client is in that world: their ship, their name. Found afresh in each picture. */
   readonly me: Player;
 
+  /** Which way each thing we have not made up our minds about is done: see flags.ts. */
+  readonly flags: Flags;
   /** The messages on screen, oldest first. */
   readonly toasts: readonly Toast[];
   /** Sound is off. */
@@ -76,6 +80,7 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     dt: 0,
     world,
     me,
+    flags: readFlags(new URLSearchParams()).flags,
     toasts: [],
     muted,
     cam: { x: me.ship.pos.x, y: me.ship.pos.y, z: 0, zoom, turn: NORTH, tilt: 0.5 },
