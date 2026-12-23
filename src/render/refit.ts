@@ -107,7 +107,7 @@ function footFor(s: State, pictureOf: PictureOf): string {
     return `<div class="name-plate">${kindDef(ship.kind).name}${looking ? '<small>Laid up</small>' : ''}<div class="hull-left${left < 0.35 ? ' low' : ''}"><i style="width:${left * 100}%"></i></div></div>`;
   }
   const count = t.card?.commands.filter((c) => c.c === 'fit').length ?? 0;
-  const label = gun !== null ? 'Upgrade this one' : !t.slots.length ? 'Upgrade' : count === t.slots.length ? `Upgrade all ${count}` : `Upgrade the other ${count}`;
+  const label = gun !== null ? 'Upgrade this one' : t.slots.length < 2 ? 'Upgrade' : count === t.slots.length ? `Upgrade all ${count}` : `Upgrade the other ${count}`;
   // The other guns that could stand on the mount that is chosen, each with what it would change.
   const instead = offeredInstead(s).map((c, i) => `<button class="offer instead" ${does({ do: 'buy', instead: i })}${me.gold < c.price! ? ' disabled' : ''}><small>Swap for: ${c.name}</small><span class="facts">${changesOf(c).join('')}</span>${priceTag(c.price!, me.gold)}</button>`).join('');
   // With nothing better to be had, it says so in place of a price.

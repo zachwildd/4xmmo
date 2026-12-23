@@ -1895,7 +1895,8 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   g.ships = [ship];
   const muzzles = guns.mounts.map((m, i) => muzzleOn(m as Mount, ship.guns.mounts[i]));
   const longest = Object.values(KINDS).every((k) => !('hull' in k) || k.hull.length <= hull.length);
-  check('the galleass is the longest ship, with ten batteries a side whose muzzles are at her side', longest && guns.mounts.length === 20 && muzzles.every((m) => Math.abs(m.y) > 6 && Math.abs(m.y) <= hull.beam / 2), `${hull.length} m; ${guns.mounts.length} mounts; muzzles ${Math.min(...muzzles.map((m) => Math.abs(m.y))).toFixed(1)} to ${Math.max(...muzzles.map((m) => Math.abs(m.y))).toFixed(1)} m out`);
+  const sides = muzzles.slice(0, 20);
+  check('the galleass is the longest ship, with ten batteries a side whose muzzles are at her side, and one at her bow', longest && guns.mounts.length === 21 && guns.mounts[20].type === 'bow' && sides.every((m) => Math.abs(m.y) > 6 && Math.abs(m.y) <= hull.beam / 2), `${hull.length} m; ${guns.mounts.length} mounts; muzzles ${Math.min(...sides.map((m) => Math.abs(m.y))).toFixed(1)} to ${Math.max(...sides.map((m) => Math.abs(m.y))).toFixed(1)} m out`);
   const gaps = hull.circles.slice(1).filter(([x, , r], i) => hull.circles[i][0] - x > hull.circles[i][2] + r - 1);
   check('nothing passes between the circles of her hull', !gaps.length, `${gaps.length} gaps`);
   const hulk = shipAt(g, ship.pos.x + Math.cos(ship.heading + Math.PI / 2) * 100, ship.pos.y + Math.sin(ship.heading + Math.PI / 2) * 100, 'galleon', 99);
@@ -1905,6 +1906,23 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   for (let n = 0; n < 1.5 / STEP; n++) tick(g, { turn: 0 }, STEP);
   const fires = g.events.slice(before).filter((e) => e.type === 'fire');
   check('her broadside is forty shot, hits what is abeam of her and never herself', fires.length === 40 && hulk.health.hp < KINDS.galleon.health.max && ship.health.hp === KINDS.galleass.health.max, `${fires.length} shot; the galleon has ${hulk.health.hp} of ${KINDS.galleon.health.max} left`);
+
+  // Her bow battery, on a fresh ship with nothing ahead of her: five shot in a curve, from high up.
+  const b = soloGame(1, SPAWN, 'galleass');
+  b.ships = [b.player];
+  const bow = b.player;
+  const [fx, fy] = [Math.cos(bow.heading), Math.sin(bow.heading)];
+  const start = b.events.length;
+  orderFire(bow, bow.pos.x + fx * 180, bow.pos.y + fy * 180);
+  tick(b, { turn: 0 }, STEP);
+  const balls = [...each(b, 'pos', 'flight', 'cannonball')].map((e) => ({ along: (e.pos.x - bow.pos.x) * fx + (e.pos.y - bow.pos.y) * fy, aside: -(e.pos.x - bow.pos.x) * fy + (e.pos.y - bow.pos.y) * fx, from: e.flight.arc!.from }));
+  const curved = balls.length === 5 && [-5.2, -2.6, 0, 2.6, 5.2].every((want, n) => Math.abs(balls[n].aside - want) < 0.2) && balls[2].along - balls[0].along > 2 && balls[2].along - balls[4].along > 2;
+  const seen = b.events.slice(start).filter((e) => e.type === 'fire');
+  check('ordered to fire ahead, only her bow battery does: five shot from round her bow, higher than her side', curved && balls.every((s) => Math.abs(s.from - 6.8) < 1e-9) && seen.length === 5 && seen.every((e) => e.type === 'fire' && e.z === 6.8) && bow.guns.mounts.every((m, n) => (n === 20) === m.reload > 0), balls.map((s) => `${s.along.toFixed(1)} m ahead, ${s.aside.toFixed(1)} aside`).join('; '));
+  const me = b.local;
+  for (const id of ['battery', 'bow-battery'] as const) putIn(me.inventory, 'gun', id);
+  const swaps = [fitBlock(bow, 20, 'battery', me), fitBlock(bow, 0, 'bow-battery', me)];
+  check('a side battery does not go at her bow, nor a bow battery in her side', swaps.every((why) => why === 'Wrong sort of mount'), swaps.join('; '));
 }
 
 process.exit(failures ? 1 : 0);

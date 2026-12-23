@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GUNS } from '../sim/kinds/guns.ts';
 import type { GunDef, GunId } from '../sim/kinds/guns.ts';
 import { SHIPS } from '../sim/kinds/ships.ts';
-import { DECK_GAP } from '../sim/components/guns.ts';
+import { barrelBack, DECK_GAP, isBattery } from '../sim/components/guns.ts';
 import type { Mount } from '../sim/components/guns.ts';
 import { galleass, railHigh } from './galleass.ts';
 import { add, box, Faces, GLOW, paint, post } from './parts.ts';
@@ -142,13 +142,16 @@ export function buildGun(id: GunId): THREE.Group {
     for (const z of [-0.4, 0.4]) barrel(0.34, 0.8, z);
     return g;
   }
-  if (row.type === 'battery') {
+  if (isBattery(row.type)) {
     // All that shows of it is in her side: for each cannon a dark port with its red lid up, and the muzzle run out. Its lower deck is at the foot.
     const decks = row.decks ?? 1;
     const abreast = row.barrels! / decks;
     for (let n = 0; n < row.barrels!; n++) {
       const port = new THREE.Group();
-      port.position.set(row.length, 0.5 + (decks - 1 - Math.floor(n / abreast)) * DECK_GAP, ((n % abreast) - (abreast - 1) / 2) * row.gap!);
+      const aside = ((n % abreast) - (abreast - 1) / 2) * row.gap!;
+      port.position.set(row.length - barrelBack(row, aside), 0.5 + (decks - 1 - Math.floor(n / abreast)) * DECK_GAP, aside);
+      // Round a bow each looks out its own way.
+      if (row.round) port.rotation.y = -Math.asin(aside / row.round);
       box(port, '#120c0a', 0.12, 0.84, 0.84, 0, -0.42, 0);
       box(port, '#a92f27', 0.1, 0.8, 0.9, 0.36, 0.28, 0).rotation.z = -1.15;
       add(port, new THREE.CylinderGeometry(0.21, 0.27, 1.5, 8), paint(metal), 0.35, -0.04, 0).rotation.z = -Math.PI / 2;
@@ -204,7 +207,7 @@ const FORE = 4.3;
 export function gunHeight(id: ShipId, m: Mount): number {
   if (id === 'destroyer') return m.x > 13 ? FORE : LOW;
   // Her batteries are in her side: the upper ports of one are a little under her rail, and it is built up from the lower.
-  if (id === 'galleass') return railHigh(m.x) - 2.95;
+  if (id === 'galleass') return m.high === undefined ? railHigh(m.x) - 2.95 : m.high - 0.5;
   const { length, beam } = SHIPS[id].hull;
   const high = deckAmidships(beam);
   return high + sheer(m.x / length, high) + (id === 'reaver' ? 0.7 : 0.1);

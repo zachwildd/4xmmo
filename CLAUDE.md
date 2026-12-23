@@ -130,7 +130,7 @@ These words are used with their usual meaning, and each has exactly one meaning 
 | **Laid up** | Said of a ship a player owns and is not sailing. | `player.laidUp` |
 | **Inventory** | The guns and parts a player owns that are not fitted to a ship. | `player.inventory`, `src/sim/inventory.ts` |
 | **Item** | One thing that can be in an inventory: a gun, a cloth or a rudder. | `ItemSort` |
-| **Battery** | Several cannons below deck that are one gun to load, aim and fire, on one mount. | `MountType` `'battery'`, `GUNS.battery` |
+| **Battery** | Several cannons below deck that are one gun to load, aim and fire, on one mount. A bow battery is one that looks ahead. | `MountType` `'battery'` and `'bow'`, `GUNS.battery`, `isBattery` |
 | **Bank** | All of a ship's mounts on one side, on her middle line, or her tubes. | `bankOf`, `src/sim/components/guns.ts` |
 | **Tick** | One advance of the world by the server. | `stepGame` |
 | **Intent** | What an entity is trying to do this tick: where to steer, what to shoot at. | `entity.intent` |

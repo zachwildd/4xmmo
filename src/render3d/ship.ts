@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isBattery } from '../sim/components/guns.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import { SINK_TIME } from '../sim/components/hull.ts';
 import { def } from '../sim/kinds.ts';
@@ -263,7 +264,7 @@ export function paintShip(b: Brush, ship: Ship, whose: keyof typeof FLAGS, dt: n
     const g = ship.guns.mounts[i];
     if (g.gun === null || g.wrecked) return;
     // The ports of a battery are part of her side, and stay where they are however its cannons are pointed.
-    const swung = mount.type === 'battery' ? 0 : g.train;
+    const swung = isBattery(mount.type) ? 0 : g.train;
     b.batches.put(gunShape(g.gun, style), at.multiplyMatrices(base, matrix(mount.x, mount.y, gunHeight(id, mount), mount.face + swung)));
   });
 }

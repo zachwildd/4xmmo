@@ -9,6 +9,7 @@ import type { Sort } from '../src/render3d/shipMaterial.ts';
 import { buildGun, buildShip } from '../src/render3d/ships.ts';
 import type { ShipId } from '../src/render3d/ships.ts';
 import { lightAt, Sky } from '../src/render3d/sky.ts';
+import type { Mount } from '../src/sim/components/guns.ts';
 
 // The galleass, to see her from where a player would without a server, in both styles. She is
 // built by src/render3d/galleass.ts, as in the game. The sea, the sky and the camera are the game's too.
@@ -141,8 +142,13 @@ function layPlanks(g: THREE.Object3D, sides: boolean, decks: boolean, maps: bool
 function galleass(better: boolean, slots: boolean, wood: boolean, deckWood: boolean, maps: boolean): THREE.Group {
   const g = buildShip('galleass');
   for (const gun of g.children.filter((c) => c.userData.mount)) {
-    if (better) gun.clear().add(buildGun('bronze-battery'));
-    if (slots) g.add(new THREE.Box3Helper(new THREE.Box3().setFromObject(gun).expandByScalar(0.3), new THREE.Color('#fff2a8')));
+    if (better) gun.clear().add(buildGun((gun.userData.mount as Mount).type === 'bow' ? 'bronze-bow-battery' : 'bronze-battery'));
+    if (slots) {
+      const box = new THREE.Box3().setFromObject(gun).expandByScalar(0.3);
+      const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(...box.getSize(new THREE.Vector3()).toArray())), new THREE.LineBasicMaterial({ color: '#fff2a8' }));
+      box.getCenter(frame.position);
+      g.add(frame);
+    }
   }
   if (wood || deckWood) layPlanks(g, wood, deckWood, maps);
   return g;

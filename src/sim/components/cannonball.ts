@@ -32,7 +32,7 @@ export interface Cannonball {
   damage: number;
 }
 
-/** A gun goes off: a ball leaves this point at this speed, from the height of the ship's side, to come down after `life` seconds. `power` is the gun's: how much it makes of its shot. `down` is how far below the top of her side it leaves from, for a gun on a lower deck. */
+/** A gun goes off: a ball leaves this point at this speed, from the height of the ship's side, to come down after `life` seconds. `power` is the gun's: how much it makes of its shot. `down` is how far below the top of her side it leaves from, for a gun on a lower deck: less than 0 for one that is higher. */
 export function fireCannonball(game: Game, from: Ship, x: number, y: number, vx: number, vy: number, life: number, kind: KindId = 'cannonball', power = 1, down = 0): void {
   const damage = kindDef(kind).cannonball!.damage * power;
   create(game, kind, { pos: { x, y }, motion: { vx, vy }, flight: { age: 0, life, arc: arcDown(def(from, 'hull').height - down, life) }, cannonball: { from: from.id, damage } });

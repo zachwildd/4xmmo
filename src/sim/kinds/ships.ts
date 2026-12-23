@@ -112,9 +112,9 @@ export const SHIPS = {
     },
   },
   /**
-   * The great ship of the Iron Reavers, and the longest afloat: ten batteries a side below her deck,
-   * three slanting sails, and as slow to turn as she is to sink. Her numbers are a first guess,
-   * to be settled once she has been sailed. Nobody sails one but a player.
+   * The great ship of the Iron Reavers, and the longest afloat: ten batteries a side below her deck
+   * and one at her bow, three slanting sails, and as slow to turn as she is to sink. She is a
+   * capital ship, and is meant to be far stronger than any other. Nobody sails one but a player.
    */
   galleass: {
     name: 'Galleass',
@@ -142,7 +142,11 @@ export const SHIPS = {
     },
     health: { max: 400 },
     guns: {
-      mounts: GALLEASS_BATTERIES.flatMap(([x, half]) => [-1, 1].map((side) => ({ x, y: side * (half - GUNS.battery.length), face: (side * Math.PI) / 2, arc: 0.6, type: 'battery' as const, takes: 2 as const, standard: 'battery' as const }))),
+      mounts: [
+        ...GALLEASS_BATTERIES.flatMap(([x, half]) => [-1, 1].map((side) => ({ x, y: side * (half - GUNS.battery.length), face: (side * Math.PI) / 2, arc: 0.6, type: 'battery' as const, takes: 2 as const, standard: 'battery' as const }))),
+        // Under the front of her forecastle.
+        { x: 29.75, y: 0, face: 0, arc: 0.6, type: 'bow', takes: 2, high: 6.8, standard: 'bow-battery' },
+      ],
     },
   },
   /**

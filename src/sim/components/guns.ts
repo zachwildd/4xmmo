@@ -20,8 +20,11 @@ import type { Ship } from './hull.ts';
 // throws, what it fires) is its row in `kinds/guns.ts`. A ship is ordered to fire at a point:
 // every gun that can bear on it and is loaded goes off, one after another from the bow.
 
-/** The sorts of mount there are, and so the sorts of gun: a `gun` is a cannon on its carriage, a `turret` is a gun in a gunhouse that turns on the deck of a steel ship, a `tube` launches a torpedo, and a `battery` is several cannons below deck, each at a port of its own in her side, that are one gun to load, aim and fire. A gun goes only on a mount of its own sort. */
-export type MountType = 'gun' | 'turret' | 'tube' | 'battery';
+/** The sorts of mount there are, and so the sorts of gun: a `gun` is a cannon on its carriage, a `turret` is a gun in a gunhouse that turns on the deck of a steel ship, a `tube` launches a torpedo, and a `battery` is several cannons below deck, each at a port of its own in her side, that are one gun to load, aim and fire. A `bow` is a battery that looks ahead, its ports in a curve round her bow. A gun goes only on a mount of its own sort. */
+export type MountType = 'gun' | 'turret' | 'tube' | 'battery' | 'bow';
+
+/** Is this a sort of battery, whose cannons are at ports in her side? */
+export const isBattery = (type: MountType) => type === 'battery' || type === 'bow';
 
 /** The lots her guns are fired in, each by its own order: `gun` is her cannons, her turrets and her batteries, `tube` her torpedo tubes, and `rpg` her RPGs. */
 export type Lot = 'gun' | 'tube' | 'rpg';
@@ -39,6 +42,8 @@ export interface Mount {
   type: MountType;
   /** The biggest gun there is room for here. A smaller one goes here too. */
   takes: GunSize;
+  /** How high above the water its gun is, in metres, where that is not about the height of her side. */
+  high?: number;
   /** The gun she carries here as standard, or left out for a mount that is empty when she is new. Which gun stands here now is the ship's own: see `Gun`. */
   standard?: GunId;
 }
@@ -385,6 +390,8 @@ const ON_AIM = 1e-6;
 const BARREL_GAP = 0.6;
 /** How far below one deck of a battery the next is, in metres. */
 export const DECK_GAP = 1.6;
+/** How far back from the foremost a barrel is that is so far to the side: nothing in a straight row. */
+export const barrelBack = (gun: GunDef, aside: number) => (gun.round ? gun.round - Math.sqrt(gun.round ** 2 - aside ** 2) : 0);
 
 /**
  * A gun goes off toward an aim: `gun` is the row of the one on the mount. First it
@@ -423,9 +430,12 @@ function fireGun(game: Game, ship: Ship, m: Mount, g: Gun, gun: GunDef, aim: { x
   for (let b = 0; b < barrels; b++) {
     // How far to the side of the muzzle this barrel is: nothing for a gun with one. The upper deck comes first.
     const aside = ((b % abreast) - (abreast - 1) / 2) * (gun.gap ?? BARREL_GAP);
-    const down = Math.floor(b / abreast) * DECK_GAP;
-    const x = at.x - Math.sin(points) * aside;
-    const y = at.y + Math.cos(points) * aside;
+    const deck = Math.floor(b / abreast);
+    const down = deck * DECK_GAP - (m.high === undefined ? 0 : m.high - def(ship, 'hull').height);
+    // And how far behind it, for one of a row that curves.
+    const back = barrelBack(gun, aside);
+    const x = at.x - Math.sin(points) * aside - Math.cos(points) * back;
+    const y = at.y + Math.cos(points) * aside - Math.sin(points) * back;
     const dir = points + (game.rng() * 2 - 1) * gun.spread;
     if (torpedo) {
       // A torpedo strays only in the way it sets off. It runs at the speed of its tube, and as far as the tube sends it, wherever the aim is.
@@ -435,7 +445,8 @@ function fireGun(game: Game, ship: Ship, m: Mount, g: Gun, gun: GunDef, aim: { x
       const flight = (Math.min(Math.max(Math.hypot(dx, dy), 1), gun.range) / speed) * (1 + (game.rng() - 0.5) * 0.04);
       fireCannonball(game, ship, x, y, Math.cos(dir) * speed, Math.sin(dir) * speed, flight, shot, gun.power, down);
     }
-    if (gun.type === 'battery') game.events.push({ type: 'fire', x, y, dir, shot, ...(down ? { quiet: true } : {}) });
+    const high = m.high === undefined ? {} : { z: m.high };
+    if (isBattery(gun.type)) game.events.push({ type: 'fire', x, y, dir, shot, ...high, ...(deck ? { quiet: true } : {}) });
     else if (b === 0) game.events.push({ type: 'fire', x: at.x, y: at.y, dir, shot });
   }
 }
