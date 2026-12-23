@@ -13,6 +13,9 @@ const REAVER_BASTIONS = [
   [-9, 3.55, 4.6],
 ];
 
+/** Where the Galleass's batteries are: how far forward of midships the middle of each is, and half her breadth there, which is where its muzzles are. */
+const GALLEASS_BATTERIES = [[21, 6.9], [16.6, 7.24], [12.2, 7.37], [7.8, 7.5], [3.4, 7.5], [-1, 7.49], [-5.4, 7.43], [-9.8, 7.27], [-14.2, 6.98], [-18.6, 6.5]];
+
 export const SHIPS = {
   /** Small, quick and nimble, but fragile. Runs when you get close. */
   sloop: {
@@ -106,6 +109,40 @@ export const SHIPS = {
         { x, y: -(muzzle - GUNS.cannon.length), face: -Math.PI / 2, arc: 0.9, type: 'gun' as const, takes: 2 as const, standard: 'cannon' as const },
         { x, y: muzzle - GUNS.cannon.length, face: Math.PI / 2, arc: 0.9, type: 'gun' as const, takes: 2 as const, standard: 'cannon' as const },
       ]),
+    },
+  },
+  /**
+   * The great ship of the Iron Reavers, and the longest afloat: ten batteries a side below her deck,
+   * three slanting sails, and as slow to turn as she is to sink. Her numbers are a first guess,
+   * to be settled once she has been sailed. Nobody sails one but a player.
+   */
+  galleass: {
+    name: 'Galleass',
+    family: 'ship',
+    hull: {
+      length: 68,
+      beam: 15,
+      height: 4.6,
+      price: 5000,
+      // Too long for an oval: these follow her sides, bow first.
+      circles: [
+        [30, 0, 3], [25.5, 0, 5.7], [21, 0, 6.8], [16.5, 0, 7.2], [12, 0, 7.4], [7.5, 0, 7.5], [3, 0, 7.5], [-1.5, 0, 7.5],
+        [-6, 0, 7.4], [-10.5, 0, 7.2], [-14.5, 0, 6.9], [-18.5, 0, 6.5], [-22.5, 0, 5.8], [-26.5, 0, 4.9], [-30, 0, 3.8], [-32.5, 0, 2],
+      ],
+    },
+    sails: {
+      speed: 0.6,
+      accel: 0.4,
+      turn: 0.4,
+      masts: [
+        { x: 25.2, yard: 7.6 },
+        { x: 3.1, yard: 9.1 },
+        { x: -16.1, yard: 6 },
+      ],
+    },
+    health: { max: 400 },
+    guns: {
+      mounts: GALLEASS_BATTERIES.flatMap(([x, half]) => [-1, 1].map((side) => ({ x, y: side * (half - GUNS.battery.length), face: (side * Math.PI) / 2, arc: 0.6, type: 'battery' as const, takes: 2 as const, standard: 'battery' as const }))),
     },
   },
   /**

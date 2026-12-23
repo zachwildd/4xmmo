@@ -255,6 +255,7 @@ export class Sound {
 
   /** The sound of something that happened in the world. */
   event(e: GameEvent, ears: { x: number; y: number }): void {
+    if (e.type === 'fire' && e.quiet) return;
     this.play(soundOf(e), 'x' in e ? e : undefined, ears);
   }
 

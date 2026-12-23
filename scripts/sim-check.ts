@@ -649,7 +649,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     check('a ship that is laid up can be bettered by her owner and nobody else, and is kept when the one they sail goes down', bettered && safe && g.player.hull.sinking === 0 && me.gold === 0 && me.laidUp.length === 1 && me.laidUp[0] === old && !g.entities.includes(old), `her first gun a ${old.guns.mounts[0].gun}, ${old.sails.fitted.cloth} sails; after sinking: ${me.gold} gold, a ${g.player.kind} afloat and ${me.laidUp.map((one) => one.kind).join(', ')} laid up`);
     // Every ship but the cutter is for sale.
     const lines = (Object.keys(KINDS) as KindId[]).filter((id) => kindDef(id).hull).map((id) => `${id} ${kindDef(id).hull!.price ?? 'not for sale'}`);
-    check('every kind of ship has a price, but for the one nobody buys', lines.join('; ') === 'sloop 300; cutter not for sale; brig 600; galleon 1500; reaver 1000; destroyer 3000' && checkKinds().length === 0, lines.join('; '));
+    check('every kind of ship has a price, but for the one nobody buys', lines.join('; ') === 'sloop 300; cutter not for sale; brig 600; galleon 1500; reaver 1000; galleass 5000; destroyer 3000' && checkKinds().length === 0, lines.join('; '));
   }
   {
     // Sails and rudder are parts. A new ship has her kind's standard ones, which change nothing.
@@ -1836,7 +1836,7 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('a player who starts at sea is in open water, with NPC ships close around', wet && close.length >= 4 && nearest > 60 && ships(g).length === before + 6, `all afloat: ${wet}; ${close.length} NPC ships within 200 m, the nearest ${nearest.toFixed(0)} m off; ${ships(g).length - before} ships added`);
 }
 
-// A battery is four cannons, two over two, that are one gun. No ship has a mount for one yet, so a galleon's first to starboard is made one while this is checked, and put back after.
+// A battery is four cannons, two over two, that are one gun. A galleon's first to starboard is made one while this is checked, and put back after.
 {
   const mounts = KINDS.galleon.guns.mounts as Mount[];
   const i = mounts.findIndex((m) => m.face > 0);
@@ -1870,10 +1870,11 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
     const balls = [...each(g, 'pos', 'flight', 'cannonball')];
     const where = balls.map((b) => `${(-(b.pos.x - from.x) * Math.sin(out) + (b.pos.y - from.y) * Math.cos(out)).toFixed(1)}/${b.flight.arc!.from.toFixed(1)}`);
     const heard = g.events.slice(before).filter((e) => e.type === 'fire').length;
+    const loud = g.events.slice(before).filter((e) => e.type === 'fire' && !e.quiet).length;
     const high = def(ship, 'hull').height;
     const across = balls.map((b) => -(b.pos.x - from.x) * Math.sin(out) + (b.pos.y - from.y) * Math.cos(out));
     const placed = [-1.1, 1.1, -1.1, 1.1].every((want, n) => Math.abs(across[n] - want) < 0.15) && [0, 0, 1.6, 1.6].every((down, n) => Math.abs(balls[n].flight.arc!.from - (high - down)) < 1e-9);
-    check('a battery fires four shots at once, two over two, each from a port of its own and each seen and heard', fired && balls.length === 4 && placed && heard === 4, `metres to the side of the middle, and up: ${where.join(', ')}; ${heard} heard`);
+    check('a battery fires four shots at once, two over two, each from a port of its own and each seen, and one heard for each two', fired && balls.length === 4 && placed && heard === 4 && loud === 2, `metres to the side of the middle, and up: ${where.join(', ')}; ${heard} seen and ${loud} heard`);
     check('and then it is one gun to load', Math.abs(ship.guns.mounts[i].reload - row.reload) < 0.05 && !canFire(ship, aim.x, aim.y), `${ship.guns.mounts[i].reload.toFixed(2)} s to load`);
 
     wreckGun(ship.guns, i);
@@ -1884,6 +1885,26 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
     Object.assign(mount, asBuilt);
   }
   check('with the galleon given her cannon back, every kind is well formed', checkKinds().length === 0, checkKinds().join('; ') || 'nothing wrong');
+}
+
+// The galleass: the longest ship there is, with ten batteries a side.
+{
+  const { hull, guns } = KINDS.galleass;
+  const g = soloGame(1, SPAWN, 'galleass');
+  const { player: ship } = g;
+  g.ships = [ship];
+  const muzzles = guns.mounts.map((m, i) => muzzleOn(m as Mount, ship.guns.mounts[i]));
+  const longest = Object.values(KINDS).every((k) => !('hull' in k) || k.hull.length <= hull.length);
+  check('the galleass is the longest ship, with ten batteries a side whose muzzles are at her side', longest && guns.mounts.length === 20 && muzzles.every((m) => Math.abs(m.y) > 6 && Math.abs(m.y) <= hull.beam / 2), `${hull.length} m; ${guns.mounts.length} mounts; muzzles ${Math.min(...muzzles.map((m) => Math.abs(m.y))).toFixed(1)} to ${Math.max(...muzzles.map((m) => Math.abs(m.y))).toFixed(1)} m out`);
+  const gaps = hull.circles.slice(1).filter(([x, , r], i) => hull.circles[i][0] - x > hull.circles[i][2] + r - 1);
+  check('nothing passes between the circles of her hull', !gaps.length, `${gaps.length} gaps`);
+  const hulk = shipAt(g, ship.pos.x + Math.cos(ship.heading + Math.PI / 2) * 100, ship.pos.y + Math.sin(ship.heading + Math.PI / 2) * 100, 'galleon', 99);
+  hulk.heading = ship.heading;
+  const before = g.events.length;
+  orderFire(ship, hulk.pos.x, hulk.pos.y);
+  for (let n = 0; n < 1.5 / STEP; n++) tick(g, { turn: 0 }, STEP);
+  const fires = g.events.slice(before).filter((e) => e.type === 'fire');
+  check('her broadside is forty shot, hits what is abeam of her and never herself', fires.length === 40 && hulk.health.hp < KINDS.galleon.health.max && ship.health.hp === KINDS.galleass.health.max, `${fires.length} shot; the galleon has ${hulk.health.hp} of ${KINDS.galleon.health.max} left`);
 }
 
 process.exit(failures ? 1 : 0);

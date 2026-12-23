@@ -400,7 +400,8 @@ export const DECK_GAP = 1.6;
  * has, so that it is seen and heard as one gun: it is at the muzzle, the way the first shot went.
  *
  * A battery goes off all at once too, but it is several cannons, and each is seen and heard: there
- * is an event for every barrel, at its own port. Those on a lower deck fire from lower down.
+ * is an event for every barrel, at its own port. Those on a lower deck fire from lower down,
+ * and are `quiet`: they are seen, and the one above is heard for both, or a broadside would be more sounds than can be played.
  *
  * A gun whose shot is a torpedo launches it the same way, from the same place. A torpedo is not
  * aimed to come down anywhere: it runs the whole range of its tube, at a steady speed.
@@ -434,7 +435,7 @@ function fireGun(game: Game, ship: Ship, m: Mount, g: Gun, gun: GunDef, aim: { x
       const flight = (Math.min(Math.max(Math.hypot(dx, dy), 1), gun.range) / speed) * (1 + (game.rng() - 0.5) * 0.04);
       fireCannonball(game, ship, x, y, Math.cos(dir) * speed, Math.sin(dir) * speed, flight, shot, gun.power, down);
     }
-    if (gun.type === 'battery') game.events.push({ type: 'fire', x, y, dir, shot });
+    if (gun.type === 'battery') game.events.push({ type: 'fire', x, y, dir, shot, ...(down ? { quiet: true } : {}) });
     else if (b === 0) game.events.push({ type: 'fire', x: at.x, y: at.y, dir, shot });
   }
 }

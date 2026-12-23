@@ -22,7 +22,13 @@ import type { Sail, ShipId } from './ships.ts';
 interface Model {
   body: THREE.BufferGeometry;
   /** Her sails, each on its mast: where the foot of the mast is, and which mast of hers it is. */
-  sails: (Sail & { mast: [x: number, high: number]; on: string })[];
+  sails: (Sail & { mast: [x: number, high: number]; on: string; lateen?: Lateen })[];
+}
+
+/** A sail that is not square, and so has a shape of its own. It hangs in that shape as CLOTH does, but full size, and `pose` puts it on its slanting yard. */
+interface Lateen {
+  shape: THREE.BufferGeometry;
+  pose: THREE.Matrix4;
 }
 
 const models = new Map<string, Model>();
@@ -40,14 +46,22 @@ function model(id: ShipId, style: ShipStyle): Model {
   const g = buildShip(id);
   m = {
     body: shaped(style, solidParts(g), g),
-    sails: meshesIn(g).filter((p) => p.userData.sail).map((c) => ({ ...(c.userData.sail as Sail), mast: [c.parent!.position.x, c.parent!.position.y], on: c.parent!.userData.spot as string })),
+    sails: meshesIn(g).filter(isSail).map((c) => ({ ...hung(c, style), mast: [c.parent!.position.x, c.parent!.position.y], on: c.parent!.userData.spot as string })),
   };
   models.set(`${style} ${id}`, m);
   return m;
 }
 
+const isSail = (o: THREE.Object3D) => !!(o.userData.sail || o.userData.lateen);
+/** What there is to know of a sail as she is built. A lateen has the height of its mast as its own, which is where a flag goes. */
+function hung(c: THREE.Mesh, style: ShipStyle): Sail & { lateen?: Lateen } {
+  if (c.userData.sail) return c.userData.sail as Sail;
+  c.updateMatrix();
+  return { x: 0, foot: 0, high: (c.userData.lateen as { top: number }).top, wide: 0, colour: '#ffffff', lateen: { shape: shaped(style, [c], c), pose: c.matrix.clone() } };
+}
+
 /** What of her is drawn as one: all but her sails and guns, and whatever of her has gone. */
-const solidParts = (g: THREE.Object3D, gone: ReadonlySet<string> = new Set()) => meshesIn(g, (o) => o.userData.sail || o.userData.mount || gone.has(o.userData.spot as string));
+const solidParts = (g: THREE.Object3D, gone: ReadonlySet<string> = new Set()) => meshesIn(g, (o) => isSail(o) || o.userData.mount || gone.has(o.userData.spot as string));
 
 /** The names of her broken spots, as the parts of her model are named. */
 const brokenSpots = (id: ShipId, b: Breakage) => new Set(b.broken.map((i) => spotsOf(id)[i]).map((s) => s.sort + s.n));
@@ -205,7 +219,11 @@ export function shipMatrix(ship: Ship, t: number): THREE.Matrix4 {
 
 const at = new THREE.Matrix4();
 
-function paintSail(b: Brush, base: THREE.Matrix4, s: Sail, set: number, [x, high]: [number, number]): void {
+function paintSail(b: Brush, base: THREE.Matrix4, s: Model['sails'][number], set: number, [x, high]: [number, number]): void {
+  if (s.lateen) {
+    b.batches.put(s.lateen.shape, at.multiplyMatrices(base, matrix(x, 0, high)).multiply(s.lateen.pose).scale(new THREE.Vector3(0.4 + 0.6 * set, set, 1)));
+    return;
+  }
   b.batches.put(CLOTHS[styleNow(b.ships)], at.multiplyMatrices(base, matrix(x + s.x, 0, high + s.foot + s.high, 0, [s.high * (0.4 + 0.6 * set), s.high * set, s.wide])), colour(s.colour));
 }
 
@@ -244,6 +262,8 @@ export function paintShip(b: Brush, ship: Ship, whose: keyof typeof FLAGS, dt: n
   def(ship, 'guns').mounts.forEach((mount, i) => {
     const g = ship.guns.mounts[i];
     if (g.gun === null || g.wrecked) return;
-    b.batches.put(gunShape(g.gun, style), at.multiplyMatrices(base, matrix(mount.x, mount.y, gunHeight(id, mount), mount.face + g.train)));
+    // The ports of a battery are part of her side, and stay where they are however its cannons are pointed.
+    const swung = mount.type === 'battery' ? 0 : g.train;
+    b.batches.put(gunShape(g.gun, style), at.multiplyMatrices(base, matrix(mount.x, mount.y, gunHeight(id, mount), mount.face + swung)));
   });
 }

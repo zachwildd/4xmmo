@@ -4,10 +4,12 @@ import type { GunDef, GunId } from '../sim/kinds/guns.ts';
 import { SHIPS } from '../sim/kinds/ships.ts';
 import { DECK_GAP } from '../sim/components/guns.ts';
 import type { Mount } from '../sim/components/guns.ts';
+import { galleass, railHigh } from './galleass.ts';
 import { add, box, Faces, GLOW, paint, post } from './parts.ts';
 
 // Ships, built from the game's own rows: her length, her beam, where her masts stand and where
-// her guns are. The rest is looks. A sailing ship is one recipe; the destroyer has her own.
+// her guns are. The rest is looks. A sailing ship is one recipe; the destroyer has her own, and
+// so has the galleass, in galleass.ts.
 
 export type ShipId = keyof typeof SHIPS;
 
@@ -201,13 +203,15 @@ const FORE = 4.3;
 /** How high the gun on a mount stands. */
 export function gunHeight(id: ShipId, m: Mount): number {
   if (id === 'destroyer') return m.x > 13 ? FORE : LOW;
+  // Her batteries are in her side: the upper ports of one are a little under her rail, and it is built up from the lower.
+  if (id === 'galleass') return railHigh(m.x) - 2.95;
   const { length, beam } = SHIPS[id].hull;
   const high = deckAmidships(beam);
   return high + sheer(m.x / length, high) + (id === 'reaver' ? 0.7 : 0.1);
 }
 
 /** Any ship with masts. Everything about her size follows from her row. */
-function sailing(id: Exclude<ShipId, 'destroyer'>): THREE.Group {
+function sailing(id: Exclude<ShipId, 'destroyer' | 'galleass'>): THREE.Group {
   const row = SHIPS[id];
   const L = row.hull.length;
   const B = row.hull.beam;
@@ -331,5 +335,9 @@ function destroyer(): THREE.Group {
 
 /** A ship of one of the game's kinds. */
 export function buildShip(id: ShipId): THREE.Group {
-  return id === 'destroyer' ? destroyer() : sailing(id);
+  if (id === 'destroyer') return destroyer();
+  if (id !== 'galleass') return sailing(id);
+  const g = galleass();
+  for (const m of SHIPS.galleass.guns.mounts) gun(g, m, gunHeight(id, m));
+  return g;
 }

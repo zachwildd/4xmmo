@@ -54,7 +54,7 @@ src/render/     what is on the screen over the world
 src/render3d/   the world, drawn in 3D with three.js
   world.ts      the view of the world and the list of what is painted, nothing else
   batches.ts    everything of one shape is drawn in one go, however many there are
-  ships.ts      how each ship is built; ship.ts puts one down where she is
+  ships.ts      how each ship is built, but for galleass.ts; ship.ts puts one down where she is
   shipMaterial.ts  the realistic style: one master material, and a row for each surface made from it
   dress.ts      making a built ship ready for the realistic style
   effects.ts    smoke, splashes and flashes; sea.ts has the wakes

@@ -111,9 +111,11 @@ Newest last. When a lesson changes a step, change the step as well.
 - 2026-12-22, galleass: wood on the hull was the biggest gain for the least work.
 - 2026-12-22, galleass: the first realistic version was too dirty. Clean first, wear only if asked.
 
+- 2026-12-22, galleass: to go in the game a ship needs a row in `src/sim/kinds/ships.ts`, a hull of small panels with a dark inside so that it can be holed, each mast in one group so that it can fall, and circles that follow her sides if she is long. `src/render3d/galleass.ts` has all of these, and her demo page draws the same model.
+
 ## Not tried yet
 
 - A quiz of unlabelled outlines, to test whether ships can be told apart by someone who did not draw them.
 - A second ship: her page would copy much of `demo/galleass.ts`. If it does, talk with Zach about sharing the page's set-up before a third.
 - Measuring how much a ship costs to draw, and merging her pieces.
-- Putting a concept in the game: a mount for batteries, and her balance.
+- Putting a concept in the game: her balance.
