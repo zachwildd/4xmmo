@@ -6,7 +6,7 @@ import { def, kindDef } from '../sim/kinds.ts';
 import { GUNS } from '../sim/kinds/guns.ts';
 import type { State } from '../state.ts';
 import { brokenOn, choiceShown, choicesShown, fleetOf, isForSale, offered, ownShip, shipShown, topicOpen, topicsOf, topicsShown } from '../upgrades.ts';
-import type { Bar, Card, Topic } from '../upgrades.ts';
+import type { Bar, Card, Slot, Topic } from '../upgrades.ts';
 
 // The refit screen, where a player's gold is spent: a menu of every ship, and a whole page for each,
 // whether she is theirs or one they might buy. This writes everything on it but the ship: the menu,
@@ -66,11 +66,14 @@ function labelsFor(s: State, pictureOf: PictureOf): string {
   }).join('');
 }
 
-/** A mark on each thing that is broken, and then a ring round each gun of the open label, which is seen when its tile is chosen or pointed at. yard.ts puts them in place in this order. */
+/** What a mount is called and what is on it: "Port gun 2: iron cannon". */
+const tipOf = (slot: Slot) => `${slot.name}: ${slot.broken ? 'knocked out' : slot.gun ? GUNS[slot.gun].name.toLowerCase() : 'empty'}`;
+
+/** A mark on each thing that is broken, and then a ring round each of her guns, which can be pressed, and is seen when it or its tile is pointed at or chosen. yard.ts puts them in place in this order. */
 function marksFor(s: State): string {
   return (
     brokenOn(shipShown(s)).map((b) => `<div class="pin"><div class="mark broken" data-tip="${b.name}">✕</div></div>`).join('') +
-    (topicOpen(s)?.slots ?? []).map((slot) => `<div class="pin"><div class="mark gun" data-ring="${slot.mount}"></div></div>`).join('')
+    topicsShown(s).flatMap((t) => t.slots).map((slot) => `<div class="pin"><div class="mark gun" data-gun="${slot.mount}" ${does({ do: 'gun', mount: slot.mount })} data-tip="${tipOf(slot)}"></div></div>`).join('')
   );
 }
 
@@ -85,7 +88,7 @@ function trayFor(t: Topic, chosen: number | 'all' | null, back: ButtonPress, pic
     const tiles = t.slots.filter((slot) => slot.group === name).map((slot, i, all) => {
       const look = slot.broken ? ' broken' : slot.gun ? '' : ' empty';
       const inside = slot.broken ? '<i>✕</i>' : slot.gun ? picture(slot.gun) : '<i>–</i>';
-      return `<button class="tile${look}${slot.mount === chosen ? ' on' : ''}" data-gun="${slot.mount}" ${does({ do: 'gun', mount: slot.mount })} data-tip="${slot.name}: ${slot.broken ? 'knocked out' : slot.gun ? GUNS[slot.gun].name.toLowerCase() : 'empty'}">${inside}<span>${all.length > 1 ? i + 1 : ''}</span></button>`;
+      return `<button class="tile${look}${slot.mount === chosen ? ' on' : ''}" data-gun="${slot.mount}" ${does({ do: 'gun', mount: slot.mount })} data-tip="${tipOf(slot)}">${inside}<span>${all.length > 1 ? i + 1 : ''}</span></button>`;
     });
     return group(name, tiles.join(''));
   });

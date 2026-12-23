@@ -139,12 +139,12 @@ export class Yard {
     });
     const marks = inside('.marks');
     const pointed = this.page.querySelector<HTMLElement>('[data-gun]:hover')?.dataset.gun ?? String(s.refit!.gun);
-    [...brokenOn(shipShown(s)), ...(topicOpen(s)?.slots ?? [])].forEach(({ at }, i) => {
+    [...brokenOn(shipShown(s)), ...topicsShown(s).flatMap((t) => t.slots)].forEach(({ at }, i) => {
       const [x, y] = onPage(at);
       marks[i].style.transform = `translate(${x}px, ${y}px)`;
       const mark = marks[i].firstElementChild as HTMLElement;
-      mark.classList.toggle('lit', mark.dataset.ring === pointed);
-      // What is on her far side is behind her.
+      mark.classList.toggle('lit', mark.dataset.gun === pointed);
+      // What is on her far side is behind her. Her guns there can still be seen across the deck.
       mark.classList.toggle('away', at[1] * side < -0.1);
     });
     this.tie(s, onPage);

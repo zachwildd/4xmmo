@@ -10,7 +10,7 @@ import type { Lot } from './sim/components/guns.ts';
 import type { Refit, State } from './state.ts';
 import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
-import { choicesShown, shipShown, topicOpen } from './upgrades.ts';
+import { choicesShown, shipShown, topicOpen, topicsShown } from './upgrades.ts';
 import type { Card, TopicKey } from './upgrades.ts';
 import { refitting, secondaries } from './view.ts';
 
@@ -114,12 +114,12 @@ export function openTopic(s: State, topic: TopicKey): State {
   return open ? refit(next, { turn: facing(next, open.at[0], 0) }) : s;
 }
 
-/** Choose one mount of the open label, or all of them, and turn her to show it. One that was chosen already is let go of. */
+/** Choose one mount, which opens the label it is under, or all of those under the open label, and turn her to show it. One that was chosen already is let go of. */
 export function chooseGun(s: State, mount: number | 'all'): State {
-  const open = topicOpen(s);
+  const open = mount === 'all' ? topicOpen(s) : topicsShown(s).find((t) => t.slots.some((one) => one.mount === mount));
   const slot = open?.slots.find((one) => one.mount === mount);
-  if (s.refit?.gun === mount || !(slot || (mount === 'all' && open?.slots.length))) return refit(s, { gun: null, picked: null });
-  return refit(s, { gun: mount, picked: null, ...(slot && { turn: facing(s, slot.at[0], slot.at[1]) }) });
+  if (s.refit?.gun === mount || !open?.slots.length) return refit(s, { gun: null, picked: null });
+  return refit(s, { topic: open.key, gun: mount, picked: null, ...(slot && { turn: facing(s, slot.at[0], slot.at[1]) }) });
 }
 
 /** Pick one of the things that could go in the slot that is chosen. */

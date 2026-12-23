@@ -41,7 +41,7 @@
 
 /* A label for each part that can be looked into, on a line from the ship. */
 .label { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: opacity 0.25s; }
-.label .line { position: absolute; left: 0; top: 0; height: 2px; transform-origin: 0 50%; background: linear-gradient(90deg, var(--brass), rgba(216, 169, 74, 0.5)); }
+.label .line { position: absolute; left: 0; top: 0; height: 2px; pointer-events: none; transform-origin: 0 50%; background: linear-gradient(90deg, var(--brass), rgba(216, 169, 74, 0.5)); }
 .label .line::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--brass); box-shadow: 0 0 0 1.5px var(--wood-dark); }
 .label button {
   position: absolute; translate: -50% -50%; display: flex; align-items: center; gap: 9px; padding: 4px 16px 4px 4px; border: 2px solid var(--brass); border-radius: 30px; cursor: pointer; white-space: nowrap;
@@ -61,9 +61,9 @@
 .pin { position: absolute; left: 0; top: 0; }
 .mark { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; }
 .mark.broken { display: grid; place-items: center; background: var(--loss); color: #fff; font: 700 13px system-ui, sans-serif; box-shadow: 0 0 0 2px #fff3, 0 0 12px rgba(220, 50, 30, 0.9); }
-.mark.gun { left: -17px; top: -17px; width: 34px; height: 34px; border: 3px solid var(--accent); box-shadow: 0 0 12px var(--accent), inset 0 0 8px var(--accent); opacity: 0; pointer-events: none; }
+.mark.gun { left: -17px; top: -17px; width: 34px; height: 34px; border: 3px solid var(--accent); box-shadow: 0 0 12px var(--accent), inset 0 0 8px var(--accent); opacity: 0; cursor: pointer; }
 .mark.gun.lit { opacity: 1; }
-.mark.away { opacity: 0; pointer-events: none; }
+.mark.broken.away { opacity: 0; pointer-events: none; }
 [data-tip]:hover::after {
   content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); padding: 4px 9px; border-radius: 4px; white-space: nowrap; z-index: 2; pointer-events: none;
   font: 600 var(--small) system-ui, sans-serif; color: var(--paper); background: var(--wood-dark); box-shadow: 0 0 0 1px var(--brass-dark);

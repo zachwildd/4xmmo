@@ -13,7 +13,7 @@ export type ButtonPress =
   | { do: 'look'; kind: KindId | null }
   /** A label on the ship: open it. */
   | { do: 'open'; topic: TopicKey }
-  /** A tile in the tray: choose that mount, or all of them, or no longer. */
+  /** A gun on the ship, or a tile in the tray: choose that mount, or all of them, or no longer. */
   | { do: 'gun'; mount: number | 'all' }
   /** A line of the list: show its card, and try it on the ship. */
   | { do: 'pick'; id: string }

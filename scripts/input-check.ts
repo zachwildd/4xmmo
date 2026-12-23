@@ -270,6 +270,15 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
     payAll.c === 'buy' && payAll.n === mounts && fitAll.length === mounts && fitAll.every((c) => c.c === 'fit') && sent(one).length === 2 && pay.c === 'buy' && pay.n === 1 && fit.c === 'fit' && fit.mount === 3 && fit.ship === rich.me.ship.id && sent(cloth).length === 2 && cost.c === 'buy' && part.c === 'fit-part' && part.slot === 'cloth' && sent(ship).length === 1 && change.c === 'buy-ship' && change.kind === 'galleon' && [all, one, cloth, ship].every((st) => st.state.refit !== null),
     `all: ${JSON.stringify(payAll)}, then ${fitAll.length} of ${mounts} guns; one: ${JSON.stringify(fit)}; sails: ${JSON.stringify(part)}; ship: ${JSON.stringify(change)}`);
 
+  // A gun is chosen straight from the ship with no label open, and one of another sort goes over to its label.
+  const straight = play(rich, [press({ do: 'gun', mount: 3 })]).state;
+  const letGo = play(straight, [press({ do: 'gun', mount: 3 })]).state;
+  const warship = opened('destroyer');
+  const [turret, tube] = ['turret', 'tube'].map((type) => def(warship.me.ship, 'guns').mounts.findIndex((m) => m.type === type));
+  const across = play(warship, [press({ do: 'gun', mount: turret }), press({ do: 'gun', mount: tube })]).state;
+  const missing = play(rich, [press({ do: 'gun', mount: 99 }), press({ do: 'gun', mount: 'all' })]).state;
+  check('a gun pressed on the ship opens its list, whatever was open before', open(straight) === 'own/gun/3' && open(letGo) === 'own/gun/null' && open(across) === `own/tube/${tube}` && open(missing) === 'own/null/null', `a cannon: ${open(straight)}; again: ${open(letGo)}; a turret and then a tube: ${open(across)}; one she has not got: ${open(missing)}`);
+
   // Until something is picked the card is that of what is fitted, and picking sends nothing.
   const looked = play(rich, picking('gun', 'bronze-cannon', 3));
   const unpicked = play(guns, [press({ do: 'gun', mount: 3 }), press({ do: 'buy' })]);
