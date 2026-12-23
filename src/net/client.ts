@@ -44,7 +44,8 @@ export class Connection {
 
   private receive(msg: ServerMessage): void {
     if (msg.t === 'error') {
-      this.reason = { 'server full': 'The server is full', 'signed in elsewhere': 'You signed in somewhere else' }[msg.reason] ?? `Server: ${msg.reason}`;
+      const other = msg.reason.startsWith('protocol') ? 'This page and the game server are different versions. Restart the server from the same folder as the page' : undefined;
+      this.reason = other ?? { 'server full': 'The server is full', 'signed in elsewhere': 'You signed in somewhere else' }[msg.reason] ?? `Server: ${msg.reason}`;
       this.status = 'closed';
       this.ws.close();
     } else if (msg.t === 'snap') {

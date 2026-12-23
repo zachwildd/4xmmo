@@ -18,7 +18,11 @@ import type { Sails } from '../sim/components/sails.ts';
 // Server -> client:  welcome, then snap (what has changed in the world as you may see it) several
 //                    times a second. changes.ts works out what has, and puts it together again.
 
-export const PROTOCOL_VERSION = 36;
+/**
+ * A server turns away a client with another number than its own. Raise it when a message changes, and
+ * when a kind, a gun or a part is added or taken away: a server that is older would refuse it without a word.
+ */
+export const PROTOCOL_VERSION = 37;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
