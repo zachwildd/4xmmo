@@ -1,7 +1,8 @@
-import { showRefit } from '../src/actions.ts';
+import { setFlags, showRefit } from '../src/actions.ts';
 import { Sound } from '../src/audio/sound.ts';
 import { listen } from '../src/events.ts';
 import type { Press } from '../src/events.ts';
+import { readFlags } from '../src/flags.ts';
 import { showMessages } from '../src/render/messages.ts';
 import { Yard } from '../src/render3d/yard.ts';
 import { applyCommand } from '../src/sim/commands.ts';
@@ -37,7 +38,7 @@ const me = () => game.players[0];
 function start(kind: KindId): void {
   game = createWorld(1);
   addPlayer(game, 'You', kind).gold = Number(gold.value);
-  state = defaults(sent(), me().id, viewport(), performance.now(), false);
+  state = setFlags(defaults(sent(), me().id, viewport(), performance.now(), false), readFlags(new URLSearchParams(location.search)).flags);
 }
 
 function frame(now: number): void {

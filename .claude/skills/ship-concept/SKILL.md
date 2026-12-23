@@ -71,15 +71,15 @@ A page of her own, `demo/<ship>.html` and `.ts`, opened under `npm run dev`. Cop
 
 Zach has not chosen between the two styles, so make both, moored end to end with a menu to look at either:
 
-- **The game's**: flat faces and plain colours, with planks drawn in code and laid over them (`plankPictures` in `demo/galleass.ts`). They follow the line of her rail.
-- **Realistic**: photographed textures (`demo/realistic.ts`, which takes a ship as built and changes only her materials). It works for another ship if her planks are marked with `planked`, her sails and flags with `cloth`, and metal with `userData.metal`. Its lists of paints and metals are the galleass's colours, so add the new ship's.
+- **Low-poly**, which the game uses now: flat faces and plain colours, with planks drawn in code and laid over them (`plankPictures` in `demo/galleass.ts`). They follow the line of her rail.
+- **Realistic**: photographed textures. The game can draw every ship this way too, with `?ships=realistic` (a feature flag, in `src/flags.ts`). `src/render3d/shipMaterial.ts` has one master material and a row for each surface made from it; a new surface is a new row. `src/render3d/dress.ts` takes a ship as built and works out what each piece is made of. It works for another ship if her planks are marked with `planked`, her sails and flags with `cloth`, and metal with `userData.metal`. It knows paint, steel and metal by their colours, so add the new ship's to the lists in `dress.ts`; any other colour is taken for bare wood.
 
 For the realistic one:
 
-- `scripts/polyhaven.sh` finds CC0 textures. Look at a sheet of them before choosing. Reuse what is in `demo/textures/` first; each new texture is about 2 MB. Add a line to its `SOURCES.md`.
+- `scripts/polyhaven.sh` finds CC0 textures. Look at a sheet of them before choosing. Reuse what is in `src/render3d/textures/` first; each new texture is about 2 MB. Add a line to its `SOURCES.md`.
 - **Keep her well kept.** The first was too weathered and dirty. Start with whole paint, even wood, clean sails and a thin wet waterline.
 - **Bumps, shine and metal** (normal, roughness and metallic maps) mostly pay off close up. Paint is shinier than bare wood; guns, bands and nails are metal. If the difference cannot be seen, the maps are too weak.
-- **Bumps are lit by where the sun is in the world**, not by how each piece was made. `directions` in `demo/realistic.ts` does this. To check, look very close from port and from starboard: the top of each plank and nail is bright on both.
+- **Bumps are lit by where the sun is in the world**, not by how each piece was made. `directions` in `dress.ts` does this. To check, look very close from port and from starboard: the top of each plank and nail is bright on both.
 - Fade seams and nails out before they are finer than a pixel, or they shimmer.
 
 **Stop**, and expect to adjust the colours two or three times.
@@ -114,7 +114,6 @@ Newest last. When a lesson changes a step, change the step as well.
 ## Not tried yet
 
 - A quiz of unlabelled outlines, to test whether ships can be told apart by someone who did not draw them.
-- `demo/realistic.ts` on any ship but the galleass.
 - A second ship: her page would copy much of `demo/galleass.ts`. If it does, talk with Zach about sharing the page's set-up before a third.
 - Measuring how much a ship costs to draw, and merging her pieces.
-- Putting a concept in the game: a mount for batteries, textures in the shared drawing code, and her balance.
+- Putting a concept in the game: a mount for batteries, and her balance.

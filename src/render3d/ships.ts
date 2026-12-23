@@ -207,7 +207,10 @@ function sailing(id: Exclude<ShipId, 'destroyer'>): THREE.Group {
   // Her plan, as parts of her length and beam, and the rise of her deck toward each end.
   const plan: [number, number][] = [[0.5, 0.03], [0.46, 0.3], [0.38, 0.62], [0.26, 0.88], [0.1, 1], [-0.12, 1], [-0.3, 0.93], [-0.42, 0.8], [-0.5, 0.66]];
   const rise = (u: number) => sheer(u, high);
-  g.add(hull(plan.map(([u, w]) => [u * L, (w * B) / 2, high + rail + rise(u)]), B * 0.3, rail, colours));
+  const skin = hull(plan.map(([u, w]) => [u * L, (w * B) / 2, high + rail + rise(u)]), B * 0.3, rail, colours);
+  // The line of her rail, for her planks to follow.
+  skin.userData.sheer = (x: number) => high + rail + rise(x / L);
+  g.add(skin);
   const deckAt = (x: number) => high + rise(x / L);
 
   // Aft: a raised quarterdeck with stern windows, taller on a bigger ship.

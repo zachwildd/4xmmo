@@ -6,6 +6,7 @@ import { closeStale, takeWorld } from '../src/actions.ts';
 import type { ButtonPress } from '../src/buttons.ts';
 import { toScreen, toWorld } from '../src/camera.ts';
 import type { Press } from '../src/events.ts';
+import { readFlags } from '../src/flags.ts';
 import { handle } from '../src/handle.ts';
 import type { Output, Step } from '../src/outputs.ts';
 import type { Command } from '../src/sim/commands.ts';
@@ -337,6 +338,12 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const without = sent(play(at(admin, there.x, there.y), [click()]));
   const letGo = sent(play(at(admin, there.x, there.y), [key('KeyT'), { on: 'keyup', code: 'KeyT' }, click()]));
   check('an admin holding T and clicking asks for their ship to be put at the cursor, and nobody else does', !refused.some((c) => c.c === 'teleport') && went?.c === 'teleport' && Math.hypot(went.x - there.x, went.y - there.y) < 5 && !without.some((c) => c.c === 'teleport') && !letGo.some((c) => c.c === 'teleport'), `not an admin: sent ${JSON.stringify(refused)}; an admin: sent ${JSON.stringify(went)}; without T: ${JSON.stringify(without)}`);
+}
+
+{
+  const read = (address: string) => readFlags(new URLSearchParams(address));
+  const [none, asked, wrong] = [read(''), read('ships=realistic'), read('ships=shiny')];
+  check('ships are low-poly unless the address asks for realistic, and an answer that is not one of the options is told of', none.flags.ships === 'low-poly' && !none.wrong.length && asked.flags.ships === 'realistic' && !asked.wrong.length && wrong.flags.ships === 'low-poly' && wrong.wrong.length === 1 && atHome().flags.ships === 'low-poly', `asked for nothing: ${none.flags.ships}; realistic: ${asked.flags.ships}; shiny: ${wrong.flags.ships}, "${wrong.wrong[0]}"`);
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall input checks passed');

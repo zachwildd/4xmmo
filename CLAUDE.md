@@ -29,7 +29,7 @@ npm run test:input     # what keys and clicks lead to, with no browser
 npm run build
 ```
 
-The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. A right-button drag turns the camera.
+The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. `?ships=realistic` draws every ship in the realistic style; it is a feature flag, and `src/flags.ts` lists them all. A right-button drag turns the camera.
 
 ## Layout
 
@@ -55,12 +55,15 @@ src/render3d/   the world, drawn in 3D with three.js
   world.ts      the view of the world and the list of what is painted, nothing else
   batches.ts    everything of one shape is drawn in one go, however many there are
   ships.ts      how each ship is built; ship.ts puts one down where she is
+  shipMaterial.ts  the realistic style: one master material, and a row for each surface made from it
+  dress.ts      making a built ship ready for the realistic style
   effects.ts    smoke, splashes and flashes; sea.ts has the wakes
   things.ts     painters of trees, rocks and shot
   aim.ts        the water her guns reach, and the ring at the cursor that shows them loading
   yard.ts       the ship on the refit screen, and where the labels lie on her
   portraits.ts  pictures of ships, guns and parts, for the refit screen
 src/upgrades.ts what there is to buy for a ship: the labels on the refit screen and what each offers
+src/flags.ts    feature flags: what can be drawn or done in more than one way, one row each
 src/camera.ts   where a place is on the screen and back
 src/ground.ts   how high the ground is, for the eye alone
 src/            the client

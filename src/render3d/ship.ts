@@ -3,10 +3,13 @@ import type { Ship } from '../sim/components/hull.ts';
 import { SINK_TIME } from '../sim/components/hull.ts';
 import { def } from '../sim/kinds.ts';
 import type { GunId } from '../sim/kinds/guns.ts';
+import type { ShipStyle } from '../flags.ts';
 import { colour } from './batches.ts';
 import { matrix, near } from './brush.ts';
 import type { Brush } from './brush.ts';
+import { dress } from './dress.ts';
 import { Faces, join, meshesIn } from './parts.ts';
+import { shipMaterialsReady } from './shipMaterial.ts';
 import { spotsOf } from '../sim/components/breakage.ts';
 import type { Breakage } from '../sim/components/breakage.ts';
 import { buildGun, buildShip, gunHeight } from './ships.ts';
@@ -22,19 +25,24 @@ interface Model {
   sails: (Sail & { mast: [x: number, high: number]; on: string })[];
 }
 
-const models = new Map<ShipId, Model>();
-const guns = new Map<GunId, THREE.BufferGeometry>();
+const models = new Map<string, Model>();
+const guns = new Map<string, THREE.BufferGeometry>();
+
+/** The style ships can be drawn in now: the realistic one has to wait for its pictures, and until they come ships are drawn in the other. */
+export const styleNow = (wanted: ShipStyle): ShipStyle => (wanted === 'realistic' && shipMaterialsReady() ? 'realistic' : 'low-poly');
+/** Pieces put together into one shape, in a style. */
+const shaped = (style: ShipStyle, pieces: THREE.Mesh[], within: THREE.Object3D) => (style === 'realistic' ? dress : join)(pieces, within);
 
 /** The shapes of a kind of ship, made when the first of her is seen. */
-function model(id: ShipId): Model {
-  let m = models.get(id);
+function model(id: ShipId, style: ShipStyle): Model {
+  let m = models.get(`${style} ${id}`);
   if (m) return m;
   const g = buildShip(id);
   m = {
-    body: join(solidParts(g), g),
+    body: shaped(style, solidParts(g), g),
     sails: meshesIn(g).filter((p) => p.userData.sail).map((c) => ({ ...(c.userData.sail as Sail), mast: [c.parent!.position.x, c.parent!.position.y], on: c.parent!.userData.spot as string })),
   };
-  models.set(id, m);
+  models.set(`${style} ${id}`, m);
   return m;
 }
 
@@ -46,7 +54,7 @@ const brokenSpots = (id: ShipId, b: Breakage) => new Set(b.broken.map((i) => spo
 
 const SCORCH = new THREE.Color('#1c1512');
 /** The body of a ship as she is now: without what has been broken off her, and with holes knocked through her side to the dark inside. */
-function damaged(id: ShipId, b: Breakage): THREE.BufferGeometry {
+function damaged(id: ShipId, b: Breakage, style: ShipStyle): THREE.BufferGeometry {
   const g = buildShip(id);
   const skins = meshesIn(g).filter((m) => m.userData.hull);
   // The rules know her side only roughly: each hole is moved to the panel of her side nearest to it.
@@ -63,7 +71,8 @@ function damaged(id: ShipId, b: Breakage): THREE.BufferGeometry {
   });
   skins.forEach((m, k) => {
     const from = m.geometry.attributes;
-    const [at, tint]: number[][] = [[], []];
+    // `was` is the colour before it was scorched, which is how the realistic style knows what it is made of.
+    const [at, tint, was]: number[][] = [[], [], []];
     centres[k].forEach((c, i) => {
       let near = Infinity;
       for (const h of holes) near = Math.min(near, h.at.distanceTo(c) / h.r);
@@ -71,13 +80,15 @@ function damaged(id: ShipId, b: Breakage): THREE.BufferGeometry {
       const burnt = Math.max(0, 1 - (near - 1) / 0.9) * 0.75;
       for (let v = i * 3; v < i * 3 + 3; v++) {
         at.push(from.position.getX(v), from.position.getY(v), from.position.getZ(v));
-        const t = new THREE.Color().fromBufferAttribute(from.color as THREE.BufferAttribute, v).lerp(SCORCH, burnt);
+        const t = new THREE.Color().fromBufferAttribute(from.color as THREE.BufferAttribute, v);
+        was.push(t.r, t.g, t.b);
+        t.lerp(SCORCH, burnt);
         tint.push(t.r, t.g, t.b);
       }
     });
-    m.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
+    m.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setAttribute('color', new THREE.Float32BufferAttribute(tint, 3)).setAttribute('was', new THREE.Float32BufferAttribute(was, 3));
   });
-  return join(solidParts(g, brokenSpots(id, b)), g);
+  return shaped(style, solidParts(g, brokenSpots(id, b)), g);
 }
 
 /** A mast on its way over the side, with its sails. */
@@ -109,7 +120,7 @@ const whole = new Set<number>();
 let remakes = 0;
 const A_FRAME = 3;
 
-function hurtOf(ship: Ship, id: ShipId): Hurt | null {
+function hurtOf(ship: Ship, id: ShipId, style: ShipStyle): Hurt | null {
   const b = ship.breakage;
   let h = hurts.get(ship.id);
   if (!b.holes.length && !b.broken.length) {
@@ -117,7 +128,7 @@ function hurtOf(ship: Ship, id: ShipId): Hurt | null {
     whole.add(ship.id);
     return null;
   }
-  const key = `${id} ${b.broken.join()} ${JSON.stringify(b.holes)}`;
+  const key = `${style} ${id} ${b.broken.join()} ${JSON.stringify(b.holes)}`;
   if (h?.key === key) return h;
   // In a big battle the rest wait a frame or two, looking as they did.
   if (remakes <= 0) return h ?? null;
@@ -129,11 +140,11 @@ function hurtOf(ship: Ship, id: ShipId): Hurt | null {
   for (const name of broken) if (name.startsWith('mast') && had(name)) {
     const g = buildShip(id);
     const mast = g.children.find((c) => c.userData.spot === name);
-    if (mast) falls.push({ shape: join(solidParts(mast), mast), sails: model(id).sails.filter((s) => s.on === name), foot: [mast.position.x, mast.position.y], side: (b.holes.at(-1)?.[1] ?? 1) > 0 ? -1 : 1, age: 0, left: null });
+    if (mast) falls.push({ shape: shaped(style, solidParts(mast), mast), sails: model(id, style).sails.filter((s) => s.on === name), foot: [mast.position.x, mast.position.y], side: (b.holes.at(-1)?.[1] ?? 1) > 0 ? -1 : 1, age: 0, left: null });
   }
   whole.delete(ship.id);
   h?.body.dispose();
-  h = { kind: id, key, body: damaged(id, b), broken, falls };
+  h = { kind: id, key, body: damaged(id, b, style), broken, falls };
   hurts.set(ship.id, h);
   return h;
 }
@@ -148,30 +159,34 @@ export function beginShips(here: ReadonlySet<number>): void {
   }
 }
 
-function gunShape(id: GunId): THREE.BufferGeometry {
-  let s = guns.get(id);
+/** A gun as one shape, in a style. */
+export function gunShape(id: GunId, style: ShipStyle): THREE.BufferGeometry {
+  let s = guns.get(`${style} ${id}`);
   if (!s) {
     const g = buildGun(id);
-    guns.set(id, (s = join(meshesIn(g), g)));
+    guns.set(`${style} ${id}`, (s = shaped(style, meshesIn(g), g)));
   }
   return s;
 }
 
 /** A sail one metre wide and one deep, hanging down from its yard and bellying forward: sewn from pieces in two shades. */
-export const CLOTH = (() => {
+const CLOTHS = (() => {
   const f = new Faces();
   const at = (u: number, v: number): [number, number, number] => [Math.sin(Math.PI * Math.min(1, 0.12 + v * 0.88)) * 0.2 * (1 - (2 * u - 1) ** 2 * 0.6), v - 1, (u - 0.5) * (1 - v * 0.14)];
   const [light, dim] = [new THREE.Color('#ffffff'), new THREE.Color('#dedede')];
   for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) f.quad(at(i / 6, j / 4), at((i + 1) / 6, j / 4), at((i + 1) / 6, (j + 1) / 4), at(i / 6, (j + 1) / 4), ((i >> 1) + (j >> 1)) % 2 ? light : dim);
   const m = f.mesh();
-  return join([m], m);
+  m.userData.cloth = 'sail';
+  return { 'low-poly': join([m], m), realistic: dress([m], m) };
 })();
-const FLAG = (() => {
+export const CLOTH = CLOTHS['low-poly'];
+const PENNANTS = (() => {
   const f = new Faces();
   const white = new THREE.Color('#ffffff');
   f.tri([0, 0, 0], [0, -0.5, 0], [-1.6, -0.2, 0.25], white);
   const m = f.mesh();
-  return join([m], m);
+  m.userData.cloth = 'flag';
+  return { 'low-poly': join([m], m), realistic: dress([m], m) };
 })();
 
 const FLAGS = { mine: '#2f6fd6', other: '#3fa860', enemy: '#d6392e' };
@@ -191,7 +206,7 @@ export function shipMatrix(ship: Ship, t: number): THREE.Matrix4 {
 const at = new THREE.Matrix4();
 
 function paintSail(b: Brush, base: THREE.Matrix4, s: Sail, set: number, [x, high]: [number, number]): void {
-  b.batches.put(CLOTH, at.multiplyMatrices(base, matrix(x + s.x, 0, high + s.foot + s.high, 0, [s.high * (0.4 + 0.6 * set), s.high * set, s.wide])), colour(s.colour));
+  b.batches.put(CLOTHS[styleNow(b.ships)], at.multiplyMatrices(base, matrix(x + s.x, 0, high + s.foot + s.high, 0, [s.high * (0.4 + 0.6 * set), s.high * set, s.wide])), colour(s.colour));
 }
 
 /** Masts coming down: slowly at first and then fast, over her side, and then left behind to sink. */
@@ -210,9 +225,10 @@ function paintFalls(b: Brush, hurt: Hurt, base: THREE.Matrix4, dt: number): void
 /** `dt` is the time since the last frame, for what is falling from her. */
 export function paintShip(b: Brush, ship: Ship, whose: keyof typeof FLAGS, dt: number): void {
   const id = ship.kind as ShipId;
-  const m = model(id);
+  const style = styleNow(b.ships);
+  const m = model(id, style);
   const base = shipMatrix(ship, b.t);
-  const hurt = hurtOf(ship, id);
+  const hurt = hurtOf(ship, id, style);
   b.batches.put(hurt?.body ?? m.body, base);
   if (hurt) paintFalls(b, hurt, base, dt);
   const sails = hurt ? m.sails.filter((s) => !hurt.broken.has(s.on)) : m.sails;
@@ -223,11 +239,11 @@ export function paintShip(b: Brush, ship: Ship, whose: keyof typeof FLAGS, dt: n
   const tall = sails.reduce<Model['sails'][number] | null>((a, s) => (a && a.mast[1] + a.foot + a.high > s.mast[1] + s.foot + s.high ? a : s), null);
   const engine = !m.sails.length;
   const [fx, top] = tall ? [tall.mast[0], tall.mast[1] + tall.foot + tall.high + 2] : engine ? [6.6, 14] : [-def(ship, 'hull').length * 0.48, 7];
-  b.batches.put(FLAG, at.multiplyMatrices(base, matrix(fx, 0, top, 0, 2.2)), colour(FLAGS[whose]));
+  b.batches.put(PENNANTS[style], at.multiplyMatrices(base, matrix(fx, 0, top, 0, 2.2)), colour(FLAGS[whose]));
   if (!near(b, ship.pos, GUNS_SEEN)) return;
   def(ship, 'guns').mounts.forEach((mount, i) => {
     const g = ship.guns.mounts[i];
     if (g.gun === null || g.wrecked) return;
-    b.batches.put(gunShape(g.gun), at.multiplyMatrices(base, matrix(mount.x, mount.y, gunHeight(id, mount), mount.face + g.train)));
+    b.batches.put(gunShape(g.gun, style), at.multiplyMatrices(base, matrix(mount.x, mount.y, gunHeight(id, mount), mount.face + g.train)));
   });
 }

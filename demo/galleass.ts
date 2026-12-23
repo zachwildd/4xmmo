@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { eyeOf, FIELD, NORTH, TILT_MAX, TILT_MIN } from '../src/camera.ts';
 import type { Camera } from '../src/camera.ts';
-import { add, box, Faces, GLOW, paint, post, seeded } from '../src/render3d/parts.ts';
+import { add, box, Faces, GLOW, meshesIn, paint, post, seeded } from '../src/render3d/parts.ts';
 import { Sea } from '../src/render3d/sea.ts';
 import { buildShip } from '../src/render3d/ships.ts';
 import type { ShipId } from '../src/render3d/ships.ts';
@@ -9,7 +9,9 @@ import { lightAt, Sky } from '../src/render3d/sky.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
 import { GUNS } from '../src/sim/kinds/guns.ts';
 import type { GunDef } from '../src/sim/kinds/guns.ts';
-import { realistic, realisticLook } from './realistic.ts';
+import { dress } from '../src/render3d/dress.ts';
+import { shipMaterials } from '../src/render3d/shipMaterial.ts';
+import type { Sort } from '../src/render3d/shipMaterial.ts';
 
 // A rough model of the galleass, to see her from where a player would. She is not in the game. Her
 // measurements began as those of her drawing in docs/research/ship-art/test-page.html, and she has
@@ -47,6 +49,7 @@ function skin(to: THREE.Object3D, ribs: Point[][], colours: string[], end = colo
 /** Add something made of cloth, and mark it as that for the realistic style. */
 function cloth(to: THREE.Object3D, m: THREE.Mesh, sort: 'sail' | 'flag'): void {
   m.userData.cloth = sort;
+  m.userData.canvas = '#e9dfc6';
   to.add(m);
 }
 
@@ -469,6 +472,17 @@ function galleass(better: boolean, slots: boolean, wood: boolean, deckWood: bool
   return g;
 }
 
+/** The same ship in the realistic style, in one mesh. The frames round her slots are lines, and are drawn as they are. */
+function realistic(ship: THREE.Group, maps: boolean): THREE.Group {
+  const done = new THREE.Group();
+  const shape = dress(meshesIn(ship), ship);
+  const m = new THREE.Mesh(shape, (shape.userData.sorts as Sort[]).map((sort) => shipMaterials(maps)[sort]));
+  m.castShadow = m.receiveShadow = true;
+  done.add(m);
+  ship.traverse((o) => { if ((o as THREE.LineSegments).isLineSegments) done.add(o.clone()); });
+  return done;
+}
+
 // ---------- the page ----------
 
 const query = new URLSearchParams(location.search);
@@ -511,12 +525,6 @@ scene.add(sun, soft, sky.group, sea.mesh);
 
 /** The same ship twice, bow to stern: in the style of the game, and in a realistic one. `both` is the middle of the two. */
 const PLACES = { both: 0, game: -40, realistic: 40 };
-const looks = new Map<boolean, ReturnType<typeof realisticLook>>();
-/** What the realistic one is made of, with its maps or without, made the first time it is asked for. */
-function realLook(maps: boolean): ReturnType<typeof realisticLook> {
-  if (!looks.has(maps)) looks.set(maps, realisticLook(renderer, light, maps));
-  return looks.get(maps)!;
-}
 const look = document.querySelector<HTMLSelectElement>('#look')!;
 look.value = query.get('look') ?? 'both';
 const lookAt = () => { cam = { ...cam, x: PLACES[look.value as keyof typeof PLACES] ?? 0 }; };
@@ -528,7 +536,7 @@ function build(): void {
   scene.remove(shown);
   shown = new THREE.Group();
   const plain = galleass(better.checked, slots.checked, wood.checked, deckWood.checked, maps.checked);
-  const real = realistic(galleass(better.checked, slots.checked, false, false, false), realLook(maps.checked));
+  const real = realistic(galleass(better.checked, slots.checked, false, false, false), maps.checked);
   plain.position.x = PLACES.game;
   real.position.x = PLACES.realistic;
   shown.add(plain, real);

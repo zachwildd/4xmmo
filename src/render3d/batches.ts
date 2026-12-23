@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { SOFT, SOLID } from './parts.ts';
+import { shipMaterials } from './shipMaterial.ts';
+import type { Sort } from './shipMaterial.ts';
 
 // Everything in the 3D view but the land, the sea and the sky is put down afresh each
 // frame: a painter says "this shape, here, this colour". All the puttings of one
@@ -22,6 +24,12 @@ export function colour(name: string): THREE.Color {
   let c = colours.get(name);
   if (!c) colours.set(name, (c = new THREE.Color(name)));
   return c;
+}
+
+/** What a shape is drawn with: SOLID, or for one from `dress` in dress.ts, the ship material of each of its groups. */
+export function materialOf(shape: THREE.BufferGeometry): THREE.Material | THREE.Material[] {
+  const sorts = shape.userData.sorts as Sort[] | undefined;
+  return sorts ? sorts.map((sort) => shipMaterials()[sort]) : SOLID;
 }
 
 export class Batches {
@@ -55,7 +63,7 @@ export class Batches {
     if (b && b.count < b.mesh.instanceMatrix.count) return b;
     // Twice the room, with what has been put down so far this frame carried over.
     const room = b ? b.mesh.instanceMatrix.count * 2 : 4;
-    const mesh = new THREE.InstancedMesh(soft ? shape.clone() : shape, soft ? SOFT : SOLID, room);
+    const mesh = new THREE.InstancedMesh(soft ? shape.clone() : shape, soft ? SOFT : materialOf(shape), room);
     mesh.setColorAt(0, WHITE);
     mesh.frustumCulled = false;
     mesh.castShadow = kept === this.solid;
