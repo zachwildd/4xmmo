@@ -60,7 +60,8 @@ src/render3d/   the world, drawn in 3D with three.js
   aim.ts        the water her guns reach, and the ring at the cursor that shows them loading
   yard.ts       the ship on the refit screen, and where the labels lie on her
   portraits.ts  pictures of ships, guns and parts, for the refit screen
-src/upgrades.ts what there is to buy for a ship: the labels on the refit screen and what each offers
+src/upgrades.ts the refit screen's labels and slots, and what its button would buy
+src/choices.ts  what could go in a slot of a ship, and the facts on its card
 src/camera.ts   where a place is on the screen and back
 src/ground.ts   how high the ground is, for the eye alone
 src/            the client

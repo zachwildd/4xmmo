@@ -1,4 +1,4 @@
-import { chooseFiring, openMenu, showRefit, shutTopic } from './actions.ts';
+import { chooseFiring, goBack, openMenu, showRefit } from './actions.ts';
 import { step } from './outputs.ts';
 import type { Output, Step } from './outputs.ts';
 import type { State } from './state.ts';
@@ -27,7 +27,7 @@ export function offer(s: State, take: (layer: Layer) => Step | null | undefined)
 /** The number keys choose what a click fires: 1 is her guns, and 2 her secondary weapon, or the next of them if one is chosen already. */
 const FIRING_KEYS = ['Digit1', 'Digit2'];
 
-// With the refit screen up, Escape shuts the label that is open, then goes back to the menu of
+// With the refit screen up, Escape shuts the list and then the label that is open, then goes back to the menu of
 // ships, and then puts the screen away, which R does at once. She can still be steered and her sails
 // set behind it, but nothing is fired, since where it would go cannot be seen.
 const refitLayer: Layer = {
@@ -36,7 +36,7 @@ const refitLayer: Layer = {
     if (code === 'Space' || FIRING_KEYS.includes(code)) return step(s);
     if (code !== 'KeyR' && code !== 'Escape') return null;
     const { topic, menu } = s.refit!;
-    const next = code === 'KeyR' || menu ? showRefit(s, false) : topic ? shutTopic(s) : openMenu(s);
+    const next = code === 'KeyR' || menu ? showRefit(s, false) : topic ? goBack(s) : openMenu(s);
     return step(next, { play: 'click' });
   },
   click: (s) => step(s),
