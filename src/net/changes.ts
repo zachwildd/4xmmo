@@ -13,7 +13,8 @@ import type { Change, Movement, Snapshot, Update, WirePlayer } from './wire.ts';
 // WebSocket), so nothing has to be acknowledged or sent twice.
 //
 // What is far from a player is told to them less often. They are told so (`every`), and between
-// times their client carries it on the way it was going.
+// times their client carries it on the way it was going. What is further off still is not told to
+// them at all, and goes from their picture as if it had left the world.
 
 /** How often a client is told of an entity this far from its player, in metres: once in so many snapshots. The last row is for everything further off. */
 const RATES: { within: number; every: number }[] = [
@@ -21,6 +22,10 @@ const RATES: { within: number; every: number }[] = [
   { within: 2000, every: 4 },
   { within: Infinity, every: 20 },
 ];
+/** What is further off than this is not told to a client at all, in metres. The haze hides all but a fiftieth of a ship out here (`HAZE` in render3d/world.ts). */
+const TOLD_WITHIN = 2500;
+/** Once told of, a thing is kept until it is this much further off, so that one sailing along the edge does not come and go. */
+const TOLD_SLACK = 250;
 /** Something that only makes a noise or a splash is not told to anyone further off than this. */
 const NOTICED_WITHIN = 2000;
 const FLEETING: GameEvent['type'][] = ['fire', 'impact'];
@@ -129,10 +134,15 @@ export class Ledger {
   tell(game: Game, who: Player, told: Told, tick: number, ack: number, events: GameEvent[]): string {
     const from = who.ship.pos;
     const changed: string[] = [];
+    const gone: number[] = [];
     for (const [id, row] of this.rows) {
       const last = told.entities.get(id);
       const { pos, owner } = row.entity;
       const far = pos ? Math.hypot(pos.x - from.x, pos.y - from.y) : 0;
+      if (owner !== who.id && far >= TOLD_WITHIN + (last ? TOLD_SLACK : 0)) {
+        if (told.entities.delete(id)) gone.push(id);
+        continue;
+      }
       const every = owner === who.id ? 1 : RATES.find((r) => far < r.within)!.every;
       // One that keeps to its rate waits its turn. The ids spread the turns out, so that they do not all come at once.
       if (last?.every === every) {
@@ -146,7 +156,6 @@ export class Ledger {
       told.entities.set(id, { at: this.now, every });
       if (text) changed.push(`{"id":${id}${text}}`);
     }
-    const gone: number[] = [];
     for (const id of told.entities.keys()) {
       if (this.rows.has(id)) continue;
       gone.push(id);
