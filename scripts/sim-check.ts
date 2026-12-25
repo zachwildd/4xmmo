@@ -1531,10 +1531,31 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
           if (!a || Math.hypot(a.x - b.x, a.y - b.y) > 6) wrong.push(`${c.who.name} at ${secs.toFixed(0)} s: ${id} is ${a ? Math.hypot(a.x - b.x, a.y - b.y).toFixed(1) : '?'} m out`);
         } else if (had.get(id) !== text) wrong.push(`${c.who.name} at ${secs.toFixed(0)} s: ${had.get(id) ?? 'nothing'} for ${text}`);
       }
-      if (had.size !== has.size) wrong.push(`${c.who.name} at ${secs.toFixed(0)} s has ${had.size} for ${has.size}`);
+      // One that has sailed just out of what is told is kept a little longer, where one who joins now is not told of it.
+      for (const id of had.keys()) if (!has.has(id) && !(byId(g, id) && where(id) >= 2500 && where(id) < 2750)) wrong.push(`${c.who.name} at ${secs.toFixed(0)} s still has ${id}`);
     }
   }
   check('a client sent only what changes has the same world as one that has just joined', wrong.length === 0 && compared > 40, wrong.length ? `${wrong.length} differences, the first: ${wrong[0].slice(0, 700)}` : `compared ${compared} times over 40 s; ${far} times something was over 900 m off, and never more than 6 m from where it should be`);
+}
+
+// What is far enough off is not told to a client at all, and one that comes back is told of whole.
+{
+  const g = soloGame(1, SPAWN);
+  const foe = spawnEnemy(g, 'brig');
+  const ledger = new Ledger();
+  const told = toldNothing();
+  const picture = new Picture();
+  const at = (d: number) => {
+    foe.pos.x = g.player.pos.x + d;
+    foe.pos.y = g.player.pos.y;
+    ledger.look(g);
+    return picture.add(JSON.parse(ledger.tell(g, g.local, told, 0, 0, []))).entities.find((e) => e.id === foe.id);
+  };
+  const steps = [100, 2400, 2600, 2800, 2600, 2400];
+  const seen = steps.map(at);
+  const back = seen[5];
+  const whole = back?.guns?.mounts.length === foe.guns.mounts.length && back?.health?.hp === foe.health.hp && back?.pos?.x === Math.round(foe.pos.x * 100) / 100;
+  check('a ship over 2,500 m off is not told of, one already told of is kept to 2,750 m, and one that comes back is told of whole', seen.map((e) => (e ? 'y' : 'n')).join('') === 'yyynny' && whole, steps.map((d, i) => `${d} m: ${seen[i] ? 'told' : 'not'}`).join('; '));
 }
 
 // A crowded sea on the wire: a hundred ships under way cost each client little, and lying still they cost next to nothing.
