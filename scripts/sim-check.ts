@@ -1894,6 +1894,7 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const others = sent.filter((e) => e.owner === undefined);
   const seen = seenBy(decode(snap), g.local);
   check('a ship is sent as an entity, and nobody is told how she patrols', sent.length === g.ships.length && mine.length === 1 && others.length === ENEMY_KINDS.length && others.every((e) => !e.patrol && !!e.sails && !!e.guns) && seen.ships.length === sent.length, `${sent.length} ships sent; ${others.filter((e) => e.patrol).length} patrols told`);
+  check('every ship that sails herself has a faction, a player\'s has none, and everyone is told which', others.every((e) => e.faction !== undefined && e.faction === kindDef(e.kind).patrol?.faction) && mine.every((e) => e.faction === undefined), others.map((e) => `${e.kind}: ${e.faction}`).join(', '));
 }
 
 // --- Commands wait for the next step -------------------------------------------------

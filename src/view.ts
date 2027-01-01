@@ -120,10 +120,15 @@ export function orderMeant(s: State): Order | null {
   return meant.find((order) => selection(s).some((ship) => canOrder(s.world, ship as Ship & Unit, order))) ?? null;
 }
 
+/** The ship that the mouse is pointing at, whoever's she is. */
+export function shipUnderMouse(s: State): Ship | null {
+  return shipInSight(s, () => true, NEAR_ENOUGH / s.cam.zoom)?.ship ?? null;
+}
+
 /** The unit of theirs that the mouse is pointing at, before any other ship. */
 export function ownUnderMouse(s: State): Ship | null {
-  const seen = shipInSight(s, () => true, NEAR_ENOUGH / s.cam.zoom);
-  return seen?.ship.owner === s.me.id ? seen.ship : null;
+  const seen = shipUnderMouse(s);
+  return seen?.owner === s.me.id ? seen : null;
 }
 
 /** The unit whose menu is up, if it is still theirs and afloat. */

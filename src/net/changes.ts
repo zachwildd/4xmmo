@@ -32,7 +32,7 @@ const TOLD_SLACK = 250;
 const NOTICED_WITHIN = 2000;
 const FLEETING: GameEvent['type'][] = ['fire', 'impact'];
 
-type Field = Component | 'kind' | 'owner' | 'move';
+type Field = Component | 'kind' | 'owner' | 'faction' | 'move';
 
 /** A piece of an entity as it is sent, and the number of the snapshot it last changed at. 'null' is a piece it no longer has. */
 interface Piece {
@@ -93,6 +93,7 @@ export class Ledger {
       if (row.fields.has('kind') && row.fields.get('kind')!.text !== rounded(e.kind)) row.mounts.clear();
       this.note(row, row.fields, 'kind', e.kind);
       this.note(row, row.fields, 'owner', e.owner);
+      this.note(row, row.fields, 'faction', e.faction);
       this.note(row, row.fields, 'move', movement(e));
       for (const k of FIELDS) {
         const value = resting(e, k, game.time);

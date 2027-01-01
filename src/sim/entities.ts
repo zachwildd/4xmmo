@@ -13,6 +13,7 @@ import type { Patrol } from './components/patrol.ts';
 import type { Pos } from './components/pos.ts';
 import type { Sails } from './components/sails.ts';
 import type { Torpedo } from './components/torpedo.ts';
+import type { FactionId } from './factions.ts';
 import type { World } from './game.ts';
 import type { KindId } from './kinds.ts';
 
@@ -33,6 +34,8 @@ export interface Entity {
   removed?: true;
   /** The player it belongs to, by id, if it is anyone's. */
   owner?: number;
+  /** The faction it belongs to, if it is a ship that sails herself. */
+  faction?: FactionId;
 
   // One optional field for each component that has state. Each is described in its own file in components/.
   breakage?: Breakage;
@@ -53,7 +56,7 @@ export interface Entity {
 }
 
 /** The name of a component an entity may have. */
-export type Component = Exclude<keyof Entity, 'id' | 'kind' | 'removed' | 'owner'>;
+export type Component = Exclude<keyof Entity, 'id' | 'kind' | 'removed' | 'owner' | 'faction'>;
 
 /** An entity known to have these components. */
 export type With<K extends Component> = Entity & Required<Pick<Entity, K>>;

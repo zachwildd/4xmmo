@@ -78,7 +78,7 @@ export class Yard {
     const t = s.now / 1000;
     beginShips(new Set([id]));
     this.batches.begin(0, 0, 500);
-    paintShip({ batches: this.batches, t, x: 0, y: 0, ships: s.flags.ships }, posed, 'mine', s.dt);
+    paintShip({ batches: this.batches, t, x: 0, y: 0, ships: s.flags.ships }, posed, s.dt);
     this.batches.end();
     // Her sails are too thin to take shadows well: they would lie in their own.
     for (const o of this.batches.group.children) o.receiveShadow = false;

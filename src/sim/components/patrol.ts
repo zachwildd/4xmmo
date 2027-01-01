@@ -1,3 +1,4 @@
+import type { FactionId } from '../factions.ts';
 import type { Game } from '../game.ts';
 import { directionAwayFromNearestLand, firstPointWithin, HOME, nearLand } from '../islands.ts';
 import { def, KINDS, kindDef } from '../kinds.ts';
@@ -18,6 +19,8 @@ export type Behaviour = 'wander' | 'flee' | 'steady';
 
 export interface PatrolDef {
   behaviour: Behaviour;
+  /** Whose she is. */
+  faction: FactionId;
   /** How likely this kind is to be the next to arrive, against the others. */
   weight: number;
 }
@@ -148,6 +151,7 @@ export function spawnEnemy(game: Game, kind: KindId = pickEnemy(game), at: { x: 
   const s = createShip(game, kind, at.x, at.y);
   face(s, game.rng() * TAU - Math.PI);
   fill(s.sails);
+  s.faction = def(s, 'patrol').faction;
   s.patrol = { course: s.heading, timer: 0 };
   return s;
 }

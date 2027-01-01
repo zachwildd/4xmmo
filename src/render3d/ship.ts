@@ -9,6 +9,7 @@ import { colour } from './batches.ts';
 import { matrix, near } from './brush.ts';
 import type { Brush } from './brush.ts';
 import { dress } from './dress.ts';
+import { sideColour } from './nameplates.ts';
 import { Faces, join, meshesIn } from './parts.ts';
 import { shipMaterialsReady } from './shipMaterial.ts';
 import { spotsOf } from '../sim/components/breakage.ts';
@@ -204,7 +205,6 @@ const PENNANTS = (() => {
   return { 'low-poly': join([m], m), realistic: dress([m], m) };
 })();
 
-const FLAGS = { mine: '#2f6fd6', other: '#3fa860', enemy: '#d6392e' };
 /** Beyond this, in metres, her guns are too small to be worth drawing. */
 const GUNS_SEEN = 700;
 
@@ -241,8 +241,20 @@ function paintFalls(b: Brush, hurt: Hurt, base: THREE.Matrix4, dt: number): void
   }
 }
 
+/** Where a ship flies her flag: from the tallest of these masts, or from a staff astern if she has none. How far forward it is, and how high. */
+function flagAt(ship: Ship, masts: Model['sails'], engine: boolean): [x: number, high: number] {
+  const tall = masts.reduce<Model['sails'][number] | null>((a, s) => (a && a.mast[1] + a.foot + a.high > s.mast[1] + s.foot + s.high ? a : s), null);
+  return tall ? [tall.mast[0], tall.mast[1] + tall.foot + tall.high + 2] : engine ? [6.6, 14] : [-def(ship, 'hull').length * 0.48, 7];
+}
+
+/** How high a ship stands with all her masts, in metres. It stays the same when one is shot away. */
+export function mastTop(ship: Ship, wanted: ShipStyle): number {
+  const { sails } = model(ship.kind as ShipId, styleNow(wanted));
+  return flagAt(ship, sails, !sails.length)[1];
+}
+
 /** `dt` is the time since the last frame, for what is falling from her. */
-export function paintShip(b: Brush, ship: Ship, whose: keyof typeof FLAGS, dt: number): void {
+export function paintShip(b: Brush, ship: Ship, dt: number): void {
   const id = ship.kind as ShipId;
   const style = styleNow(b.ships);
   const m = model(id, style);
@@ -255,10 +267,8 @@ export function paintShip(b: Brush, ship: Ship, whose: keyof typeof FLAGS, dt: n
   const set = Math.max(0.09, ship.sails.set);
   for (const s of sails) paintSail(b, base, s, set, s.mast);
   // Her flag flies from her tallest mast still standing, or from a staff astern.
-  const tall = sails.reduce<Model['sails'][number] | null>((a, s) => (a && a.mast[1] + a.foot + a.high > s.mast[1] + s.foot + s.high ? a : s), null);
-  const engine = !m.sails.length;
-  const [fx, top] = tall ? [tall.mast[0], tall.mast[1] + tall.foot + tall.high + 2] : engine ? [6.6, 14] : [-def(ship, 'hull').length * 0.48, 7];
-  b.batches.put(PENNANTS[style], at.multiplyMatrices(base, matrix(fx, 0, top, 0, 2.2)), colour(FLAGS[whose]));
+  const [fx, top] = flagAt(ship, sails, !m.sails.length);
+  b.batches.put(PENNANTS[style], at.multiplyMatrices(base, matrix(fx, 0, top, 0, 2.2)), colour(sideColour(ship)));
   if (!near(b, ship.pos, GUNS_SEEN)) return;
   def(ship, 'guns').mounts.forEach((mount, i) => {
     const g = ship.guns.mounts[i];

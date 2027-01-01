@@ -30,7 +30,7 @@ export const SHIPS = {
     sails: { speed: 1.25, accel: 1.4, turn: 1.5, masts: [{ x: 1.5, yard: 6 }] },
     health: { max: 50 },
     guns: { mounts: broadside('light-cannon', [3, -3], 6) },
-    patrol: { behaviour: 'flee', weight: 4 },
+    patrol: { behaviour: 'flee', faction: 'pirates', weight: 4 },
   },
   /** A small ship with room to grow: three mounts a side, and a gun on only the foremost of each when she is new. Nobody sails one but a player, and she has no price, since she is not for sale. */
   cutter: {
@@ -59,7 +59,7 @@ export const SHIPS = {
     },
     health: { max: 100 },
     guns: { mounts: broadside('cannon', [5.5, 1, -3.5, -8], 8) },
-    patrol: { behaviour: 'wander', weight: 4 },
+    patrol: { behaviour: 'wander', faction: 'navy', weight: 4 },
   },
   /** Huge, slow and very hard to sink. Holds its course. */
   galleon: {
@@ -79,7 +79,7 @@ export const SHIPS = {
     },
     health: { max: 240 },
     guns: { mounts: broadside('heavy-cannon', [14, 9.5, 5, 0.5, -4, -8.5, -13], 12) },
-    patrol: { behaviour: 'steady', weight: 2 },
+    patrol: { behaviour: 'steady', faction: 'traders', weight: 2 },
   },
   /** A corsair of no period: a gun bastion swelling from her side at every gun, an iron ram and two horns astern. Her guns swing wide. Nobody sails one but a player, for now. */
   reaver: {

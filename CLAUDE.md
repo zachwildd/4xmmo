@@ -38,6 +38,7 @@ src/sim/        the rules of the world; shared by client and server; no DOM, no 
   game.ts       the world, the players, and the tick as one ordered list
   entities.ts   Entity, create(), remove(), each()
   kinds.ts      KindDef, KINDS and the start-up check
+  factions.ts   the factions NPC ships belong to
   kinds/        one file per family of kind: ships, guns and what they fire, nature, what floats
   islands.ts    the land: generated islands, pieces made by hand, and the shoreline questions
   shapes.ts     the shapes land is made of
@@ -63,6 +64,7 @@ src/render3d/   the world, drawn in 3D with three.js
   things.ts     painters of trees, rocks and shot
   aim.ts        the water her guns reach, and the ring at the cursor that shows them loading
   marks.ts      what a commander sees over the world: rings round what is selected, where they have been told to go, and the box being dragged
+  nameplates.ts whose each ship is, over her: a flag, what she is, and the player's name if she is a player's; the colour and flag of each faction
   yard.ts       the ship on the refit screen, and where the labels lie on her
   portraits.ts  pictures of ships, guns and parts, for the refit screen
 src/upgrades.ts the refit screen's labels and slots, and what its button would buy
@@ -134,6 +136,8 @@ These words are used with their usual meaning, and each has exactly one meaning 
 | **Kind** | A sort of entity: a brig, a tree, a torpedo. Data, written once, never changed while the game runs. | `KindDef`, `KindId`, `KINDS`, `src/sim/kinds/` |
 | **At the helm** | Said of a player who is steering one of their ships by hand. She takes no orders meanwhile. Otherwise they are commanding. | `player.ship`, `takeHelm` |
 | **Fleet** | Every ship in the world that belongs to one player. | `fleet`, `src/sim/game.ts` |
+| **Faction** | Who an NPC ship belongs to: the traders, the navy or the pirates. A player's ship has an owner instead. | `ship.faction`, `src/sim/factions.ts` |
+| **Nameplate** | What is over every ship to say whose she is. | `src/render3d/nameplates.ts` |
 | **Gold** | What a ship is carrying, and only a ship: she earns it by sinking others, and a player spends what the ship they are sailing carries. When she goes down it floats there in a chest, for whoever comes alongside first. | `ship.gold`, `purse`, `src/sim/components/gold.ts` |
 | **Laid up** | Said of a ship a player owns and is not sailing. | `player.laidUp` |
 | **Inventory** | The guns and parts a player owns that are not fitted to a ship. | `player.inventory`, `src/sim/inventory.ts` |

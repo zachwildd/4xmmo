@@ -104,7 +104,7 @@ function shipModel(id: ShipId, ships: ShipStyle): THREE.Object3D {
   ship.sails.set = 1;
   const batches = new Batches();
   batches.begin(0, 0, 1000);
-  paintShip({ batches, t: 0, x: 0, y: 0, ships }, ship, 'mine', 0);
+  paintShip({ batches, t: 0, x: 0, y: 0, ships }, ship, 0);
   batches.end();
   return batches.group;
 }

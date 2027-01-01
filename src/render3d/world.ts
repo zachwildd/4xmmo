@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { eyeOf, FIELD } from '../camera.ts';
 import { groundHeight } from '../ground.ts';
 import { ships } from '../sim/components/hull.ts';
-import type { Ship } from '../sim/components/hull.ts';
 import { speed } from '../sim/components/motion.ts';
 import { byId } from '../sim/entities.ts';
 import type { GameEvent } from '../sim/game.ts';
@@ -14,6 +13,7 @@ import type { Brush } from './brush.ts';
 import { Effects3D } from './effects.ts';
 import { Ground } from './ground.ts';
 import { drawMarks } from './marks.ts';
+import { drawNameplates } from './nameplates.ts';
 import { NIGHT } from './parts.ts';
 import { Sea, Wake } from './sea.ts';
 import { beginShips, paintShip } from './ship.ts';
@@ -64,9 +64,9 @@ export class World3D {
     return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles };
   }
 
-  /** Draw the world, and on the HUD's sheet the marks of what is selected and the ring at the cursor. */
+  /** Draw the world, and on the HUD's sheet the marks of what is selected, every ship's nameplate and the ring at the cursor. */
   draw(ctx: CanvasRenderingContext2D, s: State, events: GameEvent[]): void {
-    const { cam, viewport: v, world, me } = s;
+    const { cam, viewport: v, world } = s;
     this.look(s);
     const light = lightAt(this.hour);
     this.shine(light, cam);
@@ -77,12 +77,11 @@ export class World3D {
     this.ground.update(cam.x, cam.y);
 
     const b: Brush = { batches: this.batches, t: world.time, x: cam.x, y: cam.y, ships: s.flags.ships };
-    const whose = (ship: Ship) => (ship.owner === me.id ? 'mine' : ship.owner !== undefined ? 'other' : 'enemy');
     this.batches.begin(cam.x, cam.y, SHADED * 1.5);
     beginShips(new Set(ships(world).map((ship) => ship.id)));
     // Everything in the world. What is in front of what is the camera's business, so the order is only for reading.
     for (const ship of ships(world)) {
-      paintShip(b, ship, whose(ship), s.dt);
+      paintShip(b, ship, s.dt);
       const left = ship.health.hp / def(ship, 'health').max;
       if (left < 0.5 && ship.hull.sinking === 0) this.effects.smoke(ship.pos.x, ship.pos.y, def(ship, 'hull').height + 1, 1 - left, s.dt);
     }
@@ -106,6 +105,7 @@ export class World3D {
     ctx.clearRect(0, 0, v.width * v.dpr, v.height * v.dpr);
     ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
     drawMarks(ctx, s);
+    drawNameplates(ctx, s);
     drawReloadRing(ctx, s);
   }
 
