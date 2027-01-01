@@ -26,8 +26,8 @@ const [kind, gold, messages] = [find<HTMLSelectElement>('kind'), find<HTMLInputE
 const yard = new Yard(find('refit'));
 const sound = new Sound();
 const queue: Press[] = [];
-// There is no world to click on here, so the game's canvas is one that is not on the page.
-listen(document.createElement('canvas'), find('refit'), queue, sound);
+// There is no world to click on here, so the game's canvas and the menu of a unit are ones that are not on the page.
+listen(document.createElement('canvas'), find('refit'), document.createElement('div'), queue, sound);
 
 let game: Game;
 let state: State;

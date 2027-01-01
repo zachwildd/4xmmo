@@ -8,6 +8,7 @@ import { showMessages } from './render/messages.ts';
 import type { World3D } from './render3d/world.ts';
 import type { Yard } from './render3d/yard.ts';
 import { showStrip } from './render/strip.ts';
+import { showUnitMenu } from './render/unitMenu.ts';
 import { drawWaiting } from './render/waiting.ts';
 import { connect } from './session.ts';
 import { speed } from './sim/components/motion.ts';
@@ -28,6 +29,7 @@ const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 const strip = document.getElementById('strip')!;
 const refit = document.getElementById('refit')!;
+const unitMenu = document.getElementById('unit-menu')!;
 const messages = document.getElementById('messages')!;
 const connection = connect(params);
 const sound = new Sound();
@@ -41,7 +43,7 @@ void import('./render3d/world.ts').then((m) => { view = new m.World3D(canvas, Nu
 let yard: Yard | null = null;
 let makeYard: (() => Yard) | null = null;
 void import('./render3d/yard.ts').then((m) => { makeYard = () => new m.Yard(refit); });
-listen(canvas, refit, queue, sound);
+listen(canvas, refit, unitMenu, queue, sound);
 
 /** The client's state. There is none until the server sends its first picture of the world. */
 let state: State | null = null;
@@ -87,5 +89,6 @@ function frame(now: number): void {
   if (!state.refit || !yard) view.draw(ctx, state, input.events);
   showMessages(messages, state);
   showStrip(strip, state);
+  showUnitMenu(unitMenu, state);
 }
 requestAnimationFrame(frame);

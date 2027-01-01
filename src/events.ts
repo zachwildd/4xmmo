@@ -16,7 +16,7 @@ export type Press =
   | { on: 'release' }
   /** The right button was pressed and let go without being dragged, with shift held or not. */
   | { on: 'rightclick'; shift: boolean }
-  /** A button of the refit screen was pressed. */
+  /** A button of the refit screen or of a unit's menu was pressed. */
   | { on: 'button'; press: ButtonPress }
   | { on: 'wheel'; deltaY: number }
   /** The mouse was dragged with the right button down, or with either on the refit screen, by this many pixels. */
@@ -34,8 +34,9 @@ const SLIP = 4;
  * The right button turns the camera while it is dragged, and is a click only if it is let go where it went down. `page` is the
  * refit screen: its buttons say what they do, and a drag anywhere else on it turns the ship there.
  * So does one that starts on a gun, which is only pressed if the mouse comes up where it went down.
+ * `menu` is the menu for a unit, which is only buttons.
  */
-export function listen(canvas: HTMLCanvasElement, page: HTMLElement, queue: Press[], sound: Sound): void {
+export function listen(canvas: HTMLCanvasElement, page: HTMLElement, menu: HTMLElement, queue: Press[], sound: Sound): void {
   const mouse = (e: MouseEvent): Press => {
     const rect = canvas.getBoundingClientRect();
     return { on: 'mouse', x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -65,7 +66,7 @@ export function listen(canvas: HTMLCanvasElement, page: HTMLElement, queue: Pres
     if (turning) queue.push({ on: 'turn', dx: e.movementX, dy: e.movementY });
     if (dragged !== null) dragged += moved;
   });
-  for (const el of [canvas, page]) el.addEventListener('contextmenu', (e) => e.preventDefault());
+  for (const el of [canvas, page, menu]) el.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('mousedown', (e) => {
     sound.unlock();
     if (e.button === 2) right = 0;
@@ -83,6 +84,12 @@ export function listen(canvas: HTMLCanvasElement, page: HTMLElement, queue: Pres
       held = gun && (JSON.parse(gun.dataset.press!) as ButtonPress);
       dragged = turning ? 0 : null;
     } else if (e.button === 0 && !button.disabled) queue.push({ on: 'button', press: JSON.parse(button.dataset.press!) as ButtonPress });
+  });
+  menu.addEventListener('mousedown', (e) => {
+    sound.unlock();
+    e.preventDefault();
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-press]');
+    if (button && e.button === 0) queue.push({ on: 'button', press: JSON.parse(button.dataset.press!) as ButtonPress });
   });
   window.addEventListener('mouseup', (e) => {
     if (e.button === 2 || dragged !== null) turning = false;

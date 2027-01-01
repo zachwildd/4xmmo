@@ -1,4 +1,4 @@
-import { awaitPrize, chooseGun, goBack, isBuying, keyDown, keyUp, lookAt, moveMouse, openMenu, openTopic, pick, releaseKeys, say, setMuted, showRefit, turnCamera, turnShip, zoomBy } from './actions.ts';
+import { awaitPrize, chooseGun, goBack, isBuying, keyDown, keyUp, lookAt, moveMouse, openMenu, openTopic, pick, releaseKeys, say, setMuted, showRefit, shutUnitMenu, turnCamera, turnShip, zoomBy } from './actions.ts';
 import type { ButtonPress } from './buttons.ts';
 import type { Press } from './events.ts';
 import { offer } from './layers.ts';
@@ -53,9 +53,11 @@ function click(s: State, shift: boolean): Step {
   return offer(s, (layer) => layer.click?.(s, shift));
 }
 
-/** A button on the refit screen was pressed. The screen stays open whatever is bought, and shows it once the server has seen to it. */
+/** A button on a unit's menu or on the refit screen was pressed. That screen stays open whatever is bought, and shows it once the server has seen to it. */
 function pressButton(s: State, press: ButtonPress): Step {
   switch (press.do) {
+    case 'helm':
+      return step(shutUnitMenu(s), { play: 'click' }, { send: { c: 'helm', ship: press.ship } });
     case 'menu':
       return step(openMenu(s), { play: 'click' });
     case 'look':

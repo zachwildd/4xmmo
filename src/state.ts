@@ -69,6 +69,9 @@ export interface State {
   /** Where on the screen the left button went down to select, and whether it is to add to what is selected already. Null while it is up. */
   readonly pressed: Readonly<{ x: number; y: number; add: boolean }> | null;
 
+  /** The unit whose menu is up, by id, and where on the screen they clicked to bring it up. Null while it is shut. */
+  readonly unitMenu: Readonly<{ unit: number; x: number; y: number }> | null;
+
   /** Which lot of her guns a click fires. */
   readonly firing: Lot;
   /** Every key that is down. */
@@ -95,6 +98,7 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     refit: null,
     selected: [],
     pressed: null,
+    unitMenu: null,
     firing: 'gun',
     keys: new Set(),
   };

@@ -1,9 +1,9 @@
-import { chooseFiring, goBack, openMenu, pressDown, select, showRefit } from './actions.ts';
+import { chooseFiring, goBack, openMenu, openUnitMenu, pressDown, select, showRefit, shutUnitMenu } from './actions.ts';
 import { step } from './outputs.ts';
 import type { Output, Step } from './outputs.ts';
 import type { State } from './state.ts';
 import { SAIL_NOTCHES } from './sim/components/sails.ts';
-import { helmInReach, orderMeant, pointerWorld, secondaries, underPress } from './view.ts';
+import { orderMeant, ownUnderMouse, pointerWorld, secondaries, underPress } from './view.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
 
@@ -101,16 +101,11 @@ const sailingLayer: Layer = {
 // At no helm the player looks on from above and commands. The keys that sail a ship move the view instead,
 // which is not done here but for as long as they are held (see panning in view.ts). A click selects the ship of
 // theirs that is there, and a drag every one in the box, in place of what was selected, or with shift as well as it. A click on
-// open water selects none. A right click gives those that are selected an order, in place of the ones they
-// have, or with shift after them (see orderMeant in view.ts for which). F takes the helm of the ship
-// that is selected, or if none is of the one nearest the middle of the view.
+// open water selects none. A right click on a ship of theirs brings up her menu, and anywhere else gives those
+// that are selected an order, in place of the ones they have, or with shift after them (see orderMeant in
+// view.ts for which).
 const commandLayer: Layer = {
   active: (s) => s.me.ship === null,
-  key(s, code) {
-    if (code !== 'KeyF') return null;
-    const ship = helmInReach(s);
-    return ship ? step(s, { play: 'click' }, { send: { c: 'helm', ship: ship.id } }) : step(s, { play: 'error' });
-  },
   click: (s, shift) => step(pressDown(s, shift)),
   release(s) {
     if (!s.pressed) return null;
@@ -118,10 +113,21 @@ const commandLayer: Layer = {
     return step(select(s, ids), ...(ids.length ? [{ play: 'click' } as const] : []));
   },
   rightClick(s, shift) {
+    const own = ownUnderMouse(s);
+    if (own) return step(openUnitMenu(s, own.id), { play: 'open' });
     if (!s.selected.length) return null;
     const order = orderMeant(s);
     return order ? step(s, { play: 'click' }, { send: { c: 'order', units: [...s.selected], order, queue: shift } }) : step(s, { play: 'error' });
   },
 };
 
-const LAYERS = [refitLayer, sailingLayer, commandLayer];
+// A unit's menu is up. Escape shuts it, and so does a click anywhere else, which does what it would have done without it.
+// Its buttons are not clicks on the world: see pressButton in handle.ts.
+const unitMenuLayer: Layer = {
+  active: (s) => s.unitMenu !== null,
+  key: (s, code) => (code === 'Escape' ? step(shutUnitMenu(s), { play: 'click' }) : null),
+  click: (s, shift) => commandLayer.click!(shutUnitMenu(s), shift),
+  rightClick: (s, shift) => commandLayer.rightClick!(shutUnitMenu(s), shift) ?? step(shutUnitMenu(s)),
+};
+
+const LAYERS = [refitLayer, sailingLayer, unitMenuLayer, commandLayer];

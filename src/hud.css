@@ -46,6 +46,15 @@
 .strip .sail i { display: block; width: 100%; background: var(--text); }
 .strip .aground { color: var(--bad); }
 
+/* The menu for one unit, where it was clicked, but never off the edge of the screen. */
+.unit-menu > div {
+  position: fixed; left: min(var(--x), 100vw - 170px); top: min(var(--y), 100vh - 90px); width: 150px; display: grid; gap: 2px; padding: 6px;
+  border-radius: 6px; background: rgba(8, 24, 36, 0.88); font: 600 var(--size) system-ui, sans-serif; color: var(--text); user-select: none;
+}
+.unit-menu b { padding: 2px 8px 4px; font-size: var(--small); color: var(--quiet); }
+.unit-menu button { padding: 7px 8px; border: 0; border-radius: 4px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.unit-menu button:hover { background: var(--accent); color: #08202e; }
+
 /* The messages, over the strip, or at the top of the refit screen while that is open. */
 .messages {
   position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%); display: grid; justify-items: center; gap: 6px;

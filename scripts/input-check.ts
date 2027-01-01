@@ -24,6 +24,7 @@ import { groundHeight } from '../src/ground.ts';
 import { defaults } from '../src/state.ts';
 import type { State } from '../src/state.ts';
 import { TOAST_MS } from '../src/toasts.ts';
+import { unitMenuFor } from '../src/render/unitMenu.ts';
 import { update } from '../src/update.ts';
 import { pointerWorld, readInput } from '../src/view.ts';
 import { shipAt, soloGame } from './solo.ts';
@@ -419,13 +420,6 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
   check('W moves the view up the screen and D across it, whichever way it is turned, no faster both at once, and faster zoomed out', w.up > 50 && near(w.across, 0) && near(d.across, w.up) && near(d.up, 0) && near(Math.hypot(both.up, both.across), w.up) && near(none.up, 0) && near(wTurned.up, w.up) && near(wTurned.across, 0) && near(wOut.up, w.up * 3.5), `W ${w.up.toFixed(0)} m in a second, D ${d.across.toFixed(0)}, both ${Math.hypot(both.up, both.across).toFixed(0)}, turned ${wTurned.up.toFixed(0)}, zoomed out ${wOut.up.toFixed(0)}`);
 
-  const overSecond = frozen({ ...above, cam: { ...above.cam, x: SEA.x + 250 } });
-  const [here, there] = [sent(play(above, [key('KeyF')])), sent(play(overSecond, [key('KeyF')]))];
-  second.hull.sinking = 1;
-  const sinking = sent(play(overSecond, [key('KeyF')]));
-  const helm = (c: Command[]) => (c[0]?.c === 'helm' ? c[0].ship : undefined);
-  check('F at no helm takes that of the ship nearest the middle of the view, if she is afloat', helm(here) === first.id && helm(there) === second.id && helm(sinking) === first.id, `over the first: ${helm(here)}; over the second: ${helm(there)}, and once she is sinking ${helm(sinking)}`);
-  second.hull.sinking = 0;
   g.local.ship = second;
   let s: State = above;
   for (let i = 0; i < 180; i++) s = frame(s, s.now + 1000 / 60).state;
@@ -479,17 +473,27 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const ashore = play(frozen({ ...added, cam: { ...above.cam, ...HOME.middle }, mouse: { x: 640, y: 400 } }), [{ on: 'rightclick', shift: false }]);
   check('a right click sends the ships that are selected there, and with shift after what they have to do already', there && go.units.join() === `${second.id},${third.id}` && go.queue === false && (sent(then)[0] as typeof go).queue === true && goes.state.selected.length === 2, JSON.stringify(go));
   const against = play(added, right(foe.pos.x, foe.pos.y));
-  const past = play(added, right(first.pos.x, first.pos.y));
-  const meant = [against, past].map((st) => JSON.stringify((sent(st)[0] as typeof go).order)).join(' ');
-  check('a right click on somebody else\'s ship is an order to attack her, and on one of their own only to go there', meant.startsWith(`{"do":"attack","target":${foe.id}} {"do":"move"`), meant);
+  const meant = JSON.stringify((sent(against)[0] as typeof go).order);
+  check('a right click on somebody else\'s ship is an order to attack her', meant === `{"do":"attack","target":${foe.id}}`, meant);
   check('a right click does nothing with none selected or at a helm, and is refused on land', idle.every((st) => !st.outputs.length) && !sent(ashore).length && played(ashore).join() === 'error', `sent ${idle.map((st) => sent(st).length).join(' and ')}; on land ${sent(ashore).length}, heard "${played(ashore)}"`);
 
-  const helm = (s: State) => { const [c] = sent(play(s, [key('KeyF')])); return c?.c === 'helm' ? names.get(c.ship!) : 'none'; };
-  const took = [above, other, added].map(helm).join(', ');
   third.hull.sinking = 1;
   const sunk = [added, other].map((s) => now(frame(s, 1016).state)).join(', ');
   third.hull.sinking = 0;
-  check('F takes the helm of a ship that is selected before any other, and one that is going down is no longer selected', took === 'second, third, second' && sunk === 'second, none', `with none, the third, and two selected: ${took}; the third sinking: ${sunk}`);
+  check('a ship that is going down is no longer selected', sunk === 'second, none', sunk);
+
+  // The menu of one ship.
+  const menuOf = (s: State) => names.get(s.unitMenu?.unit ?? 0) ?? 'none';
+  const up = play(added, right(first.pos.x, first.pos.y));
+  const took = play(up.state, [{ on: 'button', press: { do: 'helm', ship: first.id } }]);
+  check('a right click on a ship of theirs brings up her menu and orders nothing, and its button takes her helm', menuOf(up.state) === 'first' && !sent(up).length && now(up.state) === 'second third' && unitMenuFor(up.state).includes('Take the helm') && JSON.stringify(sent(took)) === `[{"c":"helm","ship":${first.id}}]` && menuOf(took.state) === 'none', `the menu of the ${menuOf(up.state)}; pressed: ${JSON.stringify(sent(took))}`);
+  const shutBy = { Escape: play(up.state, [key('Escape')]), click: play(up.state, on(third.pos.x, third.pos.y)), order: play(up.state, right(SEA.x + 50, SEA.y - 60)) };
+  first.hull.sinking = 1;
+  const down = frame(up.state, 1016).state;
+  first.hull.sinking = 0;
+  const atHelm = frame(frozen({ ...up.state }), 1016, [], [], { ...up.state.world, players: [{ ...g.local, ship: first }] }).state;
+  check('the menu is shut by Escape, by a click or an order elsewhere, which still counts, by the ship going down and by taking a helm', [...Object.values(shutBy).map((st) => st.state), down, atHelm].every((s) => menuOf(s) === 'none') && now(shutBy.click.state) === 'third' && sent(shutBy.order)[0]?.c === 'order', `${Object.entries(shutBy).map(([by, st]) => `${by}: ${menuOf(st.state)}`).join(', ')}; sinking: ${menuOf(down)}; at a helm: ${menuOf(atHelm)}`);
+  check('F takes no helm', !play(added, [key('KeyF')]).outputs.length, '');
 }
 
 // --- An admin puts their ship somewhere ---------------------------------------------------

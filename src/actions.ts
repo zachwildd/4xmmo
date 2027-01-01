@@ -14,7 +14,7 @@ import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
 import { choicesShown, shipShown, topicOpen, topicsShown } from './upgrades.ts';
 import type { Card, TopicKey } from './upgrades.ts';
-import { panning, refitting, secondaries, selection } from './view.ts';
+import { menuUnit, panning, refitting, secondaries, selection } from './view.ts';
 
 // Every change to the client's state is one of these. Each takes a state and returns the
 // next one; none changes the state it is given, and none sends, plays or draws anything.
@@ -46,7 +46,7 @@ export function takeWorld(s: State, world: World, you: number): State {
 
 /**
  * What is open has to still make sense: a ship that has lost the secondary weapon that was chosen goes back to firing her guns.
- * A ship that is going down is no longer selected, and nothing is being selected once the player is at a helm.
+ * A ship that is going down is no longer selected and its menu shuts, and nothing is being selected and no menu is up once the player is at a helm.
  * The refit screen shuts when the ship begins to sink. When the player has bought the ship whose page
  * is open, it is the page for the one they are sailing, and no label or gun she has not got is open.
  */
@@ -56,6 +56,7 @@ export function closeStale(s: State): State {
     firing: secondaries(s).includes(s.firing) ? s.firing : 'gun',
     selected: selection(s).map((ship) => ship.id),
     pressed: s.me.ship ? null : s.pressed,
+    unitMenu: s.me.ship || !menuUnit(s) ? null : s.unitMenu,
   };
   if (!s.refit || !refitting(s)) return { ...next, refit: null };
   const { looking, topic, gun } = s.refit;
@@ -202,6 +203,15 @@ export function pressDown(s: State, add: boolean): State {
 /** The button has come up: these ships are selected, with those that were if it was to add to them. */
 export function select(s: State, ids: readonly number[]): State {
   return { ...s, pressed: null, selected: s.pressed?.add ? [...new Set([...s.selected, ...ids])] : ids };
+}
+
+/** Bring up the menu for a unit, where the mouse is. */
+export function openUnitMenu(s: State, unit: number): State {
+  return { ...s, unitMenu: { unit, ...s.mouse } };
+}
+
+export function shutUnitMenu(s: State): State {
+  return { ...s, unitMenu: null };
 }
 
 // --- The mouse and the view -------------------------------------------------------

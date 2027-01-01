@@ -120,12 +120,15 @@ export function orderMeant(s: State): Order | null {
   return meant.find((order) => selection(s).some((ship) => canOrder(s.world, ship as Ship & Unit, order))) ?? null;
 }
 
-/** The ship whose helm the player would take: of those selected, or of all of theirs that are afloat if none is, the nearest to where they are looking. */
-export function helmInReach(s: State): Ship | null {
-  const off = (ship: Ship) => Math.hypot(ship.pos.x - s.cam.x, ship.pos.y - s.cam.y);
-  const selected = selection(s);
-  const from = selected.length ? selected : fleet(s.world, s.me).filter((ship) => ship.hull.sinking === 0);
-  return from.sort((a, b) => off(a) - off(b))[0] ?? null;
+/** The unit of theirs that the mouse is pointing at, before any other ship. */
+export function ownUnderMouse(s: State): Ship | null {
+  const seen = shipInSight(s, () => true, NEAR_ENOUGH / s.cam.zoom);
+  return seen?.ship.owner === s.me.id ? seen.ship : null;
+}
+
+/** The unit whose menu is up, if it is still theirs and afloat. */
+export function menuUnit(s: State): Ship | null {
+  return fleet(s.world, s.me).find((ship) => ship.id === s.unitMenu?.unit && ship.hull.sinking === 0) ?? null;
 }
 
 /** The controls as they are held right now, and where the view is. Her turrets, if she has any, follow the cursor. */

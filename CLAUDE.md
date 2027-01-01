@@ -29,7 +29,7 @@ npm run test:input     # what keys and clicks lead to, with no browser
 npm run build
 ```
 
-The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. `?ships=realistic` draws every ship in the realistic style; it is a feature flag, and `src/flags.ts` lists them all. A right-button drag turns the camera. F leaves the helm to command from above, where WASD moves the view, a click or a dragged box selects ships of yours, shift adds to them, a right click sends them there or, on somebody else's ship, has them attack her (with shift, after what they have to do already), and F takes the helm of the one selected, or else of the nearest.
+The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. `?ships=realistic` draws every ship in the realistic style; it is a feature flag, and `src/flags.ts` lists them all. A right-button drag turns the camera. F leaves the helm to command from above, where WASD moves the view, a click or a dragged box selects ships of yours, shift adds to them, a right click sends them there or, on somebody else's ship, has them attack her (with shift, after what they have to do already), and a right click on one of yours brings up her menu, which is where her helm is taken.
 
 ## Layout
 
@@ -51,6 +51,7 @@ src/render/     what is on the screen over the world
   frame.ts      Viewport, fitCanvas()
   strip.ts      the strip along the bottom: guns, hull and sails, as HTML; how it looks is in src/hud.css
   messages.ts   the messages, as HTML
+  unitMenu.ts   the menu a right click on a unit brings up, as HTML: what it can do by itself
   refit.ts      the refit screen, as HTML, all but the ship on it; how it looks is in src/refit.css
 src/render3d/   the world, drawn in 3D with three.js
   world.ts      the view of the world and the list of what is painted, nothing else
