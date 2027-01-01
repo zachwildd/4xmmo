@@ -3,6 +3,7 @@ import type { Component, Entity } from '../sim/entities.ts';
 import type { Game, GameEvent, Player } from '../sim/game.ts';
 import type { Guns } from '../sim/components/guns.ts';
 import type { Ship } from '../sim/components/hull.ts';
+import { lookingAt } from '../sim/game.ts';
 import { counting, FIELDS, playersOf, resting, rounded, stands } from './wire.ts';
 import type { Change, Movement, Snapshot, Update, WirePlayer } from './wire.ts';
 
@@ -12,11 +13,12 @@ import type { Change, Movement, Snapshot, Update, WirePlayer } from './wire.ts';
 // whole picture and lays each message over it. Messages arrive in order or not at all (it is one
 // WebSocket), so nothing has to be acknowledged or sent twice.
 //
-// What is far from a player is told to them less often. They are told so (`every`), and between
+// What is far from where a player is looking is told to them less often, whichever of their ships is
+// near it. Their own ships are always told of in full. They are told so (`every`), and between
 // times their client carries it on the way it was going. What is further off still is not told to
 // them at all, and goes from their picture as if it had left the world.
 
-/** How often a client is told of an entity this far from its player, in metres: once in so many snapshots. The last row is for everything further off. */
+/** How often a client is told of an entity this far from where its player is looking, in metres: once in so many snapshots. The last row is for everything further off. */
 const RATES: { within: number; every: number }[] = [
   { within: 900, every: 1 },
   { within: 2000, every: 4 },
@@ -132,7 +134,7 @@ export class Ledger {
 
   /** The message that brings one client up to date, as text, and a note in `told` that it has been. */
   tell(game: Game, who: Player, told: Told, tick: number, ack: number, events: GameEvent[]): string {
-    const from = who.ship.pos;
+    const from = lookingAt(who);
     const changed: string[] = [];
     const gone: number[] = [];
     for (const [id, row] of this.rows) {

@@ -1638,6 +1638,21 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('a ship over 2,500 m off is not told of, one already told of is kept to 2,750 m, and one that comes back is told of whole', seen.map((e) => (e ? 'y' : 'n')).join('') === 'yyynny' && whole, steps.map((d, i) => `${d} m: ${seen[i] ? 'told' : 'not'}`).join('; '));
 }
 
+// What is told of goes by where the player is looking, and their own ships are told of wherever they are.
+{
+  const g = soloGame(1, SPAWN);
+  const foe = spawnEnemy(g, 'brig', { x: SPAWN.x + 6000, y: SPAWN.y });
+  const near = spawnEnemy(g, 'brig', { x: SPAWN.x + 300, y: SPAWN.y });
+  const told = () => seenOf(g, g.local).entities.map((e) => e.id);
+  const sees = (ids: number[]) => [g.player, near, foe].map((s) => (ids.includes(s.id) ? 'y' : 'n')).join('');
+  const atHer = sees(told());
+  g.local.input = { turn: 0, lookAt: { x: SPAWN.x + 5800, y: SPAWN.y } };
+  const away = sees(told());
+  g.local.input = { turn: 0, lookAt: { x: NaN, y: 0 } };
+  const nonsense = sees(told());
+  check('a player is told of what is near where they look, and of their own ships wherever those are', atHer === 'yyn' && away === 'yny' && nonsense === 'yyn', `hers, one near her, one 6 km off: looking at her ${atHer}; looking there ${away}; looking nowhere ${nonsense}`);
+}
+
 // A crowded sea on the wire: a hundred ships under way cost each client little, and lying still they cost next to nothing.
 {
   // Her guns are sent a mount at a time, so a ship changed for one with fewer mounts must lose the rest on the client too.

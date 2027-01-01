@@ -85,6 +85,8 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const [more, less] = [play(furled, [key('ArrowUp')]), play(furled, [key('KeyS')])];
   check('W asks for more sail and S for less, and the sails are heard only if there is a notch to go', (sent(more)[0] as { d?: number }).d === 1 && played(more).join() === 'sail' && (sent(less)[0] as { d?: number }).d === -1 && played(less).length === 0, `with none set: up sent ${JSON.stringify(sent(more))} and played "${played(more)}"; down sent ${JSON.stringify(sent(less))} and played "${played(less)}"`);
   const steering = readInput(play(furled, [key('KeyD')]).state).turn;
+  const view = readInput(furled);
+  check('the server is told where the view is', view.lookAt?.x === furled.cam.x && view.lookAt?.y === furled.cam.y, JSON.stringify(view.lookAt));
   check('D puts the rudder over to starboard and A to port', steering === 1 && readInput(play(furled, [key('KeyA')]).state).turn === -1, `D: ${steering}`);
 
   const s = atSea();

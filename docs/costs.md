@@ -43,6 +43,12 @@ What is left is that within that distance everything is told, whether or not it 
 
 **Where to start:** the throw already draws where it will land (`drawThrow`); ask `firstObstacleBetween` for the same line and draw the place it would stop. For commands that are refused, the server could say so to the one who sent it, as it does for "no room".
 
+## 6. A client is believed about where it is looking
+
+What a client is told of goes by where it says its camera is, and trees and rocks are grown there. One that says it is somewhere it has no ship is told of whoever is there.
+
+**Where to start:** sight. When there is a fog of war, what is told is what is near the camera and also in sight of one of the player's ships. Until then there is nothing to hide, and nothing stops a player moving the camera there by hand.
+
 ## Decisions left open
 
 These are not costs. They are choices `docs/ecs-plan.md` put off until something needed them, moved here so that what is still open is in one place.

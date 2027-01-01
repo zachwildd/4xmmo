@@ -75,6 +75,9 @@ function restoreShip(s: Ship, saved: SavedShip): void {
   face(s, saved.heading);
 }
 
+/** A point a client has sent, if it sent one. */
+const pointOf = (raw: { x: number; y: number } | null) => (raw ? { x: Number(raw.x), y: Number(raw.y) } : undefined);
+
 /** Gold for everyone who joins a play-test server: far more than anything costs, so that every gun and ship can be tried. */
 const PLAYTEST_GOLD = 1_000_000;
 
@@ -167,7 +170,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
         if (typeof msg.seq !== 'number' || msg.seq <= session.ack) return;
         session.ack = msg.seq;
         // The rules limit these to what a hand can do; here they only need to be the right shape.
-        session.player.input = { turn: Number(msg.turn) || 0, aimAt: msg.aimAt ? { x: Number(msg.aimAt.x), y: Number(msg.aimAt.y) } : undefined };
+        session.player.input = { turn: Number(msg.turn) || 0, aimAt: pointOf(msg.aimAt), lookAt: pointOf(msg.lookAt) };
       } else if (msg.t === 'cmd') {
         queueCommand(game, session.player, msg.cmd);
       }

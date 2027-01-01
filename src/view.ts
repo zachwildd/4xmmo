@@ -65,8 +65,9 @@ function axis(keys: ReadonlySet<string>, neg: string[], pos: string[]): number {
   return (pos.some((k) => keys.has(k)) ? 1 : 0) - (neg.some((k) => keys.has(k)) ? 1 : 0);
 }
 
-/** The controls as they are held right now. Her turrets, if she has any, follow the cursor. */
+/** The controls as they are held right now, and where the view is. Her turrets, if she has any, follow the cursor. */
 export function readInput(s: State): PlayerInput {
   const turn = axis(s.keys, ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
-  return hasTurret(s.me.ship) ? { turn, aimAt: pointerWorld(s) } : { turn };
+  const lookAt = { x: s.cam.x, y: s.cam.y };
+  return hasTurret(s.me.ship) ? { turn, lookAt, aimAt: pointerWorld(s) } : { turn, lookAt };
 }

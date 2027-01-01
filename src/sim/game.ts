@@ -97,6 +97,8 @@ export interface PlayerInput {
   turn: number;
   /** The point in the world her turrets are to follow, if she has any. */
   aimAt?: { x: number; y: number };
+  /** The point in the world their view is of. They are told of what is near it (see changes.ts). Nothing a ship does goes by it. */
+  lookAt?: { x: number; y: number };
 }
 
 /** A world with nobody in it yet. Players arrive through `addPlayer`. */
@@ -132,6 +134,12 @@ export function ownerOf(world: World, ship: Ship): Player | null {
 /** Every ship of this player's in the world, the one they are sailing among them, oldest first. */
 export function fleet(world: World, who: Player): Ship[] {
   return ships(world).filter((s) => s.owner === who.id);
+}
+
+/** Where a player is looking: where their client says, or at their ship if it has said nothing that makes sense. */
+export function lookingAt(who: Player): { x: number; y: number } {
+  const at = who.input.lookAt;
+  return at && Number.isFinite(at.x) && Number.isFinite(at.y) ? at : who.ship.pos;
 }
 
 /** Is whoever owns this at its helm? Then it does as they steer, and takes no orders. */
