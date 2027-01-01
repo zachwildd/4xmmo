@@ -274,7 +274,7 @@ function sailing(id: Exclude<ShipId, 'destroyer' | 'galleass'>): THREE.Group {
       const yard = add(mast, new THREE.CylinderGeometry(0.11, 0.11, s.head * 1.12, 5), paint('#4f3621'), 0.25, s.y + s.high, 0);
       yard.rotation.x = Math.PI / 2;
     }
-    flag(mast, dark ? '#d8a63c' : '#b23c2e', 0, foot + tall, 1.1 + B * 0.1);
+    flag(mast, '#e8dcc0', 0, foot + tall, 1.1 + B * 0.1);
   }
   for (const m of row.guns.mounts as Mount[]) {
     if (dark) post(g, '#3a3436', 1.05, 1.3, high + rail, m.x, 0.3, Math.sign(m.y) * (B / 2 - 0.1), 8);
@@ -307,7 +307,7 @@ function destroyer(): THREE.Group {
   box(mast, '#4d565c', 0.16, 0.16, 5.6, 0, 9.4, 0);
   post(mast, '#8d989d', 0.55, 0.7, 0.9, 0, 7, 0, 7);
   add(mast, new THREE.OctahedronGeometry(0.4), GLOW, 0, 13.2, 0);
-  flag(mast, '#2f6fd6', 0, 12.4, 1.7);
+  flag(mast, '#e8dcc0', 0, 12.4, 1.7);
 
   for (const x of [3.6, -7.6]) {
     box(g, '#98a2a6', 4.6, 1.1, 2.9, x, LOW, 0);
@@ -331,7 +331,7 @@ function destroyer(): THREE.Group {
   }
   box(g, '#a4adb1', 3.2, 1.8, 2.6, -12.4, LOW, 0);
   post(g, '#4d565c', 0.08, 0.06, 3, -27, LOW, 0, 5);
-  flag(g, '#2f6fd6', -27, LOW + 3, 1.4);
+  flag(g, '#e8dcc0', -27, LOW + 3, 1.4);
   for (const m of SHIPS.destroyer.guns.mounts as Mount[]) gun(g, m, gunHeight('destroyer', m));
   return g;
 }
