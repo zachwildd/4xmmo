@@ -13,7 +13,7 @@ import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
 import { choicesShown, shipShown, topicOpen, topicsShown } from './upgrades.ts';
 import type { Card, TopicKey } from './upgrades.ts';
-import { refitting, secondaries } from './view.ts';
+import { panning, refitting, secondaries } from './view.ts';
 
 // Every change to the client's state is one of these. Each takes a state and returns the
 // next one; none changes the state it is given, and none sends, plays or draws anything.
@@ -193,7 +193,7 @@ export function moveMouse(s: State, x: number, y: number): State {
   return { ...s, mouse: { x, y } };
 }
 
-/** Ease the view toward where it should be. At a helm it leads the ship slightly so you can see where you're going; at none it stays over the place it is at. */
+/** Ease the view toward where it should be. At a helm it leads the ship slightly so you can see where you're going; at none it goes where the keys held move it. */
 export function updateCamera(s: State): State {
   const { ship } = s.me;
   const { cam } = s;
@@ -203,7 +203,9 @@ export function updateCamera(s: State): State {
   const { eye } = eyeOf(cam, s.viewport);
   const to = ship
     ? { x: ship.pos.x + ship.motion.vx * lead, y: ship.pos.y + ship.motion.vy * lead, z: def(ship, 'hull').height }
-    : { x: cam.x, y: cam.y, z: Math.max(0, groundHeight(cam.x, cam.y)) };
+    : { ...cam, z: Math.max(0, groundHeight(cam.x, cam.y)) };
+  // The keys move it at once, and not by easing, so that it stops when they are let go.
+  const pan = ship ? { x: 0, y: 0 } : panning(s);
   const buried = eye[2] < groundHeight(eye[0], eye[1]) + 1.5;
   return {
     ...s,
@@ -211,8 +213,8 @@ export function updateCamera(s: State): State {
       ...cam,
       z: cam.z + (to.z - cam.z) * k,
       tilt: buried ? Math.min(TILT_MAX, cam.tilt + s.dt) : cam.tilt,
-      x: cam.x + (to.x - cam.x) * k,
-      y: cam.y + (to.y - cam.y) * k,
+      x: cam.x + (to.x - cam.x) * k + pan.x * s.dt,
+      y: cam.y + (to.y - cam.y) * k + pan.y * s.dt,
       zoom: cam.zoom * Math.pow(s.zoom / cam.zoom, 1 - Math.exp(-4 * s.dt)),
     },
   };

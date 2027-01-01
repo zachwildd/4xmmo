@@ -1,5 +1,6 @@
 import { groundHeight } from './ground.ts';
 import { sightThrough, toWorld } from './camera.ts';
+import { fleet } from './sim/game.ts';
 import type { PlayerInput } from './sim/game.ts';
 import { hasFitted, hasTurret } from './sim/components/guns.ts';
 import type { Lot } from './sim/components/guns.ts';
@@ -66,9 +67,28 @@ function axis(keys: ReadonlySet<string>, neg: string[], pos: string[]): number {
   return (pos.some((k) => keys.has(k)) ? 1 : 0) - (neg.some((k) => keys.has(k)) ? 1 : 0);
 }
 
+/** How far the view moves in a second while a key is held, as a share of the height of it. */
+const PAN = 0.9;
+
+/** How fast the keys held are moving the view over the world, in metres a second. They move it up, down and across the screen, whichever way it is turned, and faster the further out it is zoomed. Only for a player at no helm: at one the same keys sail her. */
+export function panning(s: State): { x: number; y: number } {
+  const across = axis(s.keys, ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
+  const up = axis(s.keys, ['KeyS', 'ArrowDown'], ['KeyW', 'ArrowUp']);
+  const fast = ((s.viewport.height / s.cam.zoom) * PAN) / (Math.hypot(across, up) || 1);
+  const [fx, fy] = [Math.cos(s.cam.turn), Math.sin(s.cam.turn)];
+  return { x: (fx * up - fy * across) * fast, y: (fy * up + fx * across) * fast };
+}
+
+/** The ship whose helm the player would take from where they are looking: the nearest of theirs that is afloat. */
+export function helmInReach(s: State): Ship | null {
+  const off = (ship: Ship) => Math.hypot(ship.pos.x - s.cam.x, ship.pos.y - s.cam.y);
+  return fleet(s.world, s.me).filter((ship) => ship.hull.sinking === 0).sort((a, b) => off(a) - off(b))[0] ?? null;
+}
+
 /** The controls as they are held right now, and where the view is. Her turrets, if she has any, follow the cursor. */
 export function readInput(s: State): PlayerInput {
-  const turn = axis(s.keys, ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
   const lookAt = { x: s.cam.x, y: s.cam.y };
-  return s.me.ship && hasTurret(s.me.ship) ? { turn, lookAt, aimAt: pointerWorld(s) } : { turn, lookAt };
+  if (!s.me.ship) return { turn: 0, lookAt };
+  const turn = axis(s.keys, ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
+  return hasTurret(s.me.ship) ? { turn, lookAt, aimAt: pointerWorld(s) } : { turn, lookAt };
 }

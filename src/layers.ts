@@ -3,7 +3,7 @@ import { step } from './outputs.ts';
 import type { Output, Step } from './outputs.ts';
 import type { State } from './state.ts';
 import { SAIL_NOTCHES } from './sim/components/sails.ts';
-import { pointerWorld, secondaries } from './view.ts';
+import { helmInReach, pointerWorld, secondaries } from './view.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
 
@@ -29,11 +29,11 @@ const FIRING_KEYS = ['Digit1', 'Digit2'];
 
 // With the refit screen up, Escape shuts the list and then the label that is open, then goes back to the menu of
 // ships, and then puts the screen away, which R does at once. She can still be steered and her sails
-// set behind it, but nothing is fired, since where it would go cannot be seen.
+// set behind it, but nothing is fired, since where it would go cannot be seen, and her helm is not left.
 const refitLayer: Layer = {
   active: (s) => s.refit !== null,
   key(s, code) {
-    if (code === 'Space' || FIRING_KEYS.includes(code)) return step(s);
+    if (code === 'Space' || code === 'KeyF' || FIRING_KEYS.includes(code)) return step(s);
     if (code !== 'KeyR' && code !== 'Escape') return null;
     const { topic, menu } = s.refit!;
     const next = code === 'KeyR' || menu ? showRefit(s, false) : topic ? goBack(s) : openMenu(s);
@@ -53,6 +53,7 @@ function sail(s: State, d: 1 | -1): Step {
 // that is loaded and can bear on it. 1 chooses her guns. 2 chooses her secondary weapon, her
 // torpedoes or her RPGs, and pressed again goes on to the next if she has more than one. This is
 // how War Thunder does it: one button fires whichever weapon is selected.
+// F leaves the helm, to command from above.
 // R opens the refit screen, where her guns and the ship herself are changed. Space fires her secondary weapon at the same
 // point without choosing it, and does nothing on a ship that has none. With more than one, it is the one that is chosen, or else the first.
 const sailingLayer: Layer = {
@@ -77,6 +78,9 @@ const sailingLayer: Layer = {
         const { x, y } = pointerWorld(s);
         return step(s, { send: { c: 'fire', x, y, type: others.includes(s.firing) ? s.firing : others[0] } });
       }
+      case 'KeyF':
+        // The helm of a ship that is going down cannot be left.
+        return s.me.ship!.hull.sinking > 0 ? step(s, { play: 'error' }) : step(s, { play: 'click' }, { send: { c: 'helm', ship: null } });
       case 'KeyR': {
         const opened = showRefit(s, true);
         // A ship that is sinking cannot be refitted, and the sound says so.
@@ -91,4 +95,16 @@ const sailingLayer: Layer = {
   },
 };
 
-const LAYERS = [refitLayer, sailingLayer];
+// At no helm the player looks on from above and commands. The keys that sail a ship move the view instead,
+// which is not done here but for as long as they are held (see panning in view.ts). F takes the helm
+// of the ship nearest the middle of the view.
+const commandLayer: Layer = {
+  active: (s) => s.me.ship === null,
+  key(s, code) {
+    if (code !== 'KeyF') return null;
+    const ship = helmInReach(s);
+    return ship ? step(s, { play: 'click' }, { send: { c: 'helm', ship: ship.id } }) : step(s, { play: 'error' });
+  },
+};
+
+const LAYERS = [refitLayer, sailingLayer, commandLayer];

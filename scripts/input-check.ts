@@ -15,6 +15,8 @@ import { restoreGuns } from '../src/sim/components/guns.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
 import { def, KINDS } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
+import { addShip } from '../src/sim/game.ts';
+import { place } from '../src/sim/components/pos.ts';
 import type { GameEvent, World } from '../src/sim/game.ts';
 import { distanceToNearestShoreline, HOME } from '../src/sim/islands.ts';
 import { groundHeight } from '../src/ground.ts';
@@ -98,7 +100,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const [follow, under] = [readInput(steel).aimAt, pointerWorld(steel)];
   const unled = readInput(play(s, [{ on: 'mouse', x: 300, y: 200 }]).state).aimAt;
   check('turrets are sent the point under the mouse to follow, and a ship with none sends no point', follow?.x === under.x && follow.y === under.y && unled === undefined, `a destroyer: ${JSON.stringify(follow)}; a brig: ${JSON.stringify(unled)}`);
-  const keys = play(s, [key('KeyQ'), key('KeyE'), key('KeyF'), key('Digit3'), key('Escape')]);
+  const keys = play(s, [key('KeyQ'), key('KeyE'), key('Digit3'), key('Escape')]);
   check('keys that mean nothing do nothing', keys.outputs.length === 0, `${keys.outputs.length} outputs`);
 
   // Space launches torpedoes. No ship has a mount for a tube yet, so a brig's first mount is made one while this is checked, and put back after.
@@ -369,6 +371,57 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   sinking.me.ship.hull.sinking = 1;
   const refused = play(sinking, [key('KeyR')]);
   check('the refit screen shuts itself on a sinking ship, and will not open on one', afloat === 'own/null/null' && open(closeStale(before)) === 'shut' && open(refused.state) === 'shut' && played(refused)[0] === 'error', `afloat: ${afloat}; sinking: ${open(closeStale(before))}, R heard "${played(refused)[0]}"`);
+}
+
+// --- Commanding from above ------------------------------------------------------------------
+{
+  const g = soloGame(1, SEA);
+  const first = g.player;
+  const second = addShip(g, g.local, 'brig');
+  place(second.pos, SEA.x + 300, SEA.y);
+  const sailing = client(g);
+  const left = play(sailing, [key('KeyF')]);
+  const inRefit = play(sailing, [key('KeyR'), key('KeyF')]);
+  first.hull.sinking = 1;
+  const goingDown = play(sailing, [key('KeyF')]);
+  first.hull.sinking = 0;
+  check('F leaves the helm, but not with the refit screen up or while she is going down', JSON.stringify(sent(left)) === '[{"c":"helm","ship":null}]' && !sent(inRefit).length && inRefit.state.refit !== null && !sent(goingDown).length && played(goingDown).join() === 'error', `sent ${JSON.stringify(sent(left))}; in the refit screen ${JSON.stringify(sent(inRefit))}; going down ${JSON.stringify(sent(goingDown))}`);
+
+  const open = play(sailing, [key('KeyR')]).state;
+  g.local.ship = null;
+  const shut = frame(open, 1016).state;
+  check('the refit screen shuts when there is no ship at whose helm they are', open.refit !== null && shut.refit === null, `open: ${open.refit !== null}; at no helm: ${shut.refit !== null}`);
+
+  // At no helm, the keys move the view and do nothing to a ship.
+  const above = client(g);
+  const quiet = play(above, ['KeyW', 'KeyS', 'Space', 'Digit1', 'Digit2', 'KeyR', 'Escape'].map(key));
+  const clicked = play(above, [click()]);
+  check('at no helm no key or click sails or fires', !sent(quiet).length && !sent(clicked).length && quiet.state.refit === null && readInput(play(above, [key('KeyD')]).state).turn === 0, `sent ${JSON.stringify([...sent(quiet), ...sent(clicked)])}`);
+
+  /** Where the view has gone after a second with these keys held, as the screen has it: across and up. */
+  const moved = (s: State, ...codes: string[]) => {
+    const from = s.cam;
+    for (let i = 0; i < 60; i++) s = frame(s, s.now + 1000 / 60, i ? [] : codes.map(key)).state;
+    const [dx, dy] = [s.cam.x - from.x, s.cam.y - from.y];
+    return { across: -dx * Math.sin(from.turn) + dy * Math.cos(from.turn), up: dx * Math.cos(from.turn) + dy * Math.sin(from.turn) };
+  };
+  const turned = frozen({ ...above, cam: { ...above.cam, turn: 1 } });
+  const out = frozen({ ...above, zoom: 2, cam: { ...above.cam, zoom: 2 } });
+  const [w, d, both, none, wTurned, wOut] = [moved(above, 'KeyW'), moved(above, 'ArrowRight'), moved(above, 'KeyW', 'KeyD'), moved(above), moved(turned, 'KeyW'), moved(out, 'KeyW')];
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
+  check('W moves the view up the screen and D across it, whichever way it is turned, no faster both at once, and faster zoomed out', w.up > 50 && near(w.across, 0) && near(d.across, w.up) && near(d.up, 0) && near(Math.hypot(both.up, both.across), w.up) && near(none.up, 0) && near(wTurned.up, w.up) && near(wTurned.across, 0) && near(wOut.up, w.up * 3.5), `W ${w.up.toFixed(0)} m in a second, D ${d.across.toFixed(0)}, both ${Math.hypot(both.up, both.across).toFixed(0)}, turned ${wTurned.up.toFixed(0)}, zoomed out ${wOut.up.toFixed(0)}`);
+
+  const overSecond = frozen({ ...above, cam: { ...above.cam, x: SEA.x + 250 } });
+  const [here, there] = [sent(play(above, [key('KeyF')])), sent(play(overSecond, [key('KeyF')]))];
+  second.hull.sinking = 1;
+  const sinking = sent(play(overSecond, [key('KeyF')]));
+  const helm = (c: Command[]) => (c[0]?.c === 'helm' ? c[0].ship : undefined);
+  check('F at no helm takes that of the ship nearest the middle of the view, if she is afloat', helm(here) === first.id && helm(there) === second.id && helm(sinking) === first.id, `over the first: ${helm(here)}; over the second: ${helm(there)}, and once she is sinking ${helm(sinking)}`);
+  second.hull.sinking = 0;
+  g.local.ship = second;
+  let s: State = above;
+  for (let i = 0; i < 180; i++) s = frame(s, s.now + 1000 / 60).state;
+  check('the view goes to the ship whose helm is taken', Math.hypot(s.cam.x - second.pos.x, s.cam.y - second.pos.y) < 1, `${Math.hypot(s.cam.x - second.pos.x, s.cam.y - second.pos.y).toFixed(2)} m from her after three seconds`);
 }
 
 // --- An admin puts their ship somewhere ---------------------------------------------------
