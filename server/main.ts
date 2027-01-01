@@ -51,6 +51,7 @@ function snapshotShip(s: Ship): SavedShip {
   return { cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, guns: s.guns.mounts.map((gun) => gun.gun), parts: { ...s.sails.fitted } };
 }
 
+/** What is saved of a player. Of their ships in the world it is only the one they are sailing. */
 function snapshotPlayer({ kills, ship, laidUp, inventory }: Player): SavedPlayer {
   return { kills, ship: snapshotShip(ship), laidUp: laidUp.map(snapshotShip), inventory: structuredClone(inventory) };
 }
@@ -81,7 +82,7 @@ const PLAYTEST_GOLD = 1_000_000;
  * `onCrash` is what to do once the rules have failed and the players have been saved:
  * by default, stop the process so that whatever runs the server can start it again.
  * `playtest` is for trying things out: everyone who joins starts afresh in a sloop with
- * `PLAYTEST_GOLD`, at sea among NPC ships, whatever was saved for them, and what was saved is
+ * `PLAYTEST_GOLD`, at sea with more ships of their own and NPC ships around them (see `startAtSea`), whatever was saved for them, and what was saved is
  * written over as they play.
  */
 export async function startServer(port: number, store: Store, onCrash: () => void = () => process.exit(1), playtest = false): Promise<Server> {

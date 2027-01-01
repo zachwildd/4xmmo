@@ -1,3 +1,4 @@
+import { ships } from './components/hull.ts';
 import { create } from './entities.ts';
 import type { Game } from './game.ts';
 import { distanceToNearestShoreline } from './islands.ts';
@@ -6,7 +7,7 @@ import { hash2 } from './math.ts';
 // Chunks: the world taken a square at a time, for putting into it what stands on the land.
 // The land itself is only a question that can be asked anywhere. A tree or a rock is an
 // entity, and there cannot be one for every place in a sea that goes on for ever. So the
-// trees and rocks of a chunk are made the first time a player comes
+// trees and rocks of a chunk are made the first time a player's ship comes
 // near it, and then stay.
 //
 // What a chunk holds follows from where it is, so the same chunk grows the same things every
@@ -44,11 +45,12 @@ function grow(game: Game, cx: number, cy: number): void {
   }
 }
 
-/** Every chunk near a player is grown if it has not been. */
+/** Every chunk near a player's ship is grown if it has not been. */
 export function stepChunks(game: Game): void {
-  for (const p of game.players) {
-    const cx = Math.floor(p.ship.pos.x / CHUNK);
-    const cy = Math.floor(p.ship.pos.y / CHUNK);
+  for (const s of ships(game)) {
+    if (s.owner === undefined) continue;
+    const cx = Math.floor(s.pos.x / CHUNK);
+    const cy = Math.floor(s.pos.y / CHUNK);
     for (let j = cy - 1; j <= cy + 1; j++) {
       for (let i = cx - 1; i <= cx + 1; i++) {
         if (game.chunks.has(key(i, j))) continue;

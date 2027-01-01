@@ -7,11 +7,12 @@ import { def, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
 import { older, spent } from './flight.ts';
 import { shift } from './pos.ts';
-import { damageShip, hullMetBetween, ships } from './hull.ts';
+import { damageShip, hullMetBetween, sameOwner, ships } from './hull.ts';
 import type { Ship } from './hull.ts';
 
 // Torpedo: launched from a ship's tube. It runs straight through the water at a steady speed,
-// and holes the first ship it meets, other than the one that fired it. It stays in the water:
+// and holes the first ship it meets, other than the one that fired it and the others of the same
+// player, which it passes under. It stays in the water:
 // where a cannonball flies over land, a torpedo is stopped by the shore. It runs as far as its tube sends it, wherever
 // it was aimed, and is then gone. Its `flight` is its run: how long it has been in the water,
 // and how long it lasts.
@@ -24,7 +25,7 @@ export interface TorpedoDef {
 }
 
 export interface Torpedo {
-  /** The ship that fired it, by id: it cannot hit her, and her owner is credited with what it sinks. */
+  /** The ship that fired it, by id: it cannot hit her or any other ship of her owner's, and her owner is credited with what it sinks. */
   from: number;
   /** What it takes off the hull of a ship it hits: the damage of its kind, times the power of the tube it came from. */
   damage: number;
@@ -53,13 +54,14 @@ export function stepTorpedoes(game: Game, dt: number): void {
     const dir = Math.atan2(e.motion.vy, e.motion.vx);
     shift(e.pos, e.motion.vx * dt, e.motion.vy * dt);
 
-    // The first ship along the stretch it crossed, other than the one that fired it.
+    // The first ship along the stretch it crossed, other than the one that fired it and the rest of her owner's.
     all ??= ships(game);
+    const from = all.find((o) => o.id === e.torpedo.from);
     let struck: Ship | null = null;
     let at = { x: x1, y: y1 };
     let nearest = Infinity;
     for (const s of all) {
-      if (s.id === e.torpedo.from || s.hull.sinking > 0) continue;
+      if (s.id === e.torpedo.from || s.hull.sinking > 0 || (from && sameOwner(s, from))) continue;
       const met = hullMetBetween(s, x0, y0, x1, y1);
       if (!met) continue;
       const gone = (met.x - x0) ** 2 + (met.y - y0) ** 2;
@@ -72,7 +74,6 @@ export function stepTorpedoes(game: Game, dt: number): void {
 
     if (struck) {
       game.events.push({ type: 'impact', x: at.x, y: at.y, shot: e.kind, surface: 'hull', dir, ship: struck.id });
-      const from = all.find((o) => o.id === e.torpedo.from);
       breakAt(game, struck, at.x, at.y, 0.2, e.torpedo.damage, def(e, 'torpedo').hole);
       damageShip(game, struck, e.torpedo.damage, from ? ownerOf(game, from) : null);
     } else if (distanceToNearestShoreline(x1, y1) <= 0) {

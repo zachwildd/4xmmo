@@ -9,12 +9,12 @@ import { arcDown, heightOf, older, spent } from './flight.ts';
 import type { Flight } from './flight.ts';
 import { firstObstacleBetween } from './footprint.ts';
 import { shift } from './pos.ts';
-import { damageShip, hullMetBetween, ships } from './hull.ts';
+import { damageShip, hullMetBetween, sameOwner, ships } from './hull.ts';
 import type { Ship } from './hull.ts';
 
 // Cannonball: shot from a ship's gun. It rises and falls on its way to where it was aimed, or as
 // far off as its gun throws, and holes the first ship whose side it meets, other than the one
-// that fired it. One that is higher than a ship's side as it crosses her goes over her,
+// that fired it and the others of the same player, which it passes through. One that is higher than a ship's side as it crosses her goes over her,
 // unless it meets a mast. It flies
 // over land and sea alike, and whatever stands in the way of shot stops it, however high.
 
@@ -26,7 +26,7 @@ export interface CannonballDef {
 }
 
 export interface Cannonball {
-  /** The ship that fired it, by id: it cannot hit her, and her owner is credited with what it sinks. */
+  /** The ship that fired it, by id: it cannot hit her or any other ship of her owner's, and her owner is credited with what it sinks. */
   from: number;
   /** What it takes off the hull of a ship it hits: the damage of its kind, times the power of the gun it came from. */
   damage: number;
@@ -73,13 +73,14 @@ export function stepCannonballs(game: Game, dt: number): void {
     }
     shift(e.pos, e.motion.vx * dt, e.motion.vy * dt);
 
-    // The first ship along the stretch it crossed, other than the one that fired it.
+    // The first ship along the stretch it crossed, other than the one that fired it and the rest of her owner's.
     all ??= ships(game);
+    const from = all.find((o) => o.id === e.cannonball.from);
     let struck: Ship | null = null;
     let at = { x: x1, y: y1, z: 0 };
     let nearest = Infinity;
     for (const s of all) {
-      if (s.id === e.cannonball.from || s.hull.sinking > 0) continue;
+      if (s.id === e.cannonball.from || s.hull.sinking > 0 || (from && sameOwner(s, from))) continue;
       const there = met(s, e.flight, dt, x0, y0, x1, y1);
       if (!there) continue;
       const gone = (there.x - x0) ** 2 + (there.y - y0) ** 2;
@@ -92,7 +93,6 @@ export function stepCannonballs(game: Game, dt: number): void {
 
     if (struck) {
       game.events.push({ type: 'impact', x: at.x, y: at.y, shot: e.kind, surface: 'hull', dir, ship: struck.id, z: at.z });
-      const from = all.find((o) => o.id === e.cannonball.from);
       const { damage } = e.cannonball;
       breakAt(game, struck, at.x, at.y, at.z, damage, def(e, 'cannonball').hole);
       damageShip(game, struck, at.z > def(struck, 'hull').height ? damage * ALOFT : damage, from ? ownerOf(game, from) : null);

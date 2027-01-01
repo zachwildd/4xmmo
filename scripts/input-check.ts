@@ -212,6 +212,16 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const later = frame(more.state, 1500 + TOAST_MS + 100);
   check('what happens in the world goes up as a message, and comes down in time', got.state.toasts.length === 1 && got.state.toasts[0].text === 'A gun is knocked out' && more.state.toasts.length === 2 && later.state.toasts.length === 0, `"${got.state.toasts[0]?.text}", then ${more.state.toasts.length} up, then ${later.state.toasts.length} left`);
 
+  // A ship of somebody else's is pointed at where her side meets the line of sight. One of the player's own is looked past, since their shot goes through her.
+  const sea = soloGame(1, SEA);
+  const beyond = { x: SEA.x + 40, y: SEA.y - 40 };
+  const other = shipAt(sea, beyond.x, beyond.y);
+  const aimed = at(client(sea), beyond.x, beyond.y);
+  const onHer = pointerWorld(aimed);
+  other.owner = sea.local.id;
+  const pastHer = pointerWorld(aimed);
+  check('the mouse points at another ship, and through one of the player\'s own', Math.hypot(onHer.x - beyond.x, onHer.y - beyond.y) > 1 && Math.hypot(pastHer.x - beyond.x, pastHer.y - beyond.y) < 0.5, `another's: ${Math.hypot(onHer.x - beyond.x, onHer.y - beyond.y).toFixed(1)} m short of her middle; their own: ${Math.hypot(pastHer.x - beyond.x, pastHer.y - beyond.y).toFixed(1)}`);
+
   const mid = frame(atHome(), 1016, [{ on: 'mouse', x: 640, y: 400 }]).state;
   const p = pointerWorld(mid);
   const corner = pointerWorld(frame(mid, 1032, [{ on: 'mouse', x: 0, y: 0 }]).state);

@@ -44,11 +44,11 @@ type Happening =
 /** `to` names the one player an event concerns; without it, everyone in sight hears of it. */
 export type GameEvent = Happening & { to?: number };
 
-/** Someone playing: who they are, their ship, and what they are currently asking of her. */
+/** Someone playing: who they are, the ship they are sailing, and what they are currently asking of her. */
 export interface Player {
   id: number;
   name: string;
-  /** The ship they are sailing. They are always at her helm. */
+  /** The ship they are sailing. They are always at her helm. The others of theirs in the world are found by asking for their `fleet`. */
   ship: Ship;
   /** The other ships they own, each as she was when they left her. They are not in the world, and nothing happens to them there. */
   laidUp: Ship[];
@@ -128,6 +128,11 @@ export function ownerOf(world: World, ship: Ship): Player | null {
   return world.players.find((p) => p.id === ship.owner) ?? null;
 }
 
+/** Every ship of this player's in the world, the one they are sailing among them, oldest first. */
+export function fleet(world: World, who: Player): Ship[] {
+  return ships(world).filter((s) => s.owner === who.id);
+}
+
 /** How far apart ships lie at anchor at home, in metres, and how far out from the middle of a row each place in it is, the nearest first. */
 const ANCHORED_APART = 50;
 const ROW = [0, 1, -1, 2, -2];
@@ -168,17 +173,34 @@ export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Play
   return player;
 }
 
+/** Another ship for a player, at anchor at home. */
+export function addShip(game: Game, who: Player, kind: KindId): Ship {
+  const ship = createShip(game, kind, 0, 0, who.id);
+  bringHome(game, ship);
+  return ship;
+}
+
+/** The ships a player who starts at sea has with them besides the one they are sailing, and how far off to either side of her each lies, in metres. */
+const START_WITH: KindId[] = ['brig', 'brig'];
+const START_ABREAST = 45;
 /** How many NPC ships ring a player who starts at sea, and how far off the nearest and the furthest lie. */
 const START_NPCS = 5;
 const START_RING_MIN = 90;
 const START_RING_SPREAD = 80;
 
-/** A player who has just joined starts in open water instead of at anchor at home, with a ring of NPC ships close around them. */
+/** A player who has just joined starts in open water instead of at anchor at home, with more ships of their own on either side and a ring of NPC ships close around them. */
 export function startAtSea(game: Game, who: Player): void {
   const ship = who.ship;
   const at = openWaterNearHome(game);
   place(ship.pos, at.x, at.y);
   face(ship, game.rng() * TAU - Math.PI);
+  START_WITH.forEach((kind, i) => {
+    const mine = addShip(game, who, kind);
+    // To starboard, then to port, then further out on each side.
+    const aside = (i % 2 ? -1 : 1) * (Math.floor(i / 2) + 1) * START_ABREAST;
+    place(mine.pos, at.x - Math.sin(ship.heading) * aside, at.y + Math.cos(ship.heading) * aside);
+    face(mine, ship.heading);
+  });
   for (let i = 0; i < START_NPCS; i++) {
     // Evenly round the ship, with a little give so they do not form a perfect circle.
     const a = ((i + game.rng() * 0.5) / START_NPCS) * TAU;
@@ -190,10 +212,10 @@ export function startAtSea(game: Game, who: Player): void {
   }
 }
 
-/** Someone leaves, and their ship goes with them. */
+/** Someone leaves, and all their ships go with them. */
 export function removePlayer(game: Game, who: Player): void {
   game.players = game.players.filter((p) => p !== who);
-  remove(who.ship);
+  for (const s of fleet(game, who)) remove(s);
 }
 
 /** Gold a player is paid for sinking a ship. */
@@ -226,14 +248,13 @@ export function loseGold(who: Player): void {
   who.gold = 0;
 }
 
-/** A player's sunk ship comes back at home, whole and at anchor, and they have lost their gold. */
-function refloat(game: Game, who: Player): void {
-  const { ship } = who;
+/** A player's sunk ship comes back at home, whole and at anchor. If it is the one they were sailing, they have lost their gold. */
+function refloat(game: Game, who: Player, ship: Ship): void {
   mend(ship.health, def(ship, 'health'));
   makeReady(ship.guns);
   makeWhole(ship);
   bringHome(game, ship);
-  loseGold(who);
+  if (ship === who.ship) loseGold(who);
 }
 
 /** Ships that have finished sinking leave the world. A player's comes back at home; an enemy is gone. */
@@ -241,7 +262,7 @@ function removeSunk(game: Game): void {
   for (const s of ships(game)) {
     if (s.hull.sinking <= SINK_TIME) continue;
     const owner = ownerOf(game, s);
-    if (owner) refloat(game, owner);
+    if (owner) refloat(game, owner, s);
     else remove(s);
   }
 }

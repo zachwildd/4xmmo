@@ -24,14 +24,14 @@ export function pointerWorld(s: State): { x: number; y: number } {
 /** Above the height of a hull, this much of a ship's length counts as her too: her masts, or what stands on her deck. */
 const STANDS = 0.35;
 
-/** The place where the line of sight through the mouse first meets a ship, or null if it meets none. The player's own ship is looked past. */
+/** The place where the line of sight through the mouse first meets a ship, or null if it meets none. The player's own ships are looked past, since their shot passes through them. */
 function shipInSight(s: State): { x: number; y: number } | null {
   const { eye, way } = sightThrough(s.cam, s.viewport, s.mouse.x, s.mouse.y);
   if (way[2] >= 0) return null;
   let first: { x: number; y: number } | null = null;
   let nearest = Infinity;
   for (const ship of ships(s.world)) {
-    if (ship === s.me.ship || ship.hull.sinking > 0) continue;
+    if (ship.owner === s.me.id || ship.hull.sinking > 0) continue;
     const { height, length } = def(ship, 'hull');
     const top = height + length * STANDS;
     // From the height of her masts down to the water, a few steps along the line.

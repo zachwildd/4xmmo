@@ -81,6 +81,11 @@ export function ships(world: World): Ship[] {
   return [...each(world, 'pos', 'heading', 'motion', 'health', 'hull', 'sails', 'guns', 'breakage')];
 }
 
+/** Do two ships belong to the same player? Their shot passes through each other. */
+export function sameOwner(a: Ship, b: Ship): boolean {
+  return a.owner !== undefined && a.owner === b.owner;
+}
+
 /** Put a new ship of a kind into the world: heading north, stopped, whole and empty. `owner` is the player she belongs to, if anyone. */
 export function createShip(game: World & { nextId: number }, kind: KindId, x: number, y: number, owner?: number): Ship {
   const d = kindDef(kind);

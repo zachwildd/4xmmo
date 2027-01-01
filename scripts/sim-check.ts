@@ -1,5 +1,5 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
-import { addPlayer, BOUNTY, earn, spend, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
+import { addPlayer, addShip, BOUNTY, earn, fleet, spend, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
 import { createWorld } from '../src/sim/game.ts';
 import { wrapAngle } from '../src/sim/math.ts';
 import { CHUNK } from '../src/sim/chunks.ts';
@@ -28,6 +28,7 @@ import type { Mount } from '../src/sim/components/guns.ts';
 import { buyBlock, collideShip, hullMetBetween, hullShape, pointInHull, rebuild, separateShips, ships, SINK_TIME } from '../src/sim/components/hull.ts';
 import type { Ship } from '../src/sim/components/hull.ts';
 import { drive, speed } from '../src/sim/components/motion.ts';
+import { place } from '../src/sim/components/pos.ts';
 import { ENEMY_KINDS, spawnEnemy } from '../src/sim/components/patrol.ts';
 import { orderSail, partBlock, restoreParts, sail, stow, topSpeed } from '../src/sim/components/sails.ts';
 import { buyItemBlock, putIn, restoreInventory } from '../src/sim/inventory.ts';
@@ -1480,6 +1481,38 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('a player whose ship goes down is back at anchor at home in the same ship, whole, without their gold, and can sail her', helpless && ignored && g.player === ship && ship.hull.sinking === 0 && ship.health.hp === def(ship, 'health').max && home < 400 && g.local.gold === 0 && ship.sails.notch === 1, `${home.toFixed(0)} m from the anchorage with ${ship.health.hp} health and ${g.local.gold} gold`);
 }
 
+// --- Several ships of one player's ------------------------------------------------------
+{
+  const g = soloGame(1, SPAWN);
+  const mine = addShip(g, g.local, 'brig');
+  g.ships = [g.player, mine];
+  place(mine.pos, SPAWN.x + 60, SPAWN.y);
+  const foe = shipAt(g, SPAWN.x + 130, SPAWN.y);
+  for (const s of [g.player, mine, foe]) s.sails.notch = 0;
+  orderFire(g, g.player, foe.pos.x, foe.pos.y);
+  for (let i = 0; i < 4 / STEP; i++) tick(g, { turn: 0 }, STEP);
+  const hitFoe = foe.health.hp < def(foe, 'health').max;
+  // A torpedo is sent along the same line.
+  const before = foe.health.hp;
+  fireTorpedo(g, g.player, g.player.pos.x, g.player.pos.y, 25, 0, 16, 'torpedo', 0.1);
+  for (let i = 0; i < 7 / STEP; i++) tick(g, { turn: 0 }, STEP);
+  check('shot and torpedoes pass through the other ships of whoever fired them, and hit what is beyond', mine.health.hp === def(mine, 'health').max && hitFoe && foe.health.hp < before, `hers has ${mine.health.hp} left; the other ${foe.health.hp}, and ${before} before the torpedo`);
+
+  // One she is not sailing goes down: she comes back at home, and the gold is kept.
+  earn(g.local, 250);
+  const gold = g.local.gold;
+  damageShip(g, mine, 1000, null);
+  for (let i = 0; i < (SINK_TIME + 1) / STEP; i++) tick(g, { turn: 0 }, STEP);
+  const home = Math.hypot(mine.pos.x - HOME.anchorage.x, mine.pos.y - HOME.anchorage.y);
+  const stayed = Math.hypot(g.player.pos.x - SPAWN.x, g.player.pos.y - SPAWN.y);
+  check('a ship of theirs that they are not sailing comes back at home when she sinks, and costs them no gold', home < 400 && mine.health.hp === def(mine, 'health').max && g.local.gold === gold && stayed < 50, `${home.toFixed(0)} m from the anchorage; gold ${gold} → ${g.local.gold}; the one they are sailing moved ${stayed.toFixed(0)} m`);
+
+  // And when they leave, every ship of theirs does.
+  const had = fleet(g, g.local).length;
+  removePlayer(g, g.local);
+  check('all the ships of a player who leaves go with them', had === 2 && fleet(g, g.local).length === 0, `${had} ships, then ${fleet(g, g.local).length}`);
+}
+
 // --- Kinds -------------------------------------------------------------------------
 check('every kind is well formed', checkKinds().length === 0, checkKinds().join('; ') || 'nothing wrong');
 
@@ -1849,7 +1882,10 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   const close = npcs.filter((s) => Math.hypot(s.pos.x - p.ship.pos.x, s.pos.y - p.ship.pos.y) < 200);
   const nearest = Math.min(...close.map((s) => Math.hypot(s.pos.x - p.ship.pos.x, s.pos.y - p.ship.pos.y)));
   const wet = !onLand(p.ship.pos.x, p.ship.pos.y) && close.every((s) => !onLand(s.pos.x, s.pos.y));
-  check('a player who starts at sea is in open water, with NPC ships close around', wet && close.length >= 4 && nearest > 60 && ships(g).length === before + 6, `all afloat: ${wet}; ${close.length} NPC ships within 200 m, the nearest ${nearest.toFixed(0)} m off; ${ships(g).length - before} ships added`);
+  const mine = fleet(g, p);
+  const clear = mine.every((a) => mine.every((b) => a === b || Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y) > 40));
+  check('they have two brigs of their own with them, on either side', mine.length === 3 && mine[0] === p.ship && mine.filter((s) => s.kind === 'brig').length === 2 && clear && mine.every((s) => !onLand(s.pos.x, s.pos.y)), mine.map((s) => `${s.kind} ${Math.hypot(s.pos.x - p.ship.pos.x, s.pos.y - p.ship.pos.y).toFixed(0)} m off`).join(', '));
+  check('a player who starts at sea is in open water, with NPC ships close around', wet && close.length >= 4 && nearest > 60 && ships(g).length === before + 8, `all afloat: ${wet}; ${close.length} NPC ships within 200 m, the nearest ${nearest.toFixed(0)} m off; ${ships(g).length - before} ships added`);
 }
 
 /** Run a world for some seconds, and give each gun seen to fire in it, with when: seconds after the first tick. */
