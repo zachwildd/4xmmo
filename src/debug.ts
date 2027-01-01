@@ -1,5 +1,6 @@
-import { fixZoom, showRefit } from './actions.ts';
+import { fixZoom, setFlags, showRefit } from './actions.ts';
 import { soundCheck } from './audio/sound.ts';
+import { readFlags } from './flags.ts';
 import type { State } from './state.ts';
 
 // Switches in the page's address for looking at one thing without playing up to it.
@@ -21,6 +22,10 @@ export function debugStart(params: URLSearchParams): void {
 
 /** The client's state as the switches would have it at the start, once there is a world to look at. */
 export function debugJoin(s: State, params: URLSearchParams): State {
+  // &ships=realistic chooses how ships are drawn, and so on for each flag in flags.ts.
+  const { flags, wrong } = readFlags(params);
+  s = setFlags(s, flags);
+  for (const w of wrong) console.warn(w);
   // &zoom=1 sets the starting zoom.
   if (params.has('zoom')) s = fixZoom(s, Number(params.get('zoom')));
   // &refit=1 opens the refit screen, as R does.

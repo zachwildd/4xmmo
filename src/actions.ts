@@ -1,4 +1,5 @@
 import { eyeOf, TILT_MAX, TILT_MIN } from './camera.ts';
+import type { Flags } from './flags.ts';
 import { groundHeight } from './ground.ts';
 import type { Viewport } from './render/frame.ts';
 import { playerById } from './sim/game.ts';
@@ -222,6 +223,11 @@ export function zoomBy(s: State, deltaY: number): State {
 export function turnCamera(s: State, dx: number, dy: number): State {
   const { cam } = s;
   return { ...s, cam: { ...cam, turn: wrapAngle(cam.turn + dx * 0.006), tilt: clamp(cam.tilt + dy * 0.005, TILT_MIN, TILT_MAX) } };
+}
+
+/** These feature flags. */
+export function setFlags(s: State, flags: Flags): State {
+  return { ...s, flags };
 }
 
 /** This zoom, at once (debug). */

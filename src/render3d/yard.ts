@@ -59,7 +59,7 @@ export class Yard {
   show(s: State): void {
     this.page.hidden = s.refit === null;
     if (!s.refit) return;
-    writeRefit(this.page, s, portrait);
+    writeRefit(this.page, s, (of) => portrait(of, s.flags.ships));
     // The menu covers her.
     if (s.refit.menu) return;
     const { clientWidth: w, clientHeight: h } = this.canvas;
@@ -78,7 +78,7 @@ export class Yard {
     const t = s.now / 1000;
     beginShips(new Set([id]));
     this.batches.begin(0, 0, 500);
-    paintShip({ batches: this.batches, t, x: 0, y: 0 }, posed, 'mine', s.dt);
+    paintShip({ batches: this.batches, t, x: 0, y: 0, ships: s.flags.ships }, posed, 'mine', s.dt);
     this.batches.end();
     // Her sails are too thin to take shadows well: they would lie in their own.
     for (const o of this.batches.group.children) o.receiveShadow = false;

@@ -126,6 +126,19 @@ const b = await connect('Bart');
   check('a player fits a part to their own ship and pays for it in gold, the other sees it, and nothing else asked for is done', mine === '{"cloth":"canvas","rudder":"balanced"}' && his === mine && anne.gold === 0 && a.game().local.gold === 0, `Anne's parts: ${mine}; as Bart sees them: ${his}; ${anne.gold} gold left of 150`);
 }
 
+// --- The dearest ship there is: bought over a real connection ---
+{
+  const d = await connect('Dora');
+  earn(server.game.players.find((p) => p.name === 'Dora')!, 5000);
+  d.cmd({ c: 'buy-ship', kind: 'galleass' });
+  await sleep(300);
+  const { kind, guns } = d.game().player;
+  const left = d.game().local.gold;
+  check('a player with 5000 gold buys the galleass and is in her, with all her batteries', kind === 'galleass' && guns.mounts.length === 21 && guns.mounts.every((m) => m.gun) && left === 0, `Dora's ship: ${kind}, ${guns.mounts.length} guns; ${left} gold left`);
+  d.ws.close();
+  await sleep(100);
+}
+
 // --- Changing a ship for another kind: a command, checked by the server, and seen by everyone ---
 {
   // This is a third player, so that Anne and Bart keep their brigs for the checks that follow.

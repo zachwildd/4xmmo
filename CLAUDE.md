@@ -29,7 +29,7 @@ npm run test:input     # what keys and clicks lead to, with no browser
 npm run build
 ```
 
-The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. A right-button drag turns the camera.
+The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. `?ships=realistic` draws every ship in the realistic style; it is a feature flag, and `src/flags.ts` lists them all. A right-button drag turns the camera.
 
 ## Layout
 
@@ -54,7 +54,9 @@ src/render/     what is on the screen over the world
 src/render3d/   the world, drawn in 3D with three.js
   world.ts      the view of the world and the list of what is painted, nothing else
   batches.ts    everything of one shape is drawn in one go, however many there are
-  ships.ts      how each ship is built; ship.ts puts one down where she is
+  ships.ts      how each ship is built, but for galleass.ts; ship.ts puts one down where she is
+  shipMaterial.ts  the realistic style: one master material, and a row for each surface made from it
+  dress.ts      making a built ship ready for the realistic style
   effects.ts    smoke, splashes and flashes; sea.ts has the wakes
   things.ts     painters of trees, rocks and shot
   aim.ts        the water her guns reach, and the ring at the cursor that shows them loading
@@ -62,6 +64,7 @@ src/render3d/   the world, drawn in 3D with three.js
   portraits.ts  pictures of ships, guns and parts, for the refit screen
 src/upgrades.ts the refit screen's labels and slots, and what its button would buy
 src/choices.ts  what could go in a slot of a ship, and the facts on its card
+src/flags.ts    feature flags: what can be drawn or done in more than one way, one row each
 src/camera.ts   where a place is on the screen and back
 src/ground.ts   how high the ground is, for the eye alone
 src/            the client
@@ -128,6 +131,8 @@ These words are used with their usual meaning, and each has exactly one meaning 
 | **Laid up** | Said of a ship a player owns and is not sailing. | `player.laidUp` |
 | **Inventory** | The guns and parts a player owns that are not fitted to a ship. | `player.inventory`, `src/sim/inventory.ts` |
 | **Item** | One thing that can be in an inventory: a gun, a cloth or a rudder. | `ItemSort` |
+| **Battery** | Several cannons below deck that are one gun to load, aim and fire, on one mount. A bow battery is one that looks ahead. | `MountType` `'battery'` and `'bow'`, `GUNS.battery`, `isBattery` |
+| **Bank** | All of a ship's mounts on one side, on her middle line, or her tubes. | `bankOf`, `src/sim/components/guns.ts` |
 | **Tick** | One advance of the world by the server. | `stepGame` |
 | **Intent** | What an entity is trying to do this tick: where to steer, what to shoot at. | `entity.intent` |
 | **Spot** | Something on a ship that can be broken: a mast, a gun, a funnel, her rudder. A kind has a list of them; a ship holds what has been done to each. | `spotsOf`, `entity.breakage`, `src/sim/components/breakage.ts` |

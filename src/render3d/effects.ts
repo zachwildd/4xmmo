@@ -130,7 +130,7 @@ export class Effects3D {
         this.impact(e);
         break;
       case 'fire': {
-        const at = { x: e.x + Math.cos(e.dir), y: e.y + Math.sin(e.dir), z: GUNS_AT };
+        const at = { x: e.x + Math.cos(e.dir), y: e.y + Math.sin(e.dir), z: e.z ?? GUNS_AT };
         if (e.shot === ('rocket' satisfies KindId)) {
           // A rocket's launcher is open behind, and most of the fire and smoke comes out there.
           const breech = { x: e.x - Math.cos(e.dir) * 3, y: e.y - Math.sin(e.dir) * 3, z: GUNS_AT };

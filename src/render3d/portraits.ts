@@ -4,10 +4,10 @@ import type { Game } from '../sim/game.ts';
 import { GUNS } from '../sim/kinds/guns.ts';
 import type { GunId } from '../sim/kinds/guns.ts';
 import { SHIPS } from '../sim/kinds/ships.ts';
-import { Batches } from './batches.ts';
+import type { ShipStyle } from '../flags.ts';
+import { Batches, materialOf } from './batches.ts';
 import { add, box, paint, post } from './parts.ts';
-import { CLOTH, paintShip } from './ship.ts';
-import { buildGun } from './ships.ts';
+import { CLOTH, gunShape, paintShip, styleNow } from './ship.ts';
 import type { ShipId } from './ships.ts';
 
 // Pictures of ships and of what is fitted to them, for the HUD. Each is taken once of the same
@@ -20,7 +20,7 @@ const WIDE = 600;
 const HIGH = 340;
 const SKY = '#f2cf9a';
 const SEA = '#2f7185';
-const taken = new Map<Picture, string>();
+const taken = new Map<string, string>();
 let studio: { renderer: THREE.WebGLRenderer; lights: THREE.Object3D[] } | null = null;
 
 function open() {
@@ -31,14 +31,16 @@ function open() {
   return { renderer, lights: [sun, new THREE.HemisphereLight('#dcebf5', '#8a6a4a', 1.9)] };
 }
 
-/** A picture, as an address an <img> can show. */
-export function portrait(of: Picture): string {
-  let url = taken.get(of);
+/** A picture, as an address an <img> can show. `ships` is how ships and guns are drawn. */
+export function portrait(of: Picture, ships: ShipStyle = 'low-poly'): string {
+  const style = styleNow(ships);
+  const name = `${style} ${of}`;
+  let url = taken.get(name);
   if (url) return url;
   studio ??= open();
   const scene = new THREE.Scene();
   scene.add(...studio.lights);
-  const thing = of in SHIPS ? shipModel(of as ShipId) : of in GUNS ? buildGun(of as GunId) : MADE[of as keyof typeof MADE]();
+  const thing = of in SHIPS ? shipModel(of as ShipId, style) : of in GUNS ? gunModel(of as GunId, style) : MADE[of as keyof typeof MADE]();
   scene.add(thing);
   thing.updateMatrixWorld(true);
   const camera = new THREE.PerspectiveCamera(28, WIDE / HIGH, 0.1, 4000);
@@ -52,7 +54,7 @@ export function portrait(of: Picture): string {
   } else frame(camera, corners(thing), of in GUNS ? new THREE.Vector3(0.7, 0.45, 1) : new THREE.Vector3(0.35, 0.15, 1), 0.94);
   studio.renderer.render(scene, camera);
   url = studio.renderer.domElement.toDataURL('image/png');
-  taken.set(of, url);
+  taken.set(name, url);
   return url;
 }
 
@@ -96,15 +98,21 @@ function frame(camera: THREE.PerspectiveCamera, points: THREE.Vector3[], from: T
 }
 
 /** A new ship of a kind under full sail, painted as the game paints her. */
-function shipModel(id: ShipId): THREE.Object3D {
+function shipModel(id: ShipId, ships: ShipStyle): THREE.Object3D {
   const ship = createShip({ entities: [], nextId: -1 } as unknown as Game, id, 0, 0);
   ship.heading = 0;
   ship.sails.set = 1;
   const batches = new Batches();
   batches.begin(0, 0, 1000);
-  paintShip({ batches, t: 0, x: 0, y: 0 }, ship, 'mine', 0);
+  paintShip({ batches, t: 0, x: 0, y: 0, ships }, ship, 'mine', 0);
   batches.end();
   return batches.group;
+}
+
+/** A gun by itself, as it is drawn on a ship. */
+function gunModel(id: GunId, ships: ShipStyle): THREE.Object3D {
+  const shape = gunShape(id, ships);
+  return new THREE.Mesh(shape, materialOf(shape));
 }
 
 const MADE = {

@@ -71,7 +71,7 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       return;
     case 'fire':
       // Anything but the name of another lot is taken as her guns, as a command with no type is.
-      if (afloat && num(cmd.x) && num(cmd.y)) orderFire(ship, cmd.x, cmd.y, cmd.type === 'tube' || cmd.type === 'rpg' ? cmd.type : 'gun');
+      if (afloat && num(cmd.x) && num(cmd.y)) orderFire(game, ship, cmd.x, cmd.y, cmd.type === 'tube' || cmd.type === 'rpg' ? cmd.type : 'gun');
       return;
     case 'buy': {
       if (buyItemBlock(cmd.sort, cmd.item, cmd.n, who) !== '') return;

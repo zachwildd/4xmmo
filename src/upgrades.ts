@@ -123,17 +123,17 @@ function gunTopic(ship: Ship, type: MountType, who: Player): Topic[] {
     const { gun, wrecked } = ship.guns.mounts[mount];
     const side = type === 'turret' ? 2 : (sideOf(mounts[mount]) ?? 2);
     const nth = ++count[side];
-    const group = type === 'turret' ? (nth === 1 ? 'Forward' : 'After') : side ? 'Starboard' : 'Port';
-    return { mount, name: `${group} ${type}${type === 'gun' ? ` ${nth}` : ''}`, group, gun, broken: !!wrecked, at: [mounts[mount].x, mounts[mount].y] };
+    const group = type === 'bow' ? 'Bow' : type === 'turret' ? (nth === 1 ? 'Forward' : 'After') : side ? 'Starboard' : 'Port';
+    return { mount, name: type === 'bow' ? 'Bow battery' : `${group} ${type}${type === 'gun' || type === 'battery' ? ` ${nth}` : ''}`, group, gun, broken: !!wrecked, at: [mounts[mount].x, mounts[mount].y, mounts[mount].high] };
   });
   const middle = slots.filter((d) => d.at[1] >= 0);
   const better = standing.flatMap((id) => (GUNS[id] as GunDef).upgradeTo ?? []);
   return [{
     key: type,
-    title: { gun: 'Guns', turret: 'Turrets', tube: 'Torpedoes' }[type],
+    title: { gun: 'Guns', turret: 'Turrets', tube: 'Torpedoes', battery: 'Batteries', bow: 'Bow guns' }[type],
     picture: standing[0],
     at: type === 'turret' ? slots[0].at : middle[middle.length >> 1].at,
-    off: type === 'turret' ? [70, -95] : [10, 105],
+    off: type === 'turret' ? [70, -95] : type === 'bow' ? [-40, -120] : [10, 105],
     slots,
     has: '',
     upgrade: Math.min(...better.map((id) => costTo(who, 'gun', id))),
@@ -155,6 +155,8 @@ export function topicsOf(ship: Ship, who: Player): Topic[] {
   const main = [...sails.masts].sort((a, b) => b.yard - a.yard)[0];
   return [
     ...gunTopic(ship, 'gun', who),
+    ...gunTopic(ship, 'battery', who),
+    ...gunTopic(ship, 'bow', who),
     ...gunTopic(ship, 'turret', who),
     ...gunTopic(ship, 'tube', who),
     main ? partTopic(ship, 'cloth', [main.x + 0.6, 0, hull.height + main.yard * 1.75], [-265, -30], who) : partTopic(ship, 'cloth', [-7.8, 0, 8.2], [-60, -90], who),
