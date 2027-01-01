@@ -7,6 +7,9 @@ import type { InputMessage, ServerMessage, Snapshot } from './wire.ts';
 // The client's end of the connection. It sends what the player is doing and
 // keeps the last two pictures of the world the server sent, so the game can be
 // drawn smoothly between them. It never decides anything about the world.
+//
+// When the server goes away it keeps trying until there is one again, so that a server can be
+// restarted under a page that is open. It joins that one as if for the first time.
 
 const INTERVAL = 1000 / SNAPSHOT_HZ;
 /** To the nearest tenth of a metre, which is near enough to point a turret by. */
@@ -14,9 +17,13 @@ const tenth = (v: number) => Math.round(v * 10) / 10;
 /** To the nearest ten metres, which is near enough to say where the view is, and does not change every frame. */
 const ten = (v: number) => Math.round(v / 10) * 10;
 
+/** How long to wait before trying the server again, in milliseconds. */
+const RETRY = 1000;
+
 export class Connection {
-  /** 'connecting' until the first picture arrives; 'closed' carries the reason. */
+  /** 'connecting' until the first picture arrives, and again whenever the server is lost; 'closed' is for good. */
   status: 'connecting' | 'playing' | 'closed' = 'connecting';
+  /** Why it is closed, or what it is waiting for while it connects. Empty on the first try. */
   reason = '';
   /** What has happened since they were last taken, for effects and messages. */
   events: GameEvent[] = [];
@@ -24,7 +31,11 @@ export class Connection {
   you = 0;
   /** Milliseconds between the last two pictures arriving: a rough health check. */
   gap = INTERVAL;
-  private ws: WebSocket;
+  private url: string;
+  private token: string;
+  private name: string;
+  private onNewer: (version: number) => void;
+  private ws!: WebSocket;
   private prev: Snapshot | null = null;
   private next: Snapshot | null = null;
   private arrived = 0;
@@ -34,20 +45,48 @@ export class Connection {
   private sent = '';
   private sentAt = 0;
 
-  constructor(url: string, token: string, name: string) {
-    this.ws = new WebSocket(url);
-    this.ws.onopen = () => this.ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, token, name }));
+  /** `onNewer` is called with the server's version when it is newer than this page, which then has to be loaded again to play on it. */
+  constructor(url: string, token: string, name: string, onNewer: (version: number) => void) {
+    this.url = url;
+    this.token = token;
+    this.name = name;
+    this.onNewer = onNewer;
+    this.open();
+  }
+
+  private open(): void {
+    this.ws = new WebSocket(this.url);
+    this.ws.onopen = () => this.ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, token: this.token, name: this.name }));
     this.ws.onmessage = (ev) => this.receive(JSON.parse(String(ev.data)) as ServerMessage);
     this.ws.onclose = () => {
-      if (this.status !== 'closed') this.reason = this.status === 'connecting' ? `No game server at ${url}` : 'Lost the connection to the server';
-      this.status = 'closed';
+      if (this.status === 'closed') return;
+      if (this.status === 'playing') this.reason = 'Lost the connection to the server';
+      else this.reason ||= `No game server at ${this.url}`;
+      this.forget();
+      setTimeout(() => this.open(), RETRY);
     };
+  }
+
+  /** Go back to knowing nothing of any world. The next server's is another one. */
+  private forget(): void {
+    this.status = 'connecting';
+    this.picture = new Picture();
+    this.prev = this.next = null;
+    this.events = [];
+    this.sent = '';
   }
 
   private receive(msg: ServerMessage): void {
     if (msg.t === 'error') {
-      const other = msg.reason.startsWith('protocol') ? 'This page and the game server are different versions. Restart the server from the same folder as the page' : undefined;
-      this.reason = other ?? { 'server full': 'The server is full', 'signed in elsewhere': 'You signed in somewhere else' }[msg.reason] ?? `Server: ${msg.reason}`;
+      const version = Number(/^protocol (\d+)/.exec(msg.reason)?.[1]);
+      if (version) {
+        // An older server is likely to be about to restart, so it is tried again.
+        this.reason = version < PROTOCOL_VERSION ? 'The game server is older than this page and has to be restarted' : 'The game server is newer than this page';
+        if (version > PROTOCOL_VERSION) this.onNewer(version);
+        this.ws.close();
+        return;
+      }
+      this.reason = { 'server full': 'The server is full', 'signed in elsewhere': 'You signed in somewhere else' }[msg.reason] ?? `Server: ${msg.reason}`;
       this.status = 'closed';
       this.ws.close();
     } else if (msg.t === 'snap') {
@@ -58,7 +97,8 @@ export class Connection {
       this.arrived = now;
       this.you = msg.you;
       this.events.push(...msg.events);
-      if (this.status === 'connecting') this.status = 'playing';
+      this.status = 'playing';
+      this.reason = '';
     }
   }
 

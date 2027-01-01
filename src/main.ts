@@ -70,7 +70,9 @@ function frame(now: number): void {
   const world = connection.status === 'playing' && view ? connection.view(now) : null;
   if (!world || !view) {
     queue.length = 0;
-    return drawWaiting(ctx, viewport.width, viewport.height, viewport.dpr, connection.status === 'closed' ? connection.reason : null);
+    // The next world is another one, with nothing in it that this state speaks of.
+    state = null;
+    return drawWaiting(ctx, viewport.width, viewport.height, viewport.dpr, connection.reason, connection.status === 'closed');
   }
   const input: FrameInput = { now, world, you: connection.you, events: connection.events.splice(0), keyPresses: queue.splice(0), viewport };
 

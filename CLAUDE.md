@@ -17,8 +17,8 @@ A browser naval game: a TypeScript canvas client and a Node game server that sha
 
 ```
 npm run dev            # client (Vite); needs a game server to connect to
-npm run server         # game server on :8080, saving to PostgreSQL
-npm run server:dev     # the same, restarting whenever a file it uses changes
+npm run server:dev     # game server on :8080, saving to PostgreSQL, restarting whenever a file it uses changes: the one to work with
+npm run server         # the same, but it stays as it was started, for playing undisturbed while files change
 STORE=memory npm run server   # game server with nothing saved
 ADMINS=zach npm run server     # the accounts named are admins: hold T and click to put your ship there
 npm run db             # start PostgreSQL in Docker
@@ -29,7 +29,7 @@ npm run test:input     # what keys and clicks lead to, with no browser
 npm run build
 ```
 
-The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. `?ships=realistic` draws every ship in the realistic style; it is a feature flag, and `src/flags.ts` lists them all. A right-button drag turns the camera. You start commanding from above, and F leaves a helm to go back to that. From above, WASD moves the view, a click or a dragged box selects ships of yours, shift adds to them, a right click sends them there or, on somebody else's ship, has them attack her (with shift, after what they have to do already), and a right click on one of yours brings up her menu, which is where her helm is taken.
+The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. When the server goes away the page waits and joins the next one by itself, and if that one is newer than the page it loads itself again first. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. `?ships=realistic` draws every ship in the realistic style; it is a feature flag, and `src/flags.ts` lists them all. A right-button drag turns the camera. You start commanding from above, and F leaves a helm to go back to that. From above, WASD moves the view, a click or a dragged box selects ships of yours, shift adds to them, a right click sends them there or, on somebody else's ship, has them attack her (with shift, after what they have to do already), and a right click on one of yours brings up her menu, which is where her helm is taken.
 
 ## Layout
 

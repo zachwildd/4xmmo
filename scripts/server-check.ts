@@ -1,7 +1,9 @@
 // Headless check of the game server: start the real thing, connect real
 // WebSocket clients, and play. Uses PostgreSQL when DATABASE_URL is set
 // (`npm run test:server:db`), otherwise a store that lives in memory.
+import { WebSocketServer } from 'ws';
 import { Picture } from '../src/net/changes.ts';
+import { Connection } from '../src/net/client.ts';
 import { decode, MAX_PLAYERS, PROTOCOL_VERSION } from '../src/net/wire.ts';
 import type { ServerMessage, Snapshot, Welcome } from '../src/net/wire.ts';
 import type { Command } from '../src/sim/commands.ts';
@@ -77,6 +79,54 @@ async function connect(who: string, hello: Record<string, unknown> | null = {}, 
 
 /** Does a ship lie where ships do at home? */
 const atHome = (s: { pos: { x: number; y: number } }) => Math.hypot(s.pos.x - HOME.anchorage.x, s.pos.y - HOME.anchorage.y) < 300;
+
+// --- A server that is restarted under a page ---------------------------------------------
+// It waits a good deal, and has servers of its own, so it goes on alongside the checks after it.
+const rejoining = (async () => {
+  const port = PORT + 3;
+  /** Wait for something, for as long as a few tries take. */
+  const until = async (done: () => boolean) => { for (let i = 0; i < 50 && !done(); i++) await sleep(100); return done(); };
+  /** A server of another version, which turns everyone away. */
+  const turning = async (version: number) => {
+    const wss = new WebSocketServer({ port });
+    wss.on('connection', (ws) => ws.on('message', () => ws.send(JSON.stringify({ t: 'error', reason: `protocol ${version} expected` }))));
+    await new Promise<void>((r) => wss.on('listening', () => r()));
+    return () => new Promise<void>((r) => { for (const ws of wss.clients) ws.terminate(); wss.close(() => r()); });
+  };
+  const newer: number[] = [];
+  const stopNewer = await turning(PROTOCOL_VERSION + 1);
+  const page = new Connection(`ws://localhost:${port}`, token('Rosa'), 'Rosa', (version) => newer.push(version));
+  const asked = await until(() => newer.length > 0);
+  await stopNewer();
+  check('a page that is older than the server is told to load again', asked && newer[0] === PROTOCOL_VERSION + 1 && page.status === 'connecting', `told of version ${newer[0]}`);
+
+  const stopOlder = await turning(PROTOCOL_VERSION - 1);
+  const older = await until(() => page.reason.includes('older'));
+  const waits = page.status;
+  await stopOlder();
+  let rosas = await startServer(port, new MemoryStore());
+  const joined = await until(() => page.status === 'playing');
+  check('a page that is newer than the server waits for it to be restarted, and then joins', older && waits === 'connecting' && joined && rosas.game.players.length === 1, `while it is old: ${waits}; then: ${page.status}`);
+
+  await rosas.close();
+  const lost = await until(() => page.status === 'connecting');
+  const nothing = page.view(performance.now()) === null;
+  rosas = await startServer(port, new MemoryStore());
+  const back = await until(() => page.status === 'playing');
+  const her = rosas.game.players[0];
+  const sees = !!back && playerById(page.view(performance.now())!, page.you)?.name === 'Rosa';
+  page.command({ c: 'sail', d: 1 });
+  page.input({ turn: 1 }, performance.now() + 10_000);
+  const heard = await until(() => her.ship.sails.notch === 1 && her.input.turn === 1);
+  check('a page whose server is restarted joins the new world by itself, and is heard there', lost && nothing && back && sees && heard, `lost it: ${lost}; joined again: ${back}; heard: ${heard}`);
+
+  const elsewhere = await connect('Rosa', {}, port);
+  await until(() => page.status === 'closed');
+  await sleep(1500);
+  check('a page that is signed in elsewhere does not fight for its place', page.status === 'closed' && rosas.game.players.length === 1 && elsewhere.errors.length === 0, `${page.status}: ${page.reason}`);
+  elsewhere.ws.close();
+  await rosas.close();
+})();
 
 // --- Joining ---------------------------------------------------------------------
 const a = await connect('Anne');
@@ -361,6 +411,7 @@ const b = await connect('Bart');
   await again.close();
 }
 
+await rejoining;
 await sleep(200);
 await server.close();
 await store.close();
