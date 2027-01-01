@@ -5,7 +5,7 @@ import type { Told } from '../src/net/changes.ts';
 import { MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, TICK_HZ } from '../src/net/wire.ts';
 import type { ClientMessage, ServerMessage } from '../src/net/wire.ts';
 import { queueCommand } from '../src/sim/commands.ts';
-import { addPlayer, createWorld, earn, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
+import { addPlayer, createWorld, earn, fleet, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { face } from '../src/sim/components/heading.ts';
 import { restoreGuns } from '../src/sim/components/guns.ts';
@@ -51,9 +51,10 @@ function snapshotShip(s: Ship): SavedShip {
   return { cls: kindDef(s.kind).name, x: s.pos.x, y: s.pos.y, heading: s.heading, hp: s.health.hp, guns: s.guns.mounts.map((gun) => gun.gun), parts: { ...s.sails.fitted } };
 }
 
-/** What is saved of a player. Of their ships in the world it is only the one they are sailing. */
-function snapshotPlayer({ kills, ship, laidUp, inventory }: Player): SavedPlayer {
-  return { kills, ship: snapshotShip(ship), laidUp: laidUp.map(snapshotShip), inventory: structuredClone(inventory) };
+/** What is saved of a player. Of their ships in the world it is only one: the one they are sailing, or their oldest if they are at no helm. */
+function snapshotPlayer(game: Game, who: Player): SavedPlayer {
+  const { kills, ship, laidUp, inventory } = who;
+  return { kills, ship: snapshotShip(ship ?? fleet(game, who)[0]), laidUp: laidUp.map(snapshotShip), inventory: structuredClone(inventory) };
 }
 
 const SHIP_KINDS = Object.keys(SHIPS) as KindId[];
@@ -102,7 +103,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
     if (sessions.get(session.ws) !== session) return;
     sessions.delete(session.ws);
     byAccount.delete(session.account);
-    const state = snapshotPlayer(session.player);
+    const state = snapshotPlayer(game, session.player);
     removePlayer(game, session.player);
     store.savePlayer(session.account, state).catch((e) => console.error('could not save a leaving player:', e));
   }
@@ -116,7 +117,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
     // The same account signing in again takes over from the old connection.
     const old = byAccount.get(account.id);
     // Taken before the old connection leaves, while their ship is still in the world.
-    const saved = playtest ? null : old ? snapshotPlayer(old.player) : account.state;
+    const saved = playtest ? null : old ? snapshotPlayer(game, old.player) : account.state;
     if (old) {
       send(old.ws, { t: 'error', reason: 'signed in elsewhere' });
       leave(old);
@@ -185,7 +186,7 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
   let saving: Promise<void> = Promise.resolve();
   function save(): Promise<void> {
     // Copy now, write after: the world moves on while the database works.
-    const players = [...sessions.values()].map((s) => [s.account, snapshotPlayer(s.player)] as const);
+    const players = [...sessions.values()].map((s) => [s.account, snapshotPlayer(game, s.player)] as const);
     saving = saving
       .then(async () => {
         for (const [id, state] of players) await store.savePlayer(id, state);

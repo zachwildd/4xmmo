@@ -35,8 +35,9 @@ export function takeWorld(s: State, world: World, you: number): State {
   const me = playerById(world, you)!;
   const more = me.gold - s.me.gold;
   const next = { ...s, world, me };
-  if (s.refit) {
-    const { buying } = s.refit;
+  if (!me.ship) next.refit = null;
+  if (next.refit) {
+    const { buying } = next.refit;
     if (more >= 0 || !buying) return next;
     return refit(next, { buying: null, prize: { card: buying.card, at: s.now } });
   }
@@ -52,7 +53,7 @@ export function closeStale(s: State): State {
   const next: State = { ...s, firing: secondaries(s).includes(s.firing) ? s.firing : 'gun' };
   if (!s.refit || !refitting(s)) return { ...next, refit: null };
   const { looking, topic, gun } = s.refit;
-  if (looking === s.me.ship.kind) return lookAt(next, null);
+  if (looking === s.me.ship?.kind) return lookAt(next, null);
   const open = topicOpen(s);
   if (topic && !open) return shutTopic(next);
   return typeof gun === 'number' && !open?.slots.some((slot) => slot.mount === gun) ? refit(next, { gun: null, picked: null }) : next;
@@ -192,23 +193,26 @@ export function moveMouse(s: State, x: number, y: number): State {
   return { ...s, mouse: { x, y } };
 }
 
-/** Ease the view toward where it should be. It leads the ship slightly so you can see where you're going. */
+/** Ease the view toward where it should be. At a helm it leads the ship slightly so you can see where you're going; at none it stays over the place it is at. */
 export function updateCamera(s: State): State {
   const { ship } = s.me;
   const { cam } = s;
   const lead = 0.6;
   const k = 1 - Math.exp(-3 * s.dt);
-  // It looks at the height of her deck, and is kept from sinking into a hill.
+  // It looks at the height of her deck, or of the ground under it, and is kept from sinking into a hill.
   const { eye } = eyeOf(cam, s.viewport);
+  const to = ship
+    ? { x: ship.pos.x + ship.motion.vx * lead, y: ship.pos.y + ship.motion.vy * lead, z: def(ship, 'hull').height }
+    : { x: cam.x, y: cam.y, z: Math.max(0, groundHeight(cam.x, cam.y)) };
   const buried = eye[2] < groundHeight(eye[0], eye[1]) + 1.5;
   return {
     ...s,
     cam: {
       ...cam,
-      z: cam.z + (def(ship, 'hull').height - cam.z) * k,
+      z: cam.z + (to.z - cam.z) * k,
       tilt: buried ? Math.min(TILT_MAX, cam.tilt + s.dt) : cam.tilt,
-      x: cam.x + (ship.pos.x + ship.motion.vx * lead - cam.x) * k,
-      y: cam.y + (ship.pos.y + ship.motion.vy * lead - cam.y) * k,
+      x: cam.x + (to.x - cam.x) * k,
+      y: cam.y + (to.y - cam.y) * k,
       zoom: cam.zoom * Math.pow(s.zoom / cam.zoom, 1 - Math.exp(-4 * s.dt)),
     },
   };

@@ -22,7 +22,7 @@ import type { Sails } from '../sim/components/sails.ts';
  * A server turns away a client with another number than its own. Raise it when a message changes, and
  * when a kind, a gun or a part is added or taken away: a server that is older would refuse it without a word.
  */
-export const PROTOCOL_VERSION = 39;
+export const PROTOCOL_VERSION = 40;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -62,7 +62,8 @@ export interface Welcome {
 export interface WirePlayer {
   id: number;
   name: string;
-  ship: number;
+  /** The ship whose helm they are at, or null. */
+  ship: number | null;
   kills: number;
   gold: number;
   admin: boolean;
@@ -192,7 +193,7 @@ export function stands(e: Entity): boolean {
 
 /** Everyone in the world, as everyone may see them. */
 export function playersOf(game: Game): WirePlayer[] {
-  return game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship.id, kills: p.kills, gold: p.gold, admin: p.admin }));
+  return game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship?.id ?? null, kills: p.kills, gold: p.gold, admin: p.admin }));
 }
 
 /** Numbers to the millimetre: plenty for drawing, and a good deal shorter. */
@@ -202,10 +203,11 @@ export function rounded(value: unknown): string {
 
 /**
  * Rebuild the world for a client to draw and ask questions of. Who the client is in it is `snap.you`.
+ * Another player has no ship here if they are at no helm, and also if she is too far off to be told of.
  */
 export function decode(snap: Snapshot): World {
   const byId = new Map(snap.entities.map((e) => [e.id, e]));
-  const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, gold: p.gold, ship: byId.get(p.ship) as Ship, laidUp: p.id === snap.you ? snap.laidUp : [], inventory: p.id === snap.you ? snap.inventory : emptyInventory(), input: { turn: 0 }, admin: p.admin }));
+  const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, gold: p.gold, ship: ((p.ship !== null && byId.get(p.ship)) || null) as Ship | null, laidUp: p.id === snap.you ? snap.laidUp : [], inventory: p.id === snap.you ? snap.inventory : emptyInventory(), input: { turn: 0 }, admin: p.admin }));
   return {
     time: snap.time,
     players,

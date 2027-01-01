@@ -28,10 +28,10 @@ export function clearIntents(game: Game): void {
   for (const e of each(game, 'intent')) e.intent = idle();
 }
 
-/** Each player's held controls become the intent of their ship, while she floats. */
+/** The held controls of each player at a helm become the intent of that ship, while she floats. */
 export function stepPilots(game: Game): void {
   for (const { ship, input } of game.players) {
-    if (!ship.intent || ship.hull.sinking > 0) continue;
+    if (!ship?.intent || ship.hull.sinking > 0) continue;
     ship.intent.turn = clampUnit(input.turn);
     const { aimAt } = input;
     if (aimAt && Number.isFinite(aimAt.x) && Number.isFinite(aimAt.y)) ship.intent.aimAt = { x: aimAt.x, y: aimAt.y };

@@ -216,6 +216,17 @@ const b = await connect('Bart');
   check('the point her turrets are to follow reaches the server, and nonsense in its place does no harm', good?.x === 12.5 && good.y === -40 && held() === undefined && a.snaps.length > bad, `held: ${JSON.stringify(good)}; then none: ${held() === undefined}; snapshots still arriving: ${a.snaps.length > bad}`);
 }
 
+// --- Leaving the helm and taking it again --------------------------------------------------
+{
+  const { id } = a.game().player;
+  a.cmd({ c: 'helm', ship: null });
+  await sleep(150);
+  const commanding = a.game().local.ship === null && a.game().ships.some((s) => s.id === id);
+  a.cmd({ c: 'helm', ship: id });
+  await sleep(150);
+  check('a client can leave the helm and take it again', commanding && a.game().player?.id === id, `at no helm: ${commanding}; back at hers: ${a.game().player?.id === id}`);
+}
+
 // --- What a client may and may not do ---------------------------------------------------
 {
   const before = b.game().player;

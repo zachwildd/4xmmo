@@ -4,7 +4,7 @@ import { readFlags } from './flags.ts';
 import type { Flags } from './flags.ts';
 import type { Viewport } from './render/frame.ts';
 import type { Lot } from './sim/components/guns.ts';
-import { playerById } from './sim/game.ts';
+import { fleet, playerById } from './sim/game.ts';
 import type { Player, World } from './sim/game.ts';
 import type { KindId } from './sim/kinds.ts';
 import type { Toast } from './toasts.ts';
@@ -44,7 +44,7 @@ export interface State {
 
   /** The server's latest picture of the world. The client only reads it. */
   readonly world: World;
-  /** Who this client is in that world: their ship, their name. Found afresh in each picture. */
+  /** Who this client is in that world: their name, and the ship whose helm they are at. Found afresh in each picture. With no ship they are commanding from above, and that is the one place that says so. */
   readonly me: Player;
 
   /** Which way each thing we have not made up our minds about is done: see flags.ts. */
@@ -61,7 +61,7 @@ export interface State {
   readonly mouse: Readonly<{ x: number; y: number }>;
 
   // None of the rest is in the world: the server never hears of it except through the commands it leads to.
-  /** What the refit screen has open. Null while it is shut. */
+  /** What the refit screen has open. Null while it is shut, as it always is when they are at no helm. */
   readonly refit: Readonly<Refit> | null;
 
   /** Which lot of her guns a click fires. */
@@ -70,9 +70,10 @@ export interface State {
   readonly keys: ReadonlySet<string>;
 }
 
-/** The client's state at its first sight of the world: looking straight at the player's ship, with nothing open. `you` is this client's player id, as the server gave it. */
+/** The client's state at its first sight of the world: looking straight at a ship of the player's, with nothing open. `you` is this client's player id, as the server gave it. */
 export function defaults(world: World, you: number, viewport: Viewport, now: number, muted: boolean): State {
   const me = playerById(world, you)!;
+  const { x, y } = (me.ship ?? fleet(world, me)[0]).pos;
   const zoom = 7;
   return {
     viewport,
@@ -83,7 +84,7 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     flags: readFlags(new URLSearchParams()).flags,
     toasts: [],
     muted,
-    cam: { x: me.ship.pos.x, y: me.ship.pos.y, z: 0, zoom, turn: NORTH, tilt: 0.5 },
+    cam: { x, y, z: 0, zoom, turn: NORTH, tilt: 0.5 },
     zoom,
     mouse: { x: 0, y: 0 },
     refit: null,

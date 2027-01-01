@@ -1,5 +1,4 @@
-import type { GameEvent, Player, Surface } from '../sim/game.ts';
-import { speed as speedOf } from '../sim/components/motion.ts';
+import type { GameEvent, Surface } from '../sim/game.ts';
 import { distanceToNearestShoreline } from '../sim/islands.ts';
 
 // Sound effects. Everything is made in code with Web Audio: short tones and
@@ -259,16 +258,15 @@ export class Sound {
     this.play(soundOf(e), 'x' in e ? e : undefined, ears);
   }
 
-  /** The sounds that are always there: open sea, the hull through the water, surf on a shore. Call every frame. */
-  ambient(me: Player): void {
+  /** The sounds that are always there: open sea, the hull through the water, surf on a shore. `at` is where you hear them from, and `speed` how fast the hull there is going. Call every frame. */
+  ambient(at: { x: number; y: number }, speed: number): void {
     const ac = this.ac;
     if (!ac) return;
-    const { pos, motion } = me.ship;
-    const off = distanceToNearestShoreline(pos.x, pos.y);
+    const off = distanceToNearestShoreline(at.x, at.y);
     const shore = off < 15 ? 1 : off < 70 ? 0.45 : 0;
     const set = (g: GainNode, v: number) => g.gain.setTargetAtTime(v, ac.currentTime, 0.4);
     set(this.sea, 0.07);
-    set(this.wash, Math.min(1, speedOf(motion) / 10) * 0.09);
+    set(this.wash, Math.min(1, speed / 10) * 0.09);
     set(this.surf, shore * 0.07);
   }
 }

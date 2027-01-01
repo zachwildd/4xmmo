@@ -38,19 +38,19 @@ const find = (id: string) => document.getElementById(id)!;
   show('Brig', made('brig'));
 
   const loading = made('galleon');
-  loading.me.ship.guns.mounts.forEach((gun, i) => { if (i % 3) gun.reload = 4; });
+  loading.me.ship!.guns.mounts.forEach((gun, i) => { if (i % 3) gun.reload = 4; });
   show('Galleon, some guns loading', loading);
 
   show('Destroyer, torpedoes chosen', { ...made('destroyer'), firing: 'tube' });
 
   const armed = made('brig');
-  armed.me.ship.guns.mounts.forEach((gun, i) => { if (i === 2 || i === 3) gun.gun = 'rpg'; });
+  armed.me.ship!.guns.mounts.forEach((gun, i) => { if (i === 2 || i === 3) gun.gun = 'rpg'; });
   show('Brig with an RPG each side, chosen', { ...armed, firing: 'rpg' });
 
   const hurt = made('brig');
-  hurt.me.ship.health.hp = 22;
-  hurt.me.ship.hull.aground = true;
-  hurt.me.ship.sails.notch = 0;
+  hurt.me.ship!.health.hp = 22;
+  hurt.me.ship!.hull.aground = true;
+  hurt.me.ship!.sails.notch = 0;
   show('Brig, nearly sunk and aground, with messages', {
     ...hurt,
     toasts: [toastFor({ type: 'broke', what: 'rudder' } as never, 0)!, { ...textToast('+50 gold: you have 450', 0), tone: 'good' }, textToast('Sound off', 0)],

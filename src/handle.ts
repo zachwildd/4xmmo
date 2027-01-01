@@ -44,7 +44,7 @@ export function handle(s: State, press: Press): Step {
 /** The left button went down on the canvas. */
 function click(s: State): Step {
   // An admin holding T has their ship put where they click.
-  if (!s.refit && s.me.admin && s.keys.has('KeyT')) return step(s, { play: 'click' }, { send: { c: 'teleport', ...pointerWorld(s) } });
+  if (!s.refit && s.me.ship && s.me.admin && s.keys.has('KeyT')) return step(s, { play: 'click' }, { send: { c: 'teleport', ...pointerWorld(s) } });
   return offer(s, (layer) => layer.click?.(s));
 }
 

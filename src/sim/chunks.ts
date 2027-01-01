@@ -47,7 +47,7 @@ function grow(game: Game, cx: number, cy: number): void {
 
 /** Every chunk near a player's ship, or near where a player is looking, is grown if it has not been. */
 export function stepChunks(game: Game): void {
-  for (const near of game.players.flatMap((p) => [lookingAt(p), ...fleet(game, p).map((s) => s.pos)])) {
+  for (const near of game.players.flatMap((p) => [lookingAt(game, p), ...fleet(game, p).map((s) => s.pos)])) {
     const cx = Math.floor(near.x / CHUNK);
     const cy = Math.floor(near.y / CHUNK);
     for (let j = cy - 1; j <= cy + 1; j++) {

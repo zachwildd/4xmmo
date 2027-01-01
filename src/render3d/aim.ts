@@ -15,7 +15,7 @@ import type { Brush } from './brush.ts';
 
 /** Is the player aiming her guns now? */
 function aiming(s: State): Ship | null {
-  return s.me.ship.hull.sinking === 0 && !s.refit ? s.me.ship : null;
+  return s.me.ship?.hull.sinking === 0 && !s.refit ? s.me.ship : null;
 }
 
 // --- The range, on the water ------------------------------------------------------

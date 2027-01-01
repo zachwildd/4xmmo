@@ -53,12 +53,13 @@ const SECONDARIES: Lot[] = ['tube', 'rpg'];
 
 /** Her secondary weapons: every lot besides her guns that she has one of that is not broken. */
 export function secondaries(s: State): Lot[] {
-  return SECONDARIES.filter((lot) => hasFitted(s.me.ship, lot));
+  const { ship } = s.me;
+  return ship ? SECONDARIES.filter((lot) => hasFitted(ship, lot)) : [];
 }
 
-/** The ship the refit screen is for: the player's own. None while she is sinking, and then the screen cannot be open. */
+/** The ship the refit screen is for: the one the player is sailing. None while she is sinking or they are at no helm, and then the screen cannot be open. */
 export function refitting(s: State): Ship | null {
-  return s.me.ship.hull.sinking === 0 ? s.me.ship : null;
+  return s.me.ship?.hull.sinking === 0 ? s.me.ship : null;
 }
 
 function axis(keys: ReadonlySet<string>, neg: string[], pos: string[]): number {
@@ -69,5 +70,5 @@ function axis(keys: ReadonlySet<string>, neg: string[], pos: string[]): number {
 export function readInput(s: State): PlayerInput {
   const turn = axis(s.keys, ['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']);
   const lookAt = { x: s.cam.x, y: s.cam.y };
-  return hasTurret(s.me.ship) ? { turn, lookAt, aimAt: pointerWorld(s) } : { turn, lookAt };
+  return s.me.ship && hasTurret(s.me.ship) ? { turn, lookAt, aimAt: pointerWorld(s) } : { turn, lookAt };
 }

@@ -106,7 +106,7 @@ function footFor(s: State, pictureOf: PictureOf): string {
   // Its cross shuts everything that is open, so it goes to her page afresh.
   if (t) return trayFor(t, gun, { do: 'look', kind: looking }, pictureOf);
   const card = offered(s);
-  if (card) return `<div class="board"><h3>${card.name}</h3><div class="bars">${card.bars!.map(bar).join('')}</div><button class="offer" ${does({ do: 'buy' })}${me.gold < card.price ? ' disabled' : ''}><small>You keep your ${kindDef(me.ship.kind).name}</small>${priceTag(card.price, me.gold)}</button></div>`;
+  if (card) return `<div class="board"><h3>${card.name}</h3><div class="bars">${card.bars!.map(bar).join('')}</div><button class="offer" ${does({ do: 'buy' })}${me.gold < card.price ? ' disabled' : ''}><small>You keep your ${kindDef(me.ship!.kind).name}</small>${priceTag(card.price, me.gold)}</button></div>`;
   const left = ship.health.hp / def(ship, 'health').max;
   return `<div class="name-plate">${kindDef(ship.kind).name}${looking ? '<small>Laid up</small>' : ''}<div class="hull-left${left < 0.35 ? ' low' : ''}"><i style="width:${left * 100}%"></i></div></div>`;
 }

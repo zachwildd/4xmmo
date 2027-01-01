@@ -1,5 +1,5 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
-import { addPlayer, addShip, BOUNTY, earn, fleet, spend, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
+import { addPlayer, addShip, BOUNTY, earn, fleet, lookingAt, spend, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
 import { createWorld } from '../src/sim/game.ts';
 import { wrapAngle } from '../src/sim/math.ts';
 import { CHUNK } from '../src/sim/chunks.ts';
@@ -1563,6 +1563,52 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   damageShip(g, lead, 1000, null);
   tick(g, { turn: 0 }, STEP);
   check('a new order takes the place of the old one, and a ship going down has none', replaced && lead.orders!.length === 0, `replaced: ${replaced}; sinking: ${lead.orders!.length}`);
+}
+
+// Taking the helm of a ship, and leaving it.
+{
+  const g = soloGame(1, SPAWN);
+  const me = g.local;
+  const first = g.player;
+  const second = addShip(g, me, 'brig');
+  place(second.pos, SPAWN.x + 80, SPAWN.y);
+  const other = addPlayer(g, 'Other');
+  const helm = (ship: unknown) => applyCommand(g, me, { c: 'helm', ship });
+  const run = (seconds: number, turn = 0) => { for (let i = 0; i < seconds / STEP; i++) tick(g, { turn }, STEP); };
+
+  applyCommand(g, me, { c: 'order', units: [second.id], order: { do: 'move', x: SPAWN.x + 80, y: SPAWN.y - 400 } });
+  run(8);
+  const was = speed(second.motion);
+  orderSail(first.sails, 3);
+  helm(second.id);
+  run(1);
+  check('a player who takes the helm of another ship steers her as she was going, and the one they left stops', me.ship === second && was > 5 && speed(second.motion) > 5 && !second.orders!.length && first.sails.notch === 0, `she makes ${speed(second.motion).toFixed(1)} m/s with ${second.orders!.length} orders; the other has sail ${first.sails.notch} ordered`);
+
+  for (const bad of [other.ship.id, 999999, 'x', undefined, NaN]) helm(bad);
+  const kept = me.ship === second;
+  const heading = second.heading;
+  helm(null);
+  run(4, 1);
+  applyCommand(g, me, { c: 'sail', d: 1 });
+  applyCommand(g, me, { c: 'fire', x: SPAWN.x, y: SPAWN.y });
+  applyCommand(g, me, { c: 'buy-ship', kind: 'sloop' });
+  me.admin = true;
+  applyCommand(g, me, { c: 'teleport', x: SPAWN.x, y: SPAWN.y + 200 });
+  const still = Math.abs(second.heading - heading) < 0.01 && second.sails.notch === 0 && first.sails.notch === 0;
+  check('only a ship of theirs can be taken, and at no helm their controls move nothing', kept && me.ship === null && still && fleet(g, me).length === 2, `still at hers after asking for others: ${kept}; then at none: ${me.ship === null}; nothing moved: ${still}`);
+
+  const seen = decode(seenOf(g, me));
+  const at = lookingAt(g, me);
+  check('a player at no helm is still shown their ships and what is round them', seen.players[0].ship === null && fleet(seen, seen.players[0]).length === 2 && at.x === first.pos.x, `${fleet(seen, seen.players[0]).length} ships of theirs in the picture`);
+
+  helm(first.id);
+  damageShip(g, first, 1000, null);
+  helm(null);
+  helm(second.id);
+  const held = me.ship === first;
+  earn(me, 100);
+  run(SINK_TIME + 1);
+  check('a ship that is going down cannot be left, and the gold goes with her', held && me.gold === 0, `still at her helm: ${held}; gold ${me.gold}`);
 }
 
 // --- Kinds -------------------------------------------------------------------------

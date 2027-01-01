@@ -134,7 +134,7 @@ export class Ledger {
 
   /** The message that brings one client up to date, as text, and a note in `told` that it has been. */
   tell(game: Game, who: Player, told: Told, tick: number, ack: number, events: GameEvent[]): string {
-    const from = lookingAt(who);
+    const from = lookingAt(game, who);
     const changed: string[] = [];
     const gone: number[] = [];
     for (const [id, row] of this.rows) {

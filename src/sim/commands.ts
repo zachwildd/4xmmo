@@ -11,7 +11,7 @@ import { partDef } from './kinds/parts.ts';
 import type { PartSlot } from './kinds/parts.ts';
 import { byId } from './entities.ts';
 import type { Entity } from './entities.ts';
-import { buyShip, spend, teleport } from './game.ts';
+import { buyShip, spend, takeHelm, teleport } from './game.ts';
 import type { Game, Player } from './game.ts';
 import { KINDS } from './kinds.ts';
 import type { KindId } from './kinds.ts';
@@ -26,6 +26,8 @@ export type Command =
   | { c: 'sail'; d: 1 | -1 }
   /** Fire at a point in the world with whatever can bear on it: her guns, or the lot that `type` names. */
   | { c: 'fire'; x: number; y: number; type?: Lot }
+  /** Take the helm of a ship of yours, by her id, or leave the one you are at with null. */
+  | { c: 'helm'; ship: number | null }
   /** Give units of yours an order, by their ids: after those each has, or in place of them. */
   | { c: 'order'; units: number[]; order: Order; queue?: boolean }
   /** Buy so many of an item for its price in gold. They go into your inventory. */
@@ -69,7 +71,7 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
   if (typeof raw !== 'object' || raw === null) return;
   const cmd = raw as Record<string, unknown>;
   const ship = who.ship;
-  const afloat = ship.hull.sinking === 0;
+  const afloat = ship !== null && ship.hull.sinking === 0;
   switch (cmd.c) {
     case 'sail':
       if (!afloat) return;
@@ -80,6 +82,11 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       // Anything but the name of another lot is taken as her guns, as a command with no type is.
       if (afloat && num(cmd.x) && num(cmd.y)) orderFire(game, ship, cmd.x, cmd.y, cmd.type === 'tube' || cmd.type === 'rpg' ? cmd.type : 'gun');
       return;
+    case 'helm': {
+      const to = num(cmd.ship) ? byId(game, cmd.ship) : null;
+      if (cmd.ship === null || to?.hull) takeHelm(who, to as Ship | null);
+      return;
+    }
     case 'order': {
       const order = readOrder(cmd.order);
       if (!order || !Array.isArray(cmd.units) || cmd.units.length > MAX_UNITS) return;

@@ -10,7 +10,8 @@ import type { Yard } from './render3d/yard.ts';
 import { showStrip } from './render/strip.ts';
 import { drawWaiting } from './render/waiting.ts';
 import { connect } from './session.ts';
-import type { GameEvent, Player } from './sim/game.ts';
+import { speed } from './sim/components/motion.ts';
+import type { GameEvent } from './sim/game.ts';
 import { defaults } from './state.ts';
 import type { State } from './state.ts';
 import { update } from './update.ts';
@@ -52,10 +53,11 @@ function run(output: Output): void {
   else if (sound.muted !== output.mute) sound.toggleMute();
 }
 
-/** Play what has just happened in the world, and the sea. You hear from your ship. */
-function playSounds(me: Player, events: GameEvent[]): void {
-  for (const e of events) sound.event(e, me.ship.pos);
-  sound.ambient(me);
+/** Play what has just happened in the world, and the sea. You hear from the ship you are sailing, or from where you are looking if you are at no helm. */
+function playSounds({ me, cam }: State, events: GameEvent[]): void {
+  const ears = me.ship?.pos ?? cam;
+  for (const e of events) sound.event(e, ears);
+  sound.ambient(ears, me.ship ? speed(me.ship.motion) : 0);
 }
 
 function frame(now: number): void {
@@ -78,7 +80,7 @@ function frame(now: number): void {
   // Out: the only place anything is sent, played or drawn.
   for (const output of outputs) run(output);
   connection.input(readInput(state), now);
-  playSounds(state.me, input.events);
+  playSounds(state, input.events);
   // The refit screen covers the world, so only one of them is drawn.
   if (state.refit) yard ??= makeYard?.() ?? null;
   yard?.show(state);

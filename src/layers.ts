@@ -44,7 +44,7 @@ const refitLayer: Layer = {
 
 /** Order one notch more sail, or one less. The sails are heard only if there is a notch to go. */
 function sail(s: State, d: 1 | -1): Step {
-  const { notch } = s.me.ship.sails;
+  const { notch } = s.me.ship!.sails;
   const heard: Output[] = (d === 1 ? notch < SAIL_NOTCHES : notch > 0) ? [{ play: 'sail' }] : [];
   return step(s, ...heard, { send: { c: 'sail', d } });
 }
@@ -56,7 +56,7 @@ function sail(s: State, d: 1 | -1): Step {
 // R opens the refit screen, where her guns and the ship herself are changed. Space fires her secondary weapon at the same
 // point without choosing it, and does nothing on a ship that has none. With more than one, it is the one that is chosen, or else the first.
 const sailingLayer: Layer = {
-  active: () => true,
+  active: (s) => s.me.ship !== null,
   key(s, code) {
     if (FIRING_KEYS.includes(code)) {
       const others = secondaries(s);

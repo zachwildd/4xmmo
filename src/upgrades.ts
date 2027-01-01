@@ -177,16 +177,18 @@ export function brokenOn(ship: Ship): { name: string; at: Place }[] {
 
 // --- What the refit screen has open ----------------------------------------------------------
 
+// The screen is only ever open while the player is at a helm (see takeWorld in actions.ts), so for everything below there is a ship they are sailing.
+
 /** The player's ship of a kind, if they own one: the one they are sailing, or one that is laid up. */
 export function ownShip(s: State, kind: KindId): Ship | undefined {
-  return [s.me.ship, ...s.me.laidUp].find((ship) => ship.kind === kind);
+  return [s.me.ship!, ...s.me.laidUp].find((ship) => ship.kind === kind);
 }
 
 const forShow = new Map<KindId, Ship>();
 /** The ship the refit screen shows: one of the player's, or a new one of a kind they might buy. */
 export function shipShown(s: State): Ship {
   const kind = s.refit?.looking;
-  if (!kind) return s.me.ship;
+  if (!kind) return s.me.ship!;
   const own = ownShip(s, kind);
   if (own) return own;
   let ship = forShow.get(kind);
@@ -244,7 +246,7 @@ export function choiceShown(s: State, all: Choice[] = choicesShown(s)): Choice |
 /** What the button on the refit screen would do now: buy the ship that is looked at, or fit what is picked. Null if there is nothing to be done. */
 export function offered(s: State): Card | null {
   if (!s.refit || s.refit.menu) return null;
-  if (!s.refit.topic) return isForSale(s) ? shipCard(s.me.ship, s.refit.looking!) : null;
+  if (!s.refit.topic) return isForSale(s) ? shipCard(s.me.ship!, s.refit.looking!) : null;
   const choice = choiceShown(s);
   return choice && choice.look !== 'fitted' && choice.look !== 'locked' ? choice : null;
 }

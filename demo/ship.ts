@@ -53,7 +53,7 @@ function frame(now: number): void {
     else sound.toggleMute();
   }
   if (document.activeElement !== gold) gold.value = String(me().gold);
-  kind.value = me().ship.kind;
+  kind.value = me().ship!.kind;
   yard.show(state);
   showMessages(messages, state);
 }
@@ -63,7 +63,7 @@ kind.onchange = () => { start(kind.value as KindId); kind.blur(); };
 gold.oninput = () => { me().gold = Number(gold.value); };
 find('hit').onclick = () => {
   // A heavy shot at one of her spots, by the game's own rules of what breaks.
-  const { ship } = me();
+  const ship = me().ship!;
   const spots = spotsOf(ship.kind).filter((one) => !isBroken(ship, one.sort, one.n));
   const at = spots[Math.floor(Math.random() * spots.length)];
   if (!at) return;

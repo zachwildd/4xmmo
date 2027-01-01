@@ -12,7 +12,7 @@ import { face } from './components/heading.ts';
 import { mend } from './components/health.ts';
 import { createShip, raise, rebuild, separateShips, ships, SINK_TIME, stepGrounding, stepSinking } from './components/hull.ts';
 import { clearIntents, stepPilots } from './components/intent.ts';
-import { stepOrders } from './components/orders.ts';
+import { standDown, stepOrders } from './components/orders.ts';
 import type { Ship } from './components/hull.ts';
 import { stepChunks } from './chunks.ts';
 import { stepFootprints } from './components/footprint.ts';
@@ -49,8 +49,8 @@ export type GameEvent = Happening & { to?: number };
 export interface Player {
   id: number;
   name: string;
-  /** The ship they are sailing. They are always at her helm. The others of theirs in the world are found by asking for their `fleet`. */
-  ship: Ship;
+  /** The ship whose helm they are at, or null while they are at none and command their ships from above. Every ship of theirs in the world is found by asking for their `fleet`. */
+  ship: Ship | null;
   /** The other ships they own, each as she was when they left her. They are not in the world, and nothing happens to them there. */
   laidUp: Ship[];
   /** The guns and parts they own that are not fitted to a ship. */
@@ -136,15 +136,29 @@ export function fleet(world: World, who: Player): Ship[] {
   return ships(world).filter((s) => s.owner === who.id);
 }
 
-/** Where a player is looking: where their client says, or at their ship if it has said nothing that makes sense. */
-export function lookingAt(who: Player): { x: number; y: number } {
+/** Where a player is looking: where their client says, or at a ship of theirs if it has said nothing that makes sense. */
+export function lookingAt(world: World, who: Player): { x: number; y: number } {
   const at = who.input.lookAt;
-  return at && Number.isFinite(at.x) && Number.isFinite(at.y) ? at : who.ship.pos;
+  if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) return at;
+  return (who.ship ?? fleet(world, who)[0])?.pos ?? HOME.anchorage;
 }
 
 /** Is whoever owns this at its helm? Then it does as they steer, and takes no orders. */
 export function atHelm(world: World, e: Entity): boolean {
   return e.owner !== undefined && playerById(world, e.owner)?.ship === e;
+}
+
+/**
+ * A player takes the helm of a ship of theirs, leaving any other, or with null leaves the helm.
+ * She forgets her orders and sails on as she was; the one they leave stops. The helm
+ * of a ship that is going down can be neither taken nor left: the gold goes down with her.
+ */
+export function takeHelm(who: Player, ship: Ship | null): void {
+  const left = who.ship;
+  if (left === ship || [left, ship].some((s) => s && s.hull.sinking > 0)) return;
+  if (ship && ship.owner !== who.id) return;
+  if (left) standDown(left);
+  who.ship = ship;
 }
 
 /** How far apart ships lie at anchor at home, in metres, and how far out from the middle of a row each place in it is, the nearest first. */
@@ -172,17 +186,17 @@ function bringHome(game: Game, ship: Ship): void {
 /** An admin puts their ship somewhere, for looking at the world and trying things out. Only open water will do. */
 export function teleport(who: Player, x: number, y: number): void {
   const { ship } = who;
-  if (!who.admin || ship.hull.sinking > 0 || nearLand(x, y, def(ship, 'hull').length / 2)) return;
+  if (!who.admin || !ship || ship.hull.sinking > 0 || nearLand(x, y, def(ship, 'hull').length / 2)) return;
   place(ship.pos, x, y);
   drive(ship.motion, 0, 0);
 }
 
 /** Someone joins the world, at the helm of a ship at anchor at home. */
-export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Player {
+export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Player & { ship: Ship } {
   const id = game.nextId++;
   const ship = createShip(game, kind, 0, 0, id);
   bringHome(game, ship);
-  const player: Player = { id, name, ship, laidUp: [], inventory: emptyInventory(), input: { turn: 0 }, kills: 0, gold: 0, admin: false };
+  const player = { id, name, ship, laidUp: [], inventory: emptyInventory(), input: { turn: 0 }, kills: 0, gold: 0, admin: false } satisfies Player;
   game.players.push(player);
   return player;
 }
@@ -203,7 +217,7 @@ const START_RING_MIN = 90;
 const START_RING_SPREAD = 80;
 
 /** A player who has just joined starts in open water instead of at anchor at home, with more ships of their own on either side and a ring of NPC ships close around them. */
-export function startAtSea(game: Game, who: Player): void {
+export function startAtSea(game: Game, who: Player & { ship: Ship }): void {
   const ship = who.ship;
   const at = openWaterNearHome(game);
   place(ship.pos, at.x, at.y);
@@ -245,9 +259,9 @@ export function spend(who: Player, n: number): void {
   who.gold -= n;
 }
 
-/** A player buys a ship. She takes the place of the one they are sailing, which is laid up as she is, with everything fitted to her. */
+/** A player at a helm buys a ship. She takes the place of the one they are sailing, which is laid up as she is, with everything fitted to her. */
 export function buyShip(game: Game, who: Player, kind: KindId): void {
-  const { ship } = who;
+  const ship = who.ship!;
   spend(who, kindDef(kind).hull!.price!);
   const old = { ...structuredClone(ship), id: game.nextId++ };
   drive(old.motion, 0, 0);

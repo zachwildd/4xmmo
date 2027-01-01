@@ -18,14 +18,14 @@ const LOT_NAMES: Record<Lot, string> = { gun: 'Guns', tube: 'Torpedoes', rpg: 'R
 /** One lot of guns: its key, its name, and a dot for each gun on the side the cursor is, filled if it is loaded. */
 function slot(s: State, lot: Lot, key: string): string {
   const { x, y } = pointerWorld(s);
-  const pips = gunsToward(s.me.ship, x, y, lot).map((g) => `<span class="pip${g.loaded >= 1 ? ' ready' : ''}"></span>`);
+  const pips = gunsToward(s.me.ship!, x, y, lot).map((g) => `<span class="pip${g.loaded >= 1 ? ' ready' : ''}"></span>`);
   return `<div class="slot${s.firing === lot ? ' chosen' : ''}">${key}${LOT_NAMES[lot]}<span class="pips">${pips.join('')}</span></div>`;
 }
 
-/** What the strip reads now, as HTML. Empty while she is sinking. */
+/** What the strip reads now, as HTML. Empty while she is sinking, and when the player is at no helm. */
 export function stripFor(s: State): string {
   const { ship } = s.me;
-  if (ship.hull.sinking > 0) return '';
+  if (!ship || ship.hull.sinking > 0) return '';
   const others = secondaries(s);
   // The keys are only worth showing where there is a choice.
   const guns = others.length ? slot(s, 'gun', '1 ') + others.map((lot) => slot(s, lot, '2 ')).join('') : slot(s, 'gun', '');

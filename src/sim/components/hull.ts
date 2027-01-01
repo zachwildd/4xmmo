@@ -113,6 +113,7 @@ export function shipApart(kind: KindId, id = 0, owner?: number): Ship {
 export function buyBlock(kind: KindId, by: Player): string {
   const { price } = kindDef(kind).hull ?? {};
   if (price === undefined) return 'Not for sale';
+  if (!by.ship) return 'You are not at the helm of a ship';
   if ([by.ship, ...by.laidUp].some((s) => s.kind === kind)) return 'You have one already';
   if (by.ship.hull.sinking > 0) return 'Your ship is sinking';
   if (by.gold < price) return 'Not enough gold';
