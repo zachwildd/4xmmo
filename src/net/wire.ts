@@ -22,16 +22,19 @@ import type { Sails } from '../sim/components/sails.ts';
  * A server turns away a client with another number than its own. Raise it when a message changes, and
  * when a kind, a gun or a part is added or taken away: a server that is older would refuse it without a word.
  */
-export const PROTOCOL_VERSION = 46;
+export const PROTOCOL_VERSION = 47;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
+/** The longest a player's name may be. The box that asks for it, in index.html, stops there too. */
+export const MAX_NAME = 20;
 
 export interface Hello {
   t: 'hello';
   v: number;
   /** A secret the client keeps, which is the account for now. */
   token: string;
+  /** What they want to be called. They are turned away if somebody else has that name. */
   name: string;
 }
 

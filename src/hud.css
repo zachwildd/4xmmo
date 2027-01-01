@@ -65,3 +65,15 @@
 .messages .good { color: var(--good); }
 .messages .warn { color: var(--accent); }
 .messages .bad { color: var(--bad); }
+
+/* The box that asks a player's name before they join. It covers the page. */
+.name-box {
+  position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px;
+  background: #1d5a7a; font: 600 var(--size) system-ui, sans-serif; color: var(--text);
+}
+.name-box[hidden] { display: none; }
+.name-box label { font-size: var(--large); }
+.name-box input { width: 240px; padding: 10px 12px; border: 0; border-radius: 6px; background: rgba(8, 24, 36, 0.72); font: inherit; color: inherit; text-align: center; outline: 2px solid transparent; }
+.name-box input:focus { outline-color: var(--accent); }
+.name-box p { margin: 0; min-height: 1.3em; color: var(--accent); }
+.name-box button { padding: 9px 28px; border: 0; border-radius: 6px; background: var(--accent); font: inherit; color: #08202e; cursor: pointer; }

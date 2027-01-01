@@ -2,7 +2,7 @@ import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import { Ledger, toldNothing } from '../src/net/changes.ts';
 import type { Told } from '../src/net/changes.ts';
-import { MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, TICK_HZ } from '../src/net/wire.ts';
+import { MAX_NAME, MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, TICK_HZ } from '../src/net/wire.ts';
 import type { ClientMessage, ServerMessage } from '../src/net/wire.ts';
 import { queueCommand } from '../src/sim/commands.ts';
 import { earn } from '../src/sim/components/gold.ts';
@@ -60,8 +60,8 @@ function snapshotPlayer(game: Game, who: Player): SavedPlayer {
 
 const SHIP_KINDS = Object.keys(SHIPS) as KindId[];
 /**
- * Who is an admin: ADMINS=anne,bart names them, by the name of their account. A name is not
- * proof of who someone is, so this is for a server among friends.
+ * Who is an admin: ADMINS=anne,bart names them, by the name of their account. No two accounts have
+ * the same name, but whoever takes one first has it, so this is for a server among friends.
  */
 const ADMINS = (process.env.ADMINS ?? '').split(',').map((name) => name.trim().toLowerCase()).filter(Boolean);
 
@@ -112,8 +112,10 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
   async function join(ws: WebSocket, msg: Extract<ClientMessage, { t: 'hello' }>): Promise<void> {
     if (msg.v !== PROTOCOL_VERSION) return void send(ws, { t: 'error', reason: `protocol ${PROTOCOL_VERSION} expected` });
     if (typeof msg.token !== 'string' || msg.token.length < 16 || msg.token.length > 200) return void send(ws, { t: 'error', reason: 'bad token' });
-    const name = String(msg.name ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 20) || 'Sailor';
+    const name = String(msg.name ?? '').replace(/[^\p{L}\p{N} _.-]/gu, '').replace(/ +/g, ' ').trim().slice(0, MAX_NAME).trim();
+    if (!/[\p{L}\p{N}]/u.test(name)) return void send(ws, { t: 'error', reason: 'no name' });
     const account = await store.account(msg.token, name);
+    if (!account) return void send(ws, { t: 'error', reason: 'name taken' });
     if (ws.readyState !== ws.OPEN || sessions.has(ws)) return;
     // The same account signing in again takes over from the old connection.
     const old = byAccount.get(account.id);

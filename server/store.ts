@@ -45,8 +45,8 @@ export interface Account {
 
 export interface Store {
   init(): Promise<void>;
-  /** Find the account this secret belongs to, or open one. */
-  account(token: string, name: string): Promise<Account>;
+  /** Find the account this secret belongs to, or open one, and have it go by this name from now on. Null, and nothing done, if another account has the name already, in capitals or not. */
+  account(token: string, name: string): Promise<Account | null>;
   savePlayer(id: number, state: SavedPlayer): Promise<void>;
   close(): Promise<void>;
 }
@@ -58,10 +58,12 @@ const fingerprint = (token: string) => createHash('sha256').update(token).digest
 export class MemoryStore implements Store {
   private accounts = new Map<string, { id: number; name: string; state: unknown }>();
   async init(): Promise<void> {}
-  async account(token: string, name: string): Promise<Account> {
+  async account(token: string, name: string): Promise<Account | null> {
     const key = fingerprint(token);
+    for (const [other, { name: theirs }] of this.accounts) if (other !== key && theirs.toLowerCase() === name.toLowerCase()) return null;
     let a = this.accounts.get(key);
-    if (!a) this.accounts.set(key, (a = { id: this.accounts.size + 1, name, state: null }));
+    if (a) a.name = name;
+    else this.accounts.set(key, (a = { id: this.accounts.size + 1, name, state: null }));
     return { ...a, state: readPlayer(a.state) };
   }
   /** Kept as whatever it was given, so a check can hand it a player in a form that is no longer read. */
@@ -82,21 +84,35 @@ export class PostgresStore implements Store {
       CREATE TABLE IF NOT EXISTS accounts (
         id          SERIAL PRIMARY KEY,
         token_hash  TEXT NOT NULL UNIQUE,
-        name        TEXT NOT NULL,
+        name        TEXT,
         state       JSONB,
         created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
         seen_at     TIMESTAMPTZ NOT NULL DEFAULT now()
       );`);
+    // No two accounts have the same name, which the database sees to. Names from before that were not
+    // chosen by anyone, so they are let go, once, and each account is given one when it next signs in.
+    await this.pool.query(`
+      DO $$ BEGIN
+        IF to_regclass('accounts_by_name') IS NULL THEN
+          ALTER TABLE accounts ALTER COLUMN name DROP NOT NULL;
+          UPDATE accounts SET name = NULL;
+          CREATE UNIQUE INDEX accounts_by_name ON accounts (lower(name));
+        END IF;
+      END $$;`);
   }
 
-  async account(token: string, name: string): Promise<Account> {
+  async account(token: string, name: string): Promise<Account | null> {
     // One statement, so two sign-ins with the same new secret cannot open two accounts.
     const r = await this.pool.query(
       `INSERT INTO accounts (token_hash, name) VALUES ($1, $2)
-       ON CONFLICT (token_hash) DO UPDATE SET seen_at = now()
+       ON CONFLICT (token_hash) DO UPDATE SET name = $2, seen_at = now()
        RETURNING id, name, state`,
       [fingerprint(token), name],
-    );
+    ).catch((e) => {
+      if (e.constraint === 'accounts_by_name') return null;
+      throw e;
+    });
+    if (!r) return null;
     return { id: r.rows[0].id, name: r.rows[0].name, state: readPlayer(r.rows[0].state) };
   }
 

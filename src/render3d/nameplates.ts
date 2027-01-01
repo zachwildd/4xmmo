@@ -69,9 +69,10 @@ const PATTERNS: ((ctx: CanvasRenderingContext2D, colour: string) => void)[] = [
 const DARK = ['#1c7a50', '#6a2f98', '#0f6e78', '#4a4f57'];
 const LIGHT = ['#f4efe2', '#f59a3c', '#f08fbd', '#9be3b4'];
 
-/** The flag of a player, by their id: the same one for everybody who sees it. Two players may chance to have the same. */
-function flagOf(player: number): Flag {
-  const n = Math.imul(player, 0x9e3779b1) >>> 0;
+/** The flag of a player, worked out from their name: the same one every time, for everybody who sees it. Two players may chance to have the same. */
+function flagOf(name: string): Flag {
+  let n = 0x811c9dc5;
+  for (const c of name.toLowerCase()) n = Math.imul(n ^ c.codePointAt(0)!, 0x01000193) >>> 0;
   const dyes = [DARK[(n >>> 8) % DARK.length], LIGHT[(n >>> 12) % LIGHT.length]];
   const [ground, other] = (n >>> 16) % 2 ? dyes : dyes.reverse();
   return (ctx) => {
@@ -124,7 +125,7 @@ function plate(ctx: CanvasRenderingContext2D, s: State, ship: Ship, x: number, y
   }
   ctx.save();
   ctx.translate(4, (height - H) / 2);
-  (ship.faction ? FACTIONS[ship.faction].flag : flagOf(ship.owner ?? 0))(ctx);
+  (ship.faction ? FACTIONS[ship.faction].flag : flagOf(owner?.name ?? ''))(ctx);
   ctx.restore();
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';

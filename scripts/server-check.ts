@@ -29,7 +29,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const PORT = 18080;
 const usingDb = !!process.env.DATABASE_URL;
 const store = usingDb ? new PostgresStore(process.env.DATABASE_URL!) : new MemoryStore();
-// Each run uses its own accounts, so a database that already has players in it does not matter.
+// Each run uses its own accounts, but they go by the same names, so a database has to be empty to begin with.
 const run = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const token = (who: string) => `check-${run}-${who}-0123456789`;
 let server = await startServer(PORT, store);
@@ -136,6 +136,33 @@ const b = await connect('Bart');
   const me = g.local;
   const him = g.players.find((p) => p.name === 'Bart')!;
   check('two players join the same world, each with a ship at anchor at home', g.players.length === 2 && me.name === 'Anne' && !!him && me.ship !== him.ship && atHome(me.ship) && atHome(him.ship) && Math.hypot(me.ship.pos.x - him.ship.pos.x, me.ship.pos.y - him.ship.pos.y) > 45, `their ships ${Math.hypot(me.ship.pos.x - him.ship.pos.x, me.ship.pos.y - him.ship.pos.y).toFixed(0)} m apart; ${g.ships.length} ships in sight`);
+}
+
+// --- Names ------------------------------------------------------------------------
+{
+  const cleo = await connect('Cleo', { name: ' aNNe ' });
+  const blank = await connect('Cleo', { name: ' -!- ' });
+  check('a name somebody has is refused, whatever its capitals, and so is one with nothing in it', cleo.errors[0] === 'name taken' && blank.errors[0] === 'no name' && server.game.players.length === 2, `"${cleo.errors[0]}"; "${blank.errors[0]}"`);
+  const both = await Promise.all([connect('Dan', { name: 'Élan' }), connect('Eve', { name: 'élan' })]);
+  check('of two who ask for a name at the same moment, one gets it', both.filter((c) => c.welcome).length === 1 && both.filter((c) => c.errors[0] === 'name taken').length === 1, both.map((c) => c.welcome?.name ?? c.errors[0]).join(', '));
+  const first = await connect('Cleo');
+  const second = await connect('Cleo', { name: 'Cleopatra' });
+  const other = await connect('Finn', { name: 'Cleo' });
+  check('a player can join under another name, and the one they had is free', second.welcome?.name === 'Cleopatra' && second.game().local.name === 'Cleopatra' && other.welcome?.name === 'Cleo', `${second.welcome?.name}, ${other.welcome?.name ?? other.errors[0]}`);
+
+  // The page's own end of it: it waits for a name, is refused one, and joins with the next.
+  const page = new Connection(`ws://localhost:${PORT}`, token('Gail'), '', () => {});
+  const waits = page.status;
+  page.join('Anne');
+  await sleep(300);
+  const refused = `${page.status}: ${page.reason}`;
+  page.join('Gail');
+  await sleep(400);
+  check('a page with no name waits for one, asks again if it is taken, and then joins', waits === 'naming' && refused === 'naming: Somebody already has that name' && page.status === 'playing' && server.game.players.some((p) => p.name === 'Gail'), `${waits}; ${refused}; ${page.status}`);
+  // Signing in as Gail from elsewhere is what makes the page let go.
+  const gail = await connect('Gail');
+  for (const c of [cleo, blank, ...both, first, second, other, gail]) c.ws.close();
+  await sleep(200);
 }
 
 // --- Fitting a gun: a command, checked by the server, and seen by everyone ---------------
@@ -386,7 +413,7 @@ const b = await connect('Bart');
   console.error = error;
   const at = doomed.game.time;
   await sleep(100);
-  const saved = (await kept.account(token('Dora'), 'Dora')).state;
+  const saved = (await kept.account(token('Dora'), 'Dora'))!.state;
   check('an error in the rules stops the world, saves whoever is in it, and says so', stopped && doomed.game.time === at && saved?.ship.cls === 'Brig' && said.length === 1, `stopped: ${stopped}; the clock stood still: ${doomed.game.time === at}; saved: ${saved?.ship.cls === 'Brig'}; ${said.length} error reported`);
   dora.ws.close();
   doomed.game.entities.pop();
@@ -396,10 +423,10 @@ const b = await connect('Bart');
 // --- Saves in a form that is no longer written -----------------------------------------
 {
   const old = new MemoryStore();
-  const account = await old.account(token('Olga'), 'Olga');
+  const account = (await old.account(token('Olga'), 'Olga'))!;
   await old.savePlayer(account.id, { kills: 2, cls: 'Sloop', ship: { x: 0, y: 0, heading: 1, hp: 30, hold: { rum: 2 } }, character: { x: 0, y: 0, hp: 64 } });
   // Another, in the form from when a player had several ships and a body of their own.
-  const pia = await old.account(token('Pia'), 'Pia');
+  const pia = (await old.account(token('Pia'), 'Pia'))!;
   await old.savePlayer(pia.id, { kills: 5, ships: [{ cls: 'Sloop', x: 0, y: 0, heading: 1, hp: 30 }], current: 0, person: { x: 0, y: 0, heading: 1, hp: 64, pack: {}, place: { at: 'helm' } } });
   const again = await startServer(PORT + 2, old);
   const olga = await connect('Olga', {}, PORT + 2);

@@ -21,9 +21,9 @@ const ten = (v: number) => Math.round(v / 10) * 10;
 const RETRY = 1000;
 
 export class Connection {
-  /** 'connecting' until the first picture arrives, and again whenever the server is lost; 'closed' is for good. */
-  status: 'connecting' | 'playing' | 'closed' = 'connecting';
-  /** Why it is closed, or what it is waiting for while it connects. Empty on the first try. */
+  /** 'naming' while the player has to give a name to join with; 'connecting' until the first picture arrives, and again whenever the server is lost; 'closed' is for good. */
+  status: 'naming' | 'connecting' | 'playing' | 'closed' = 'connecting';
+  /** Why it is closed, what it is waiting for while it connects, or what was wrong with the last name. Empty on the first try. */
   reason = '';
   /** What has happened since they were last taken, for effects and messages. */
   events: GameEvent[] = [];
@@ -45,21 +45,31 @@ export class Connection {
   private sent = '';
   private sentAt = 0;
 
-  /** `onNewer` is called with the server's version when it is newer than this page, which then has to be loaded again to play on it. */
+  /** With no name it waits for `join`. `onNewer` is called with the server's version when it is newer than this page, which then has to be loaded again to play on it. */
   constructor(url: string, token: string, name: string, onNewer: (version: number) => void) {
     this.url = url;
     this.token = token;
     this.name = name;
     this.onNewer = onNewer;
+    if (name) this.open();
+    else this.status = 'naming';
+  }
+
+  /** Join under this name, when the player has been asked for one. */
+  join(name: string): void {
+    this.name = name;
+    this.status = 'connecting';
+    this.reason = '';
     this.open();
   }
 
   private open(): void {
-    this.ws = new WebSocket(this.url);
+    const ws = (this.ws = new WebSocket(this.url));
     this.ws.onopen = () => this.ws.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, token: this.token, name: this.name }));
     this.ws.onmessage = (ev) => this.receive(JSON.parse(String(ev.data)) as ServerMessage);
     this.ws.onclose = () => {
-      if (this.status === 'closed') return;
+      // Nothing to try again if it is over, if it waits for a name, or if there is another by now.
+      if (this.status === 'closed' || this.status === 'naming' || ws !== this.ws) return;
       if (this.status === 'playing') this.reason = 'Lost the connection to the server';
       else this.reason ||= `No game server at ${this.url}`;
       this.forget();
@@ -86,8 +96,9 @@ export class Connection {
         this.ws.close();
         return;
       }
-      this.reason = { 'server full': 'The server is full', 'signed in elsewhere': 'You signed in somewhere else' }[msg.reason] ?? `Server: ${msg.reason}`;
-      this.status = 'closed';
+      const wrong = { 'name taken': 'Somebody already has that name', 'no name': 'A name needs letters or numbers' }[msg.reason];
+      this.reason = wrong ?? { 'server full': 'The server is full', 'signed in elsewhere': 'You signed in somewhere else' }[msg.reason] ?? `Server: ${msg.reason}`;
+      this.status = wrong ? 'naming' : 'closed';
       this.ws.close();
     } else if (msg.t === 'snap') {
       const now = performance.now();
