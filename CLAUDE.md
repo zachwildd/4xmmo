@@ -29,7 +29,7 @@ npm run test:input     # what keys and clicks lead to, with no browser
 npm run build
 ```
 
-The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. `?ships=realistic` draws every ship in the realistic style; it is a feature flag, and `src/flags.ts` lists them all. A right-button drag turns the camera. F leaves the helm to command from above, where WASD moves the view, and F there takes the helm of the nearest ship.
+The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. `?ships=realistic` draws every ship in the realistic style; it is a feature flag, and `src/flags.ts` lists them all. A right-button drag turns the camera. F leaves the helm to command from above, where WASD moves the view, a click or a dragged box selects ships of yours, shift adds to them, and F takes the helm of the one selected, or else of the nearest.
 
 ## Layout
 
@@ -61,6 +61,7 @@ src/render3d/   the world, drawn in 3D with three.js
   effects.ts    smoke, splashes and flashes; sea.ts has the wakes
   things.ts     painters of trees, rocks and shot
   aim.ts        the water her guns reach, and the ring at the cursor that shows them loading
+  marks.ts      what a commander sees over the world: rings round what is selected, and the box being dragged
   yard.ts       the ship on the refit screen, and where the labels lie on her
   portraits.ts  pictures of ships, guns and parts, for the refit screen
 src/upgrades.ts the refit screen's labels and slots, and what its button would buy
@@ -142,6 +143,7 @@ These words are used with their usual meaning, and each has exactly one meaning 
 | **Intent** | What an entity is trying to do this tick: where to steer, what to shoot at. | `entity.intent` |
 | **Spot** | Something on a ship that can be broken: a mast, a gun, a funnel, her rudder. A kind has a list of them; a ship holds what has been done to each. | `spotsOf`, `entity.breakage`, `src/sim/components/breakage.ts` |
 | **Unit** | An entity that can be given orders. | `Unit`, `src/sim/components/orders.ts` |
+| **Selected** | Said of the units a player's next order is for. Only the client knows. | `s.selected`, `selection`, `src/view.ts` |
 | **Order** | One thing a player has told a unit to do. It keeps a list of them and works through it. | `entity.orders`, `ORDERS`, `src/sim/orders/` |
 | **Command** | What a client sends the server. | `Command`, `applyCommand` |
 | **Store** | Where the server saves what must outlive a restart. | `server/store.ts` |

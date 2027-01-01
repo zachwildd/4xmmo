@@ -13,6 +13,7 @@ import { Batches } from './batches.ts';
 import type { Brush } from './brush.ts';
 import { Effects3D } from './effects.ts';
 import { Ground } from './ground.ts';
+import { drawMarks } from './marks.ts';
 import { NIGHT } from './parts.ts';
 import { Sea, Wake } from './sea.ts';
 import { beginShips, paintShip } from './ship.ts';
@@ -63,7 +64,7 @@ export class World3D {
     return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles };
   }
 
-  /** Draw the world, and on the HUD's sheet the ring at the cursor. */
+  /** Draw the world, and on the HUD's sheet the marks of what is selected and the ring at the cursor. */
   draw(ctx: CanvasRenderingContext2D, s: State, events: GameEvent[]): void {
     const { cam, viewport: v, world, me } = s;
     this.look(s);
@@ -103,6 +104,7 @@ export class World3D {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, v.width * v.dpr, v.height * v.dpr);
     ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+    drawMarks(ctx, s);
     drawReloadRing(ctx, s);
   }
 

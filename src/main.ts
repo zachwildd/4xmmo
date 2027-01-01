@@ -34,7 +34,7 @@ const sound = new Sound();
 /** What the player has done since the last frame. */
 const queue: Press[] = [];
 debugStart(params);
-/** The view of the world, once its code has been fetched: it is most of the download, so there is something to look at meanwhile. It draws under the canvas, which holds only the ring at the cursor. ?hour=19 sets the time of day. */
+/** The view of the world, once its code has been fetched: it is most of the download, so there is something to look at meanwhile. It draws under the canvas, which holds only the ring at the cursor and the marks of what is selected. ?hour=19 sets the time of day. */
 let view: World3D | null = null;
 void import('./render3d/world.ts').then((m) => { view = new m.World3D(canvas, Number(params.get('hour') ?? 10)); });
 /** The ship on the refit screen. It is made when the screen is first opened. */

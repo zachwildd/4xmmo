@@ -14,7 +14,7 @@ import { MAX_TOASTS, TOAST_MS, textToast, toastFor } from './toasts.ts';
 import type { Toast } from './toasts.ts';
 import { choicesShown, shipShown, topicOpen, topicsShown } from './upgrades.ts';
 import type { Card, TopicKey } from './upgrades.ts';
-import { panning, refitting, secondaries } from './view.ts';
+import { panning, refitting, secondaries, selection } from './view.ts';
 
 // Every change to the client's state is one of these. Each takes a state and returns the
 // next one; none changes the state it is given, and none sends, plays or draws anything.
@@ -46,11 +46,17 @@ export function takeWorld(s: State, world: World, you: number): State {
 
 /**
  * What is open has to still make sense: a ship that has lost the secondary weapon that was chosen goes back to firing her guns.
+ * A ship that is going down is no longer selected, and nothing is being selected once the player is at a helm.
  * The refit screen shuts when the ship begins to sink. When the player has bought the ship whose page
  * is open, it is the page for the one they are sailing, and no label or gun she has not got is open.
  */
 export function closeStale(s: State): State {
-  const next: State = { ...s, firing: secondaries(s).includes(s.firing) ? s.firing : 'gun' };
+  const next: State = {
+    ...s,
+    firing: secondaries(s).includes(s.firing) ? s.firing : 'gun',
+    selected: selection(s).map((ship) => ship.id),
+    pressed: s.me.ship ? null : s.pressed,
+  };
   if (!s.refit || !refitting(s)) return { ...next, refit: null };
   const { looking, topic, gun } = s.refit;
   if (looking === s.me.ship?.kind) return lookAt(next, null);
@@ -181,9 +187,21 @@ export function chooseFiring(s: State, firing: Lot): State {
   return { ...s, firing };
 }
 
-/** Take every key as let go, for when they can no longer be trusted to be seen coming back up. */
+/** Take every key, and the mouse, as let go, for when they can no longer be trusted to be seen coming back up. */
 export function releaseKeys(s: State): State {
-  return { ...s, keys: new Set() };
+  return { ...s, keys: new Set(), pressed: null };
+}
+
+// --- Selecting ------------------------------------------------------------------
+
+/** The left button has gone down where the mouse is, to select what is there or to drag a box. With `add`, what is selected already stays so. */
+export function pressDown(s: State, add: boolean): State {
+  return { ...s, pressed: { ...s.mouse, add } };
+}
+
+/** The button has come up: these ships are selected, with those that were if it was to add to them. */
+export function select(s: State, ids: readonly number[]): State {
+  return { ...s, pressed: null, selected: s.pressed?.add ? [...new Set([...s.selected, ...ids])] : ids };
 }
 
 // --- The mouse and the view -------------------------------------------------------

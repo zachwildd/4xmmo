@@ -10,8 +10,10 @@ export type Press =
   | { on: 'keyup'; code: string }
   /** The mouse is somewhere new, in CSS pixels from the canvas corner. */
   | { on: 'mouse'; x: number; y: number }
-  /** The left button went down on the canvas. */
-  | { on: 'click' }
+  /** The left button went down on the canvas, with shift held or not. */
+  | { on: 'click'; shift: boolean }
+  /** The left button came up, wherever the mouse is by then. */
+  | { on: 'release' }
   /** A button of the refit screen was pressed. */
   | { on: 'button'; press: ButtonPress }
   | { on: 'wheel'; deltaY: number }
@@ -56,7 +58,7 @@ export function listen(canvas: HTMLCanvasElement, page: HTMLElement, queue: Pres
     sound.unlock();
     if (e.button === 2) turning = true;
     if (e.button !== 0) return;
-    queue.push(mouse(e), { on: 'click' });
+    queue.push(mouse(e), { on: 'click', shift: e.shiftKey });
   });
   page.addEventListener('mousedown', (e) => {
     sound.unlock();
@@ -75,6 +77,7 @@ export function listen(canvas: HTMLCanvasElement, page: HTMLElement, queue: Pres
     // A click on the sea round the ship there, which is not a drag, shuts what is open. One on a gun chooses it.
     if (e.button === 0 && dragged !== null && dragged < 4) queue.push({ on: 'button', press: held ?? { do: 'back' } });
     dragged = null;
+    if (e.button === 0) queue.push(mouse(e), { on: 'release' });
   });
   window.addEventListener('blur', () => {
     turning = false;

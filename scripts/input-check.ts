@@ -70,7 +70,7 @@ function play(s: State, presses: Press[]): Step {
   return { state: frozen(s), outputs };
 }
 const key = (code: string): Press => ({ on: 'key', code });
-const click = (): Press => ({ on: 'click' });
+const click = (shift = false): Press => ({ on: 'click', shift });
 const sent = (st: Step): Command[] => st.outputs.flatMap((o) => ('send' in o ? [o.send] : []));
 const played = (st: Step): string[] => st.outputs.flatMap((o) => ('play' in o ? [o.play] : []));
 /** The same state with the mouse over a world point. */
@@ -430,6 +430,52 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   let s: State = above;
   for (let i = 0; i < 180; i++) s = frame(s, s.now + 1000 / 60).state;
   check('the view goes to the ship whose helm is taken', Math.hypot(s.cam.x - second.pos.x, s.cam.y - second.pos.y) < 1, `${Math.hypot(s.cam.x - second.pos.x, s.cam.y - second.pos.y).toFixed(2)} m from her after three seconds`);
+}
+
+// --- Selecting ------------------------------------------------------------------------------
+{
+  const g = soloGame(1, SEA);
+  const first = g.player;
+  const [second, third] = [addShip(g, g.local, 'brig'), addShip(g, g.local, 'cutter')];
+  place(second.pos, SEA.x + 50, SEA.y);
+  place(third.pos, SEA.x + 100, SEA.y);
+  const foe = shipAt(g, SEA.x, SEA.y + 50);
+  const sailing = frozen({ ...client(g), me: { ...g.local } });
+  g.local.ship = null;
+  const above = frozen({ ...client(g), zoom: 3, cam: { ...client(g).cam, x: SEA.x + 50, zoom: 3, tilt: 1.2 } });
+  const over = (x: number, y: number): Press => { const p = toScreen(above.cam, VIEW, x, y); return { on: 'mouse', x: p.x, y: p.y }; };
+  const release: Press = { on: 'release' };
+  /** Press and let go on a place, or drag from one to another. */
+  const on = (x: number, y: number, shift = false): Press[] => [over(x, y), click(shift), release];
+  const drag = (x0: number, y0: number, x1: number, y1: number, shift = false): Press[] => [over(x0, y0), click(shift), over(x1, y1), release];
+  const names = new Map([[first.id, 'first'], [second.id, 'second'], [third.id, 'third'], [foe.id, 'foe']]);
+  const now = (s: State) => s.selected.map((id) => names.get(id)).join(' ') || 'none';
+
+  const one = play(above, on(second.pos.x, second.pos.y));
+  const other = play(one.state, on(third.pos.x, third.pos.y)).state;
+  const added = play(one.state, on(third.pos.x, third.pos.y, true)).state;
+  const same = play(added, on(third.pos.x, third.pos.y, true)).state;
+  const missed = play(added, on(SEA.x + 50, SEA.y - 60, true)).state;
+  const cleared = play(added, on(SEA.x + 50, SEA.y - 60)).state;
+  const theirs = play(above, on(foe.pos.x, foe.pos.y)).state;
+  check('a click selects the ship of theirs that is there, with shift as well as the others, and on open water or somebody else\'s ship none', [one.state, other, added, same, missed, cleared, theirs].map(now).join(', ') === 'second, third, second third, second third, second third, none, none' && !one.outputs.some((o) => 'send' in o), [one.state, other, added, same, missed, cleared, theirs].map(now).join(', '));
+
+  const boxed = play(above, drag(SEA.x - 30, SEA.y - 30, SEA.x + 70, SEA.y + 70)).state;
+  const backward = play(above, drag(SEA.x + 70, SEA.y + 70, SEA.x - 30, SEA.y - 30)).state;
+  const more = play(one.state, drag(SEA.x + 80, SEA.y - 20, SEA.x + 120, SEA.y + 20, true)).state;
+  const nothing = play(one.state, drag(SEA.x + 20, SEA.y - 80, SEA.x + 80, SEA.y - 50)).state;
+  check('a drag selects every ship of theirs in the box, whichever way it is dragged, and no one else\'s', [boxed, backward, more, nothing].map(now).join(', ') === 'first second, first second, second third, none' && boxed.pressed === null, [boxed, backward, more, nothing].map(now).join(', '));
+
+  const lost = play(above, [over(SEA.x - 30, SEA.y - 30), click(), { on: 'blur' }, over(SEA.x + 70, SEA.y + 70), release]).state;
+  const fired = play(sailing, [over(second.pos.x, second.pos.y), click(), release]);
+  check('a box is given up if the window is lost, and at a helm a click still fires and selects nothing', now(lost) === 'none' && lost.pressed === null && sent(fired).length === 1 && sent(fired)[0].c === 'fire' && now(fired.state) === 'none', `after losing the window: ${now(lost)}; at a helm: ${JSON.stringify(sent(fired))}`);
+
+  const helm = (s: State) => { const [c] = sent(play(s, [key('KeyF')])); return c?.c === 'helm' ? names.get(c.ship!) : 'none'; };
+  const took = [above, other, added].map(helm).join(', ');
+  third.hull.sinking = 1;
+  const sunk = [added, other].map((s) => now(frame(s, 1016).state)).join(', ');
+  third.hull.sinking = 0;
+  check('F takes the helm of a ship that is selected before any other, and one that is going down is no longer selected', took === 'second, third, second' && sunk === 'second, none', `with none, the third, and two selected: ${took}; the third sinking: ${sunk}`);
 }
 
 // --- An admin puts their ship somewhere ---------------------------------------------------

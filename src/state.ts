@@ -64,6 +64,11 @@ export interface State {
   /** What the refit screen has open. Null while it is shut, as it always is when they are at no helm. */
   readonly refit: Readonly<Refit> | null;
 
+  /** The ships of theirs that their next order is for, by id. Only the client knows of it. */
+  readonly selected: readonly number[];
+  /** Where on the screen the left button went down to select, and whether it is to add to what is selected already. Null while it is up. */
+  readonly pressed: Readonly<{ x: number; y: number; add: boolean }> | null;
+
   /** Which lot of her guns a click fires. */
   readonly firing: Lot;
   /** Every key that is down. */
@@ -88,6 +93,8 @@ export function defaults(world: World, you: number, viewport: Viewport, now: num
     zoom,
     mouse: { x: 0, y: 0 },
     refit: null,
+    selected: [],
+    pressed: null,
     firing: 'gun',
     keys: new Set(),
   };

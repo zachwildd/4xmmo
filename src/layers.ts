@@ -1,9 +1,9 @@
-import { chooseFiring, goBack, openMenu, showRefit } from './actions.ts';
+import { chooseFiring, goBack, openMenu, pressDown, select, showRefit } from './actions.ts';
 import { step } from './outputs.ts';
 import type { Output, Step } from './outputs.ts';
 import type { State } from './state.ts';
 import { SAIL_NOTCHES } from './sim/components/sails.ts';
-import { helmInReach, pointerWorld, secondaries } from './view.ts';
+import { helmInReach, pointerWorld, secondaries, underPress } from './view.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
 
@@ -11,8 +11,10 @@ import { helmInReach, pointerWorld, secondaries } from './view.ts';
 export interface Layer {
   active(s: State): boolean;
   key?(s: State, code: string): Step | null;
-  /** A left click. */
-  click?(s: State): Step | null;
+  /** The left button going down, with shift held or not. */
+  click?(s: State, shift: boolean): Step | null;
+  /** The left button coming up. */
+  release?(s: State): Step | null;
 }
 
 /** Offer something to each active layer, the one on top first, until one takes it. If none does, nothing happens. */
@@ -95,14 +97,22 @@ const sailingLayer: Layer = {
 };
 
 // At no helm the player looks on from above and commands. The keys that sail a ship move the view instead,
-// which is not done here but for as long as they are held (see panning in view.ts). F takes the helm
-// of the ship nearest the middle of the view.
+// which is not done here but for as long as they are held (see panning in view.ts). A click selects the ship of
+// theirs that is there, and a drag every one in the box, in place of what was selected, or with shift as well as it. A click on
+// open water selects none. F takes the helm of the ship that is selected, or if none is of the one nearest
+// the middle of the view.
 const commandLayer: Layer = {
   active: (s) => s.me.ship === null,
   key(s, code) {
     if (code !== 'KeyF') return null;
     const ship = helmInReach(s);
     return ship ? step(s, { play: 'click' }, { send: { c: 'helm', ship: ship.id } }) : step(s, { play: 'error' });
+  },
+  click: (s, shift) => step(pressDown(s, shift)),
+  release(s) {
+    if (!s.pressed) return null;
+    const ids = underPress(s);
+    return step(select(s, ids), ...(ids.length ? [{ play: 'click' } as const] : []));
   },
 };
 

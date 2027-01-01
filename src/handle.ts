@@ -29,7 +29,9 @@ export function handle(s: State, press: Press): Step {
     case 'mouse':
       return step(moveMouse(s, press.x, press.y));
     case 'click':
-      return click(s);
+      return click(s, press.shift);
+    case 'release':
+      return offer(s, (layer) => layer.release?.(s));
     case 'button':
       return pressButton(s, press.press);
     case 'wheel':
@@ -43,10 +45,10 @@ export function handle(s: State, press: Press): Step {
 }
 
 /** The left button went down on the canvas. */
-function click(s: State): Step {
+function click(s: State, shift: boolean): Step {
   // An admin holding T has their ship put where they click.
   if (!s.refit && s.me.ship && s.me.admin && s.keys.has('KeyT')) return step(s, { play: 'click' }, { send: { c: 'teleport', ...pointerWorld(s) } });
-  return offer(s, (layer) => layer.click?.(s));
+  return offer(s, (layer) => layer.click?.(s, shift));
 }
 
 /** A button on the refit screen was pressed. The screen stays open whatever is bought, and shows it once the server has seen to it. */
