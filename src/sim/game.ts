@@ -7,7 +7,7 @@ import { remove, sweep } from './entities.ts';
 import type { Entity } from './entities.ts';
 import { def, kindDef } from './kinds.ts';
 import type { KindId } from './kinds.ts';
-import { loseGold, spend } from './components/gold.ts';
+import { dropGold, loseGold, spend, stepChests } from './components/gold.ts';
 import { stepGuns, makeReady } from './components/guns.ts';
 import { face } from './components/heading.ts';
 import { mend } from './components/health.ts';
@@ -261,19 +261,19 @@ export function buyShip(game: Game, who: Player, kind: KindId): void {
   rebuild(ship, kind);
 }
 
-/** A player's sunk ship comes back at home, whole and at anchor. The gold she carried is lost. */
+/** A player's sunk ship comes back at home, whole and at anchor. */
 function refloat(game: Game, ship: Ship): void {
   mend(ship.health, def(ship, 'health'));
   makeReady(ship.guns);
   makeWhole(ship);
-  loseGold(ship);
   bringHome(game, ship);
 }
 
-/** Ships that have finished sinking leave the world. A player's comes back at home; an enemy is gone. */
+/** Ships that have finished sinking leave the world, and their gold where they went down. A player's comes back at home; an enemy is gone. */
 function removeSunk(game: Game): void {
   for (const s of ships(game)) {
     if (s.hull.sinking <= SINK_TIME) continue;
+    dropGold(game, s);
     if (ownerOf(game, s)) refloat(game, s);
     else remove(s);
   }
@@ -305,6 +305,7 @@ export function stepGame(game: Game, dt: number): void {
   stepCannonballs(game, dt);
   stepTorpedoes(game, dt);
   removeSunk(game);
+  stepChests(game);
   respawnEnemies(game, dt);
   sweep(game);
 

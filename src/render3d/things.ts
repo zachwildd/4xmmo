@@ -2,7 +2,7 @@ import { groundHeight } from '../ground.ts';
 import { heightOf } from '../sim/components/flight.ts';
 import type { With } from '../sim/entities.ts';
 import { hash2 } from '../sim/math.ts';
-import { BALL, CONE, CUBE, LUMP, matrix, near, POST, within } from './brush.ts';
+import { BALL, CONE, CUBE, LUMP, matrix, near, POST, RING, within } from './brush.ts';
 import type { Brush } from './brush.ts';
 import { colour } from './batches.ts';
 
@@ -32,6 +32,20 @@ export function paintRock(b: Brush, e: With<'pos'>): void {
   if (!near(b, e.pos, 900)) return;
   const r = hash2(e.pos.x, e.pos.y, 5);
   b.batches.put(LUMP, matrix(e.pos.x, e.pos.y, groundHeight(e.pos.x, e.pos.y) + 0.4, r * 6.3, [1.5, 1 + r * 0.5, 1.3]), colour(r > 0.5 ? '#7c7682' : '#8b8b85'));
+}
+
+/** A chest of gold, open, riding on the swell. It is drawn far bigger than one would be, with a glow on the water round it, so that it is seen from above. */
+export function paintChest(b: Brush, e: With<'pos'>): void {
+  if (!near(b, e.pos, 1500)) return;
+  const turn = hash2(e.pos.x, e.pos.y, 5) * 6.3;
+  const [lift, roll] = [Math.sin(b.t * 1.3 + turn) * 0.25, Math.sin(b.t * 0.9 + turn) * 0.1];
+  const put = within(b, matrix(e.pos.x, e.pos.y, lift - 0.5, turn, 1, 0, roll));
+  put(CUBE, '#6b4423', 0, 0, 1, [4, 2, 2.6]);
+  for (const x of [-1.3, 1.3]) put(CUBE, '#d8a94a', x, 0, 1, [0.35, 2.1, 2.7]);
+  put(LUMP, '#ffc857', 0, 0, 1.9, [1.7, 0.8, 1]);
+  // The lid, leaning back behind it.
+  put(CUBE, '#7d5230', 0, 1.7, 2.6, [4, 0.4, 2.2], 0, 0, 1.2);
+  b.batches.putSoft(RING, matrix(e.pos.x, e.pos.y, 0.15, 0, 7 + Math.sin(b.t * 2) * 0.6), colour('#ffc857'), 0.7);
 }
 
 type Flying = With<'pos' | 'motion' | 'flight'>;

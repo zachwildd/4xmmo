@@ -38,7 +38,7 @@ src/sim/        the rules of the world; shared by client and server; no DOM, no 
   game.ts       the world, the players, and the tick as one ordered list
   entities.ts   Entity, create(), remove(), each()
   kinds.ts      KindDef, KINDS and the start-up check
-  kinds/        one file per family of kind: ships, guns and what they fire, nature
+  kinds/        one file per family of kind: ships, guns and what they fire, nature, what floats
   islands.ts    the land: generated islands, pieces made by hand, and the shoreline questions
   shapes.ts     the shapes land is made of
   inventory.ts  the guns and parts a player owns that are not fitted to a ship
@@ -134,7 +134,7 @@ These words are used with their usual meaning, and each has exactly one meaning 
 | **Kind** | A sort of entity: a brig, a tree, a torpedo. Data, written once, never changed while the game runs. | `KindDef`, `KindId`, `KINDS`, `src/sim/kinds/` |
 | **At the helm** | Said of a player who is steering one of their ships by hand. She takes no orders meanwhile. Otherwise they are commanding. | `player.ship`, `takeHelm` |
 | **Fleet** | Every ship in the world that belongs to one player. | `fleet`, `src/sim/game.ts` |
-| **Gold** | What a ship is carrying, and only a ship: she earns it by sinking others, it goes down with her, and a player spends what the ship they are sailing carries. | `ship.gold`, `purse`, `src/sim/components/gold.ts` |
+| **Gold** | What a ship is carrying, and only a ship: she earns it by sinking others, and a player spends what the ship they are sailing carries. When she goes down it floats there in a chest, for whoever comes alongside first. | `ship.gold`, `purse`, `src/sim/components/gold.ts` |
 | **Laid up** | Said of a ship a player owns and is not sailing. | `player.laidUp` |
 | **Inventory** | The guns and parts a player owns that are not fitted to a ship. | `player.inventory`, `src/sim/inventory.ts` |
 | **Item** | One thing that can be in an inventory: a gun, a cloth or a rudder. | `ItemSort` |

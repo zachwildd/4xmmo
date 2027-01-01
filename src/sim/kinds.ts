@@ -12,6 +12,7 @@ import type { Entity } from './entities.ts';
 import { each } from './entities.ts';
 import type { Component, With } from './entities.ts';
 import type { World } from './game.ts';
+import { FLOTSAM } from './kinds/flotsam.ts';
 import { NATURE } from './kinds/nature.ts';
 import { AMMO, GUNS } from './kinds/guns.ts';
 import type { GunDef } from './kinds/guns.ts';
@@ -23,7 +24,7 @@ import { SHIPS } from './kinds/ships.ts';
 // A new kind is a new row in one of the tables in kinds/; no rule needs to change for it.
 
 /** Which painter draws it, on the client. Nothing else about how a kind looks is kept here. */
-export type Family = 'cannonball' | 'shell' | 'rocket' | 'torpedo' | 'ship' | 'tree' | 'rock';
+export type Family = 'cannonball' | 'shell' | 'rocket' | 'torpedo' | 'ship' | 'tree' | 'rock' | 'chest';
 
 export interface KindDef {
   /** What to call one of them. */
@@ -45,7 +46,7 @@ export interface KindDef {
 }
 
 /** Every kind there is, by id. */
-export const KINDS = { ...AMMO, ...NATURE, ...SHIPS } satisfies Record<string, KindDef>;
+export const KINDS = { ...AMMO, ...FLOTSAM, ...NATURE, ...SHIPS } satisfies Record<string, KindDef>;
 export type KindId = keyof typeof KINDS;
 
 /** The most circles a hull may have: every question asked of a hull goes through each of them. */

@@ -1644,6 +1644,58 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('and one that is gaining does not', won.told.length === 0 && won.foe.health.hp < def(won.foe, 'health').max, `sloops after a brig gave up ${won.told.length} times, and she has ${won.foe.health.hp} health`);
 }
 
+// What a ship was carrying when she sank floats where she went down.
+{
+  const g = soloGame(1, SPAWN);
+  const foe = shipAt(g, SPAWN.x + 300, SPAWN.y);
+  const poor = shipAt(g, SPAWN.x + 300, SPAWN.y - 200);
+  g.maxEnemies = 0;
+  g.ships = [g.player, foe, poor];
+  earn(foe, 70);
+  earn(g.player, 30);
+  const chests = () => [...each(g, 'gold', 'pos')].filter((e) => e.kind === 'chest');
+  const run = (seconds: number) => { for (let i = 0; i < seconds / STEP; i++) tick(g, { turn: 0 }, STEP); };
+  const where = { ...foe.pos };
+  for (const s of [foe, poor]) damageShip(g, s, 1000, null);
+  run(SINK_TIME - 1);
+  const early = chests().length;
+  run(2);
+  const [chest] = chests();
+  const placed = chests().length === 1 && chest.gold === 70 && Math.hypot(chest.pos.x - where.x, chest.pos.y - where.y) < 5;
+  check('the gold of a ship that has sunk is left floating there once she is gone, and a ship with none leaves nothing', early === 0 && placed, `${early} while she was sinking, then ${chests().map((e) => e.gold).join(', ')} gold`);
+  const seen = seenOf(g, g.local).entities.find((e) => e.id === chest.id);
+  check('everyone near is shown it', seen?.gold === 70 && seen.pos !== undefined, JSON.stringify(seen));
+  run(3);
+  const left = chests().length === 1;
+  place(g.player.pos, where.x - 80, where.y);
+  run(0.1);
+  const far = chests().length === 1;
+  place(g.player.pos, where.x - 20, where.y);
+  run(0.1);
+  check('the first ship to come alongside takes it, and only once', left && far && !chests().length && g.player.gold === 100, `${chests().length} left; she carries ${g.player.gold}`);
+
+  // One of a player's own can be fetched back, by however many ships are sent to it.
+  const fetched = [1, 2, 3, 4].map((n) => {
+    const g = soloGame(1, SPAWN);
+    const mine = [g.player, ...Array.from({ length: n - 1 }, () => addShip(g, g.local, 'brig'))];
+    mine.forEach((s, i) => place(s.pos, SPAWN.x + i * 50, SPAWN.y));
+    const lost = addShip(g, g.local, 'brig');
+    place(lost.pos, SPAWN.x + 30, SPAWN.y - 250);
+    g.maxEnemies = 0;
+    g.ships = [...mine, lost];
+    takeHelm(g.local, null);
+    earn(lost, 40);
+    const at = { ...lost.pos };
+    damageShip(g, lost, 1000, null);
+    for (let i = 0; i < (SINK_TIME + 1) / STEP; i++) tick(g, { turn: 0 }, STEP);
+    const dropped = lost.gold === 0;
+    applyCommand(g, g.local, { c: 'order', units: mine.map((s) => s.id), order: { do: 'move', ...at } });
+    for (let i = 0; i < 60 / STEP; i++) tick(g, { turn: 0 }, STEP);
+    return dropped ? mine.reduce((sum, s) => sum + s.gold, 0) : -1;
+  });
+  check('ships sent to where it floats come near enough to take it, however many are sent', fetched.every((gold) => gold === 40), `one to four ships came back with ${fetched.join(', ')} of 40`);
+}
+
 // Taking the helm of a ship, and leaving it.
 {
   const g = soloGame(1, SPAWN);

@@ -80,7 +80,7 @@ export function sweep(world: World): void {
  * it away, so the entities that have one can be kept in a list. A component that comes and goes,
  * as `patrol` does, must not be named here.
  */
-const LASTING = ['cannonball', 'flight', 'guns', 'hull', 'orders', 'sails', 'torpedo'] as const satisfies Component[];
+const LASTING = ['cannonball', 'flight', 'gold', 'guns', 'hull', 'orders', 'sails', 'torpedo'] as const satisfies Component[];
 type Lasting = (typeof LASTING)[number];
 const lasts = (k: Component): k is Lasting => (LASTING as readonly Component[]).includes(k);
 
