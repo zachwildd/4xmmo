@@ -20,7 +20,9 @@ A client is now sent only what has changed since it was last told (`src/net/chan
 
 With 20 players and 100 other ships all firing, a client is sent about 64 KB a second in a battle 800 m across, and 19 KB a second in one spread over 6 km.
 
-What is left is that nothing is ever kept from a client altogether: it holds the whole world, and someone who reads their own network traffic can see every ship. That matters once hiding does.
+Since 2026-12-24 a client is not told at all of what is more than 2,500 m from its player (`TOLD_WITHIN`), which is about where the haze hides a ship. If the haze is made thinner, that has to go further out with it.
+
+What is left is that within that distance everything is told, whether or not it could be seen, and that ships sinking or running into something are heard of from anywhere, with the place. That matters once hiding does.
 
 ## 3. Every system looked at every entity (paid, 2026-12-21)
 
