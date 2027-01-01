@@ -18,7 +18,7 @@ import { damageShip } from '../src/sim/components/hull.ts';
 import { fireCannonball } from '../src/sim/components/cannonball.ts';
 import { heightOf } from '../src/sim/components/flight.ts';
 import { breakAt, isBroken, MENDS_IN, REST, rigMet, spotsOf } from '../src/sim/components/breakage.ts';
-import { gunReady, takesOrder, wreckGun } from '../src/sim/components/guns.ts';
+import { RIPPLE, gunReady, mendGun, takesOrder, wreckGun } from '../src/sim/components/guns.ts';
 import { handling } from '../src/sim/components/sails.ts';
 import { fireTorpedo } from '../src/sim/components/torpedo.ts';
 import { GUNS } from '../src/sim/kinds/guns.ts';
@@ -200,8 +200,8 @@ function gunnery(dist: number, side: 0 | 1) {
   hulk.sails.notch = 0;
   // Aim at a point on the side asked for: the hulk is to starboard, so a shot to port is one that misses.
   const aimX = g.player.pos.x + (side === 1 ? dist : -dist);
-  const fired = orderFire(g.player, aimX, g.player.pos.y);
-  const again = orderFire(g.player, aimX, g.player.pos.y);
+  const fired = orderFire(g, g.player, aimX, g.player.pos.y);
+  const again = orderFire(g, g.player, aimX, g.player.pos.y);
   for (let i = 0; i < 4 / STEP; i++) tick(g, { turn: 0 }, STEP);
   return { g, hulk, fired, again };
 }
@@ -306,7 +306,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const { g, hulk } = gunnery(60, 1);
   const goldAtFirst = g.local.gold;
   let t = 0;
-  while (hulk.health.hp > 0 && t < 120) { orderFire(g.player, hulk.pos.x, hulk.pos.y); tick(g, { turn: 0 }, STEP); t += STEP; }
+  while (hulk.health.hp > 0 && t < 120) { orderFire(g, g.player, hulk.pos.x, hulk.pos.y); tick(g, { turn: 0 }, STEP); t += STEP; }
   const sunkAt = t;
   for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const fresh = g.ships.find((s) => s !== g.player);
@@ -417,7 +417,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     g.ships = [shooter];
     const hulk = shipAt(g, shooter.pos.x + 60, shooter.pos.y, 'galleon', 99);
     hulk.sails.notch = 0;
-    orderFire(shooter, hulk.pos.x, hulk.pos.y);
+    orderFire(g, shooter, hulk.pos.x, hulk.pos.y);
     for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
     return def(hulk, 'health').max - hulk.health.hp;
   };
@@ -434,7 +434,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     g.ships = [ship];
     g.player = ship;
     ship.sails.notch = 0;
-    orderFire(ship, ship.pos.x + (side === 1 ? 60 : -60), ship.pos.y);
+    orderFire(g, ship, ship.pos.x + (side === 1 ? 60 : -60), ship.pos.y);
     for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
     return ship;
   };
@@ -468,7 +468,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const unloaded = refit.guns.mounts[0].reload;
   for (let i = 0; i < 5 / STEP; i++) tick(g, { turn: 0 }, STEP);
   // Mount 0 faces to port, so it is the port side that is fired; mount 2 is the next gun on that side.
-  orderFire(refit, refit.pos.x - 60, refit.pos.y);
+  orderFire(g, refit, refit.pos.x - 60, refit.pos.y);
   for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const [light, , plain] = refit.guns.mounts;
   check('a gun fitted in place of another starts unloaded', unloaded === 4, `${unloaded.toFixed(1)} s to load when fitted`);
@@ -579,7 +579,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const { g, hulk } = gunnery(60, 0);
     def(g.player, 'guns').mounts.forEach((m, i) => fit(g.player, i, 'bronze-cannon'));
     for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 0 }, STEP);
-    orderFire(g.player, hulk.pos.x, hulk.pos.y);
+    orderFire(g, g.player, hulk.pos.x, hulk.pos.y);
     for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
     const off = def(hulk, 'health').max - hulk.health.hp;
     check('a broadside of bronze cannon hits a quarter harder than one of iron', off === 40 && gunReach(g.player) === 250, `${off} off a hull, where iron takes 32; reach ${gunReach(g.player)} m`);
@@ -591,7 +591,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const me = g.local;
     orderSail(ship.sails, 3);
     for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 0.5 }, STEP);
-    orderFire(ship, ship.pos.x + 80 * Math.cos(ship.heading + Math.PI / 2), ship.pos.y + 80 * Math.sin(ship.heading + Math.PI / 2));
+    orderFire(g, ship, ship.pos.x + 80 * Math.cos(ship.heading + Math.PI / 2), ship.pos.y + 80 * Math.sin(ship.heading + Math.PI / 2));
     for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
     ship.health.hp = 40;
     earn(me, 1200);
@@ -608,7 +608,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     check('the price of the new kind is paid in gold', me.gold === 200 && KINDS.reaver.hull.price === 1000, `1200 gold → ${me.gold}`);
     // She still sails and fights as any ship of her new kind: under full sail, and firing to starboard.
     for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 0.3 }, STEP);
-    const fired = orderFire(ship, ship.pos.x + 80 * Math.cos(ship.heading + Math.PI / 2), ship.pos.y + 80 * Math.sin(ship.heading + Math.PI / 2));
+    const fired = orderFire(g, ship, ship.pos.x + 80 * Math.cos(ship.heading + Math.PI / 2), ship.pos.y + 80 * Math.sin(ship.heading + Math.PI / 2));
     for (let i = 0; i < 2 / STEP; i++) tick(g, { turn: 0 }, STEP);
     const loading = ship.guns.mounts.filter((gun) => gun.reload > 0).length;
     check('a ship that has been changed still sails and fires', fired && loading === 5 && speed(ship.motion) > topSpeed(ship) * 0.9, `${speed(ship.motion).toFixed(1)} m/s of ${topSpeed(ship).toFixed(1)}; ${loading} guns of a side fired`);
@@ -762,7 +762,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('saved guns are put back, but not one that is gone or too big, and a save with none changes nothing', kept === 'light-cannon cannon cannon cannon cannon light-cannon cannon cannon' && gunsOf(back) === kept && back.guns.mounts.every((gun) => gun.reload === 0), kept);
   // A ship with two sorts of gun reaches only as far as the one that throws least far: `fresh` is as built, `refit` has one light cannon.
   check('a ship reaches as far as the shortest of her guns', gunReach(fresh) === 228 && gunReach(refit) === 170 && gunReach(small) === 170 && gunReach(big) === 260, `brig ${gunReach(fresh)} m; with one light cannon ${gunReach(refit)} m; sloop ${gunReach(small)} m; galleon ${gunReach(big)} m`);
-  check('a fitted gun loads at its own rate, and its neighbours at theirs', mounts[0].face < 0 && mounts[2].face < 0 && Math.abs(light.reload - 3.2) < 0.4 && Math.abs(plain.reload - 5.2) < 0.4, `a second after firing: the light cannon ${light.reload.toFixed(1)} s, the cannon beside it ${plain.reload.toFixed(1)} s`);
+  check('a fitted gun loads at its own rate, and its neighbours at theirs', mounts[0].face < 0 && mounts[2].face < 0 && ([[light, 4], [plain, 6]] as const).every(([gun, whole]) => gun.reload >= whole - 1.02 && gun.reload <= whole - 1 + 3 * RIPPLE + 0.02), `a second after firing: the light cannon ${light.reload.toFixed(1)} s, the cannon beside it ${plain.reload.toFixed(1)} s`);
 }
 
 // A mount may be empty. A cutter is new with a gun on the foremost mount of each side and none on the other four.
@@ -783,7 +783,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const asBuilt = gunsOf(cutter);
   check('a cutter is new with two guns, the foremost of each side, and four empty mounts', asBuilt === 'light-cannon light-cannon empty empty empty empty' && mounts[0].face < 0 && mounts[1].face > 0 && mounts.every((m) => m.x <= mounts[0].x && m.takes === 1), asBuilt);
   check('she reaches as far as the guns she has, and her sides are as loaded as those guns are', gunReach(cutter) === 170 && bankLoaded(cutter, 'port') === 1 && bankLoaded(cutter, 'starboard') === 1 && canFire(cutter, hulk.pos.x, hulk.pos.y), `reach ${gunReach(cutter)} m; port ${bankLoaded(cutter, 'port')}, starboard ${bankLoaded(cutter, 'starboard')}`);
-  const fired = orderFire(cutter, hulk.pos.x, hulk.pos.y);
+  const fired = orderFire(g, cutter, hulk.pos.x, hulk.pos.y);
   const ordered = cutter.guns.mounts.filter((gun) => gun.fireIn >= 0).length;
   for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const off = def(hulk, 'health').max - hulk.health.hp;
@@ -794,7 +794,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   fit(cutter, 3, 'light-cannon');
   const unloaded = cutter.guns.mounts[3].reload;
   for (let i = 0; i < 5 / STEP; i++) tick(g, { turn: 0 }, STEP);
-  orderFire(cutter, hulk.pos.x, hulk.pos.y);
+  orderFire(g, cutter, hulk.pos.x, hulk.pos.y);
   for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const offNow = def(hulk, 'health').max - hulk.health.hp;
   check('a gun fits an empty mount, starts unloaded, and fires with the others once it has loaded', gunsOf(cutter) === 'light-cannon light-cannon empty light-cannon empty empty' && unloaded === 4 && offNow === 15, `${gunsOf(cutter)}; ${unloaded} s to load when fitted; ${offNow} off the hulk after a second broadside`);
@@ -828,7 +828,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const none = def(ship, 'guns').mounts.map(() => null);
   restoreGuns(ship.guns, def(ship, 'guns'), none);
   const shots = () => [...each(bare, 'cannonball')].length;
-  const couldFire = canFire(ship, prey.pos.x, prey.pos.y) || orderFire(ship, prey.pos.x, prey.pos.y);
+  const couldFire = canFire(ship, prey.pos.x, prey.pos.y) || orderFire(g, ship, prey.pos.x, prey.pos.y);
   for (let i = 0; i < 2 / STEP; i++) tick(bare, { turn: 0 }, STEP);
   check('a ship with every mount empty fires nothing, reaches nowhere and shows no side loaded', !couldFire && shots() === 0 && gunReach(ship) === 0 && bankLoaded(ship, 'port') === 0 && bankLoaded(ship, 'starboard') === 0 && prey.health.hp === def(prey, 'health').max, `reach ${gunReach(ship)} m; ${shots()} shot in the air; sides ${bankLoaded(ship, 'port')} and ${bankLoaded(ship, 'starboard')}`);
 }
@@ -846,17 +846,17 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const downs = (g: Game) => g.events.filter((e) => e.type === 'impact') as Extract<Game['events'][number], { type: 'impact' }>[];
   const { g, ship } = afloat();
   const { x, y } = ship.pos;
-  check('no broadside gun bears on a point dead ahead or dead astern', !canFire(ship, x, y - 100) && !canFire(ship, x, y + 100) && !orderFire(ship, x, y - 100), '');
+  check('no broadside gun bears on a point dead ahead or dead astern', !canFire(ship, x, y - 100) && !canFire(ship, x, y + 100) && !orderFire(g, ship, x, y - 100), '');
   check('guns bear on a point off the beam, a little before it or abaft it, and not far before it', canFire(ship, x + 100, y) && canFire(ship, x + 100, y - 40) && canFire(ship, x - 100, y + 40) && !canFire(ship, x + 100, y - 150), '');
   const aim = { x: x + 120, y: y + 30 };
-  orderFire(ship, aim.x, aim.y);
+  orderFire(g, ship, aim.x, aim.y);
   for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const off = downs(g).map((e) => Math.hypot(e.x - aim.x, e.y - aim.y));
   check('shot comes down about where it was aimed', off.length === 4 && off.every((d) => d < 12), `${off.length} balls, ${off.map((d) => d.toFixed(1)).join(', ')} m from the aim`);
   check('only the side that bears has fired', def(ship, 'guns').mounts.every((m, i) => (m.face > 0) === ship.guns.mounts[i].reload > 0), '');
 
   const long = afloat();
-  orderFire(long.ship, long.ship.pos.x - 1000, long.ship.pos.y);
+  orderFire(long.g, long.ship, long.ship.pos.x - 1000, long.ship.pos.y);
   for (let i = 0; i < 4 / STEP; i++) tick(long.g, { turn: 0 }, STEP);
   const reach = downs(long.g).map((e) => Math.hypot(e.x - long.ship.pos.x, e.y - long.ship.pos.y));
   check('shot aimed beyond the reach of a gun comes down at its reach', reach.length === 4 && reach.every((d) => Math.abs(d - gunReach(long.ship)) < 20), `${reach.map((d) => d.toFixed(0)).join(', ')} m off, of ${gunReach(long.ship)} m`);
@@ -873,7 +873,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   inland.ship.heading = Math.atan2(-away.y, -away.x) - Math.PI / 2;
   const target = { x: sea.x - away.x * (toShore + 20), y: sea.y - away.y * (toShore + 20) };
   const spot = distanceToNearestShoreline(target.x, target.y) < -10 && canFire(inland.ship, target.x, target.y) ? target : null;
-  if (spot) orderFire(inland.ship, spot.x, spot.y);
+  if (spot) orderFire(inland.g, inland.ship, spot.x, spot.y);
   for (let i = 0; i < 3 / STEP; i++) tick(inland.g, { turn: 0 }, STEP);
   const ashore = downs(inland.g).filter((e) => e.surface === 'land' && spot && Math.hypot(e.x - spot.x, e.y - spot.y) < 12);
   check('shot aimed inland flies over the beach and comes down on the land', !!spot && ashore.length > 0, spot ? `aimed ${Math.hypot(spot.x - inland.ship.pos.x, spot.y - inland.ship.pos.y).toFixed(0)} m off, ${(-distanceToNearestShoreline(spot.x, spot.y)).toFixed(0)} m inland; ${ashore.length} came down there, ${downs(inland.g).filter((e) => e.surface === 'structure').length} met something first` : `no land her guns bear on: ${toShore.toFixed(0)} m off the shore`);
@@ -931,7 +931,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const half = checkKinds();
     row.barrels = 3;
     check('a gun may have any whole number of barrels, 1 or more', sound && half.length === 1 && half[0].startsWith('gun heavy-cannon: its barrels'), half.join('; ') || 'nothing wrong with two and a half');
-    orderFire(ship, from.x + Math.cos(out) * 150, from.y + Math.sin(out) * 150);
+    orderFire(g, ship, from.x + Math.cos(out) * 150, from.y + Math.sin(out) * 150);
     tick(g, { turn: 0 }, STEP);
     // How far each ball is to the side of the muzzle, across the way the gun points, and how far out from it.
     const aside = balls().map((b) => -(b.pos.x - from.x) * Math.sin(out) + (b.pos.y - from.y) * Math.cos(out)).sort((a, b) => a - b);
@@ -952,7 +952,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   single.player = plain;
   plain.sails.notch = 0;
   restoreGuns(plain.guns, def(plain, 'guns'), mounts.map((_, n) => (n === i ? 'heavy-cannon' : null)));
-  orderFire(plain, from.x + Math.cos(out) * 150, from.y + Math.sin(out) * 150);
+  orderFire(g, plain, from.x + Math.cos(out) * 150, from.y + Math.sin(out) * 150);
   tick(single, { turn: 0 }, STEP);
   const one = [...each(single, 'pos', 'cannonball')].map((b) => -(b.pos.x - from.x) * Math.sin(out) + (b.pos.y - from.y) * Math.cos(out));
   check('a gun with one barrel fires one shot from its muzzle, as before', one.length === 1 && Math.abs(one[0]) < 0.15, `${one.length} ball, ${one.map((d) => d.toFixed(2)).join(', ')} m to the side of the muzzle`);
@@ -989,7 +989,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const a = lone('brig', { mount: i, gun: 'cannon' });
   const m = a.mounts[i];
   const aim = from(a.ship, m, -0.4, 120);
-  orderFire(a.ship, aim.x, aim.y);
+  orderFire(a.g, a.ship, aim.x, aim.y);
   tick(a.g, { turn: 0 }, STEP);
   const gun = a.ship.guns.mounts[i];
   const [ball] = shots(a.g);
@@ -1005,7 +1005,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   // Ordered at a point within the arc, and then she turns before the gun goes off: it swings as far as it can and no further.
   const b = lone('brig', { mount: i, gun: 'cannon' });
   const within = from(b.ship, m, 0.5, 120);
-  const ordered = orderFire(b.ship, within.x, within.y);
+  const ordered = orderFire(b.g, b.ship, within.x, within.y);
   b.ship.heading -= 0.4;
   tick(b.g, { turn: 0 }, STEP);
   const [stray] = shots(b.g);
@@ -1017,7 +1017,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const d = lone('destroyer');
     const out = d.ship.heading + (side * Math.PI) / 2;
     const p = { x: d.ship.pos.x + Math.cos(out) * 150, y: d.ship.pos.y + Math.sin(out) * 150 };
-    orderFire(d.ship, p.x, p.y);
+    orderFire(d.g, d.ship, p.x, p.y);
     // Long enough for each turret to swing round and fire.
     for (let n = 0; n < 2 / STEP; n++) tick(d.g, { turn: 0 }, STEP);
     const turrets = d.mounts.flatMap((mount, n) => (mount.type === 'turret' ? [n] : []));
@@ -1035,7 +1035,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   // A twin gun on her forward turret, fired on her beam: the two shells leave either side of the muzzle as it is swung, across the way the gun now points.
   const twin = lone('destroyer', { mount: 0, gun: 'twin-deck-gun' });
   const abeam = from(twin.ship, twin.mounts[0], 1.2, 150);
-  orderFire(twin.ship, abeam.x, abeam.y);
+  orderFire(twin.g, twin.ship, abeam.x, abeam.y);
   for (let n = 0; n < 2 / STEP && !shots(twin.g).length; n++) tick(twin.g, { turn: 0 }, STEP);
   const swung = twin.ship.guns.mounts[0];
   const mouth = muzzle(twin.ship, twin.mounts[0], swung);
@@ -1064,7 +1064,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
     const slow = one();
     const side = from(slow.ship, slow.mounts[0], 1.5, 150);
-    orderFire(slow.ship, side.x, side.y);
+    orderFire(slow.g, slow.ship, side.x, side.y);
     run(slow, 0.5);
     const part = slow.ship.guns.mounts[0].train;
     const early = shots(slow.g).length;
@@ -1073,10 +1073,10 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
     // Told to fire at another point while it is still swinging, it turns to that one.
     const again = one();
-    orderFire(again.ship, side.x, side.y);
+    orderFire(again.g, again.ship, side.x, side.y);
     run(again, 0.5);
     const other = from(again.ship, again.mounts[0], -0.5, 150);
-    const taken = orderFire(again.ship, other.x, other.y);
+    const taken = orderFire(again.g, again.ship, other.x, other.y);
     wait(again);
     check('a turret still swinging takes a new order, and fires at the new aim', taken && shots(again.g).length === 1 && Math.abs(again.ship.guns.mounts[0].train - -0.5) < 1e-6, `order taken: ${taken}; ${shots(again.g).length} shot, trained ${again.ship.guns.mounts[0].train.toFixed(2)}`);
 
@@ -1084,9 +1084,9 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const both = lone('destroyer');
     const near = from(both.ship, both.mounts[2], 0.3, 100);
     const far = from(both.ship, both.mounts[0], 1.5, 150);
-    orderFire(both.ship, far.x, far.y);
+    orderFire(both.g, both.ship, far.x, far.y);
     run(both, 0.3);
-    const launched = orderFire(both.ship, near.x, near.y, 'tube');
+    const launched = orderFire(both.g, both.ship, near.x, near.y, 'tube');
     run(both, 1.2);
     check('launching a torpedo does not turn a turret that is still swinging', launched && Math.abs(both.ship.guns.mounts[0].train - 1.5) < 1e-6 && Math.abs(both.ship.guns.mounts[2].train - 0.3) < 1e-6, `forward turret trained ${both.ship.guns.mounts[0].train.toFixed(2)}, starboard tube ${both.ship.guns.mounts[2].train.toFixed(2)}`);
 
@@ -1106,7 +1106,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     // She turns so that it no longer bears before it gets there: it does not waste the shell.
     const lost = one();
     const edge = from(lost.ship, lost.mounts[0], 2.2, 150);
-    orderFire(lost.ship, edge.x, edge.y);
+    orderFire(lost.g, lost.ship, edge.x, edge.y);
     run(lost, 0.3);
     lost.ship.heading -= 0.5;
     run(lost, 2);
@@ -1117,14 +1117,14 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   // A gun newly stood on a mount, a ship made new again, and a ship changed for another kind all start with their guns as their mounts face.
   const c = lone('brig');
   const out = from(c.ship, brigMounts[i], 0.45, 120);
-  orderFire(c.ship, out.x, out.y);
+  orderFire(c.g, c.ship, out.x, out.y);
   for (let n = 0; n < 1 / STEP; n++) tick(c.g, { turn: 0 }, STEP);
   const fired = c.ship.guns.mounts.filter((g) => g.train !== 0).length;
   fit(c.ship, i, 'bronze-cannon');
   const afterFit = c.ship.guns.mounts.filter((g) => g.train !== 0).length;
   makeReady(c.ship.guns);
   const afterReady = c.ship.guns.mounts.filter((g) => g.train !== 0).length;
-  orderFire(c.ship, out.x, out.y);
+  orderFire(c.g, c.ship, out.x, out.y);
   for (let n = 0; n < 1 / STEP; n++) tick(c.g, { turn: 0 }, STEP);
   const firedAgain = c.ship.guns.mounts.filter((g) => g.train !== 0).length;
   rebuild(c.ship, 'galleon');
@@ -1156,7 +1156,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
     // Fired at a point 30 m off with nothing in the way: it sets off at the speed of the tube, runs on past the aim, and is gone at the end of the tube's range.
     const open = armed();
-    const fired = orderFire(open.ship, open.at(30).x, open.at(30).y, 'tube');
+    const fired = orderFire(open.g, open.ship, open.at(30).x, open.at(30).y, 'tube');
     tick(open.g, { turn: 0 }, STEP);
     const [t] = torpedoes(open.g);
     const count = torpedoes(open.g).length;
@@ -1179,7 +1179,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const hulk = shipAt(fight.g, fight.at(60).x, fight.at(60).y, 'galleon', 99);
     hulk.sails.notch = 0;
     const whole = hulk.health.hp;
-    orderFire(fight.ship, hulk.pos.x, hulk.pos.y, 'tube');
+    orderFire(fight.g, fight.ship, hulk.pos.x, hulk.pos.y, 'tube');
     for (let n = 0; n < 4 / STEP; n++) tick(fight.g, { turn: 0 }, STEP);
     const onHulk = met(fight.g).filter((e) => e.surface === 'hull' && e.ship === hulk.id);
     check('a torpedo holes the first ship in its path for 120, and is gone', whole - hulk.health.hp === hit && hit === 120 && onHulk.length === 1 && torpedoes(fight.g).length === 0 && met(fight.g).length === 1, `the hulk lost ${whole - hulk.health.hp} of ${whole}; ${onHulk.length} torpedo struck her hull; ${torpedoes(fight.g).length} still running`);
@@ -1220,7 +1220,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
     // What a client is told of one, and what it makes of it.
     const net = armed();
-    orderFire(net.ship, net.at(100).x, net.at(100).y, 'tube');
+    orderFire(net.g, net.ship, net.at(100).x, net.at(100).y, 'tube');
     for (let n = 0; n < 3; n++) tick(net.g, { turn: 0 }, STEP);
     const snap = seenOf(net.g, net.g.local);
     const seen = [...eachOf(decode(snap), 'torpedo', 'pos', 'motion', 'flight')];
@@ -1269,10 +1269,10 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   try {
     // Seven mounts a side: one of each side is a tube and one faces fore or aft, which leaves five guns of the starboard side to bear on a point off that beam.
     const a = armed();
-    const guns = orderFire(a.ship, a.x, a.y);
+    const guns = orderFire(a.g, a.ship, a.x, a.y);
     const gunsOrdered = ordered(a.ship);
     const b = armed();
-    const tube = orderFire(b.ship, b.x, b.y, 'tube');
+    const tube = orderFire(b.g, b.ship, b.x, b.y, 'tube');
     const tubeOrdered = ordered(b.ship);
     check('an order to fire fires her guns and not her tubes, and an order to her tubes fires them and not her guns', guns && /^g+$/.test(gunsOrdered) && tube && tubeOrdered === 't', `with no sort named: ${gunsOrdered || 'none'}; to her tubes: ${tubeOrdered || 'none'}`);
     check('she can fire at a point with a sort of gun only while one of that sort is loaded and bears', !canFire(a.ship, a.x, a.y) && canFire(a.ship, a.x, a.y, 'tube') && canFire(b.ship, b.x, b.y) && !canFire(b.ship, b.x, b.y, 'tube'), `guns ordered: guns ${canFire(a.ship, a.x, a.y)}, tubes ${canFire(a.ship, a.x, a.y, 'tube')}; tube ordered: guns ${canFire(b.ship, b.x, b.y)}, tubes ${canFire(b.ship, b.x, b.y, 'tube')}`);
@@ -1292,7 +1292,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const [bare, asTube, asGun, rubbish, number] = [told(undefined), told('tube'), told('gun'), told('torpedo'), told(7)];
     check('the fire command fires her tubes when it says so, and her guns when it says nothing or anything else', asTube === 't' && /^g+$/.test(bare) && asGun === bare && rubbish === bare && number === bare, `no sort: ${bare}; 'tube': ${asTube}; 'gun': ${asGun}; 'torpedo': ${rubbish}; 7: ${number}`);
 
-    // How loaded each bank is. Starboard has five guns, which go off 0.09 s apart, so that 2 s on they have been loading for 1.82 s on average. The mounts turned fore and aft are the two of the centre, and the two tubes are the tubes.
+    // How loaded each bank is. Starboard has five guns, which go off one after another, so that 2 s on they have been loading for a little less than that on average. The mounts turned fore and aft are the two of the centre, and the two tubes are the tubes.
     const loadedOf = (ship: Ship) => (['port', 'starboard', 'centre', 'tubes'] as const).map((id) => bankLoaded(ship, id).toFixed(2)).join(' ');
     const fresh = loadedOf(armed().ship);
     for (let n = 0; n < 2 / STEP; n++) tick(a.g, { turn: 0 }, STEP);
@@ -1302,11 +1302,11 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     // The gun turned to face astern fires at a point astern, and then the centre is half loaded.
     const c = armed();
     const aft = { x: c.ship.pos.x - Math.cos(c.ship.heading) * 120, y: c.ship.pos.y - Math.sin(c.ship.heading) * 120 };
-    const aftFired = orderFire(c.ship, aft.x, aft.y);
+    const aftFired = orderFire(c.g, c.ship, aft.x, aft.y);
     const aftOrdered = c.ship.guns.mounts.flatMap((gun, n) => (gun.fireIn >= 0 ? [n] : []));
     const afterAft = loadedOf(c.ship);
     check('every mount is in one bank: a gun that faces dead ahead or dead astern is of the centre, a tube is of the tubes, and a plain galleon has neither', bankOf(mounts[ahead]) === 'centre' && bankOf(mounts[astern]) === 'centre' && sideOf(mounts[astern]) === null && tubes.every((n) => bankOf(mounts[n]) === 'tubes') && sideOf({ ...mounts[ahead], face: 0.3 }) === 1 && sideOf({ ...mounts[ahead], face: -2.5 }) === 0 && sideOf({ ...mounts[ahead], face: (3 * Math.PI) / 2 }) === 0 && plainBanks === 'true true false false' && hasBank(a.ship, 'centre') && hasBank(a.ship, 'tubes'), `facing 0: ${bankOf(mounts[ahead])}; facing π: ${bankOf(mounts[astern])}; a plain galleon has port, starboard, centre, tubes: ${plainBanks}`);
-    check('each bank is as loaded as its own guns are, whatever the others have done', fresh === '1.00 1.00 1.00 1.00' && afterGuns === `1.00 ${((2 - 2 * 0.09) / heavy.reload).toFixed(2)} 1.00 1.00` && afterTube === `1.00 1.00 1.00 ${(0.5 + 1 / row.reload).toFixed(2)}` && aftFired && aftOrdered.join() === String(astern) && afterAft === '1.00 1.00 0.50 1.00', `port, starboard, centre, tubes. Fresh: ${fresh}; 2 s after a broadside to starboard: ${afterGuns}; 2 s after the starboard tube: ${afterTube}; the stern gun ordered to fire: ${afterAft}`);
+    check('each bank is as loaded as its own guns are, whatever the others have done', fresh === '1.00 1.00 1.00 1.00' && afterGuns === `1.00 ${((2 - 2 * RIPPLE) / heavy.reload).toFixed(2)} 1.00 1.00` && afterTube === `1.00 1.00 1.00 ${(0.5 + 1 / row.reload).toFixed(2)}` && aftFired && aftOrdered.join() === String(astern) && afterAft === '1.00 1.00 0.50 1.00', `port, starboard, centre, tubes. Fresh: ${fresh}; 2 s after a broadside to starboard: ${afterGuns}; 2 s after the starboard tube: ${afterTube}; the stern gun ordered to fire: ${afterAft}`);
   } finally {
     mounts.forEach((m, n) => Object.assign(m, asBuilt[n]));
   }
@@ -1341,10 +1341,10 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
   // Fired with the guns: an order that names no sort fires her turrets, and one to her tubes fires only those. A point on her starboard beam is in reach of both turrets and of the starboard tube.
   const beam = off(a.ship, Math.PI / 2, 80);
-  const guns = orderFire(a.ship, beam.x, beam.y);
+  const guns = orderFire(a.g, a.ship, beam.x, beam.y);
   const gunsOrdered = ordered(a.ship);
   const b = steel();
-  const tube = orderFire(b.ship, beam.x, beam.y, 'tube');
+  const tube = orderFire(b.g, b.ship, beam.x, beam.y, 'tube');
   const tubeOrdered = ordered(b.ship);
   const c = steel();
   applyCommand(c.g, c.g.local, { c: 'fire', x: beam.x, y: beam.y });
@@ -1375,7 +1375,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const paid = 5000 - e.g.local.gold;
   for (let n = 0; n < (GUNS['twin-deck-gun'].reload + 0.1) / STEP; n++) tick(e.g, { turn: 0 }, STEP);
   const ahead = off(e.ship, 0, 200);
-  orderFire(e.ship, ahead.x, ahead.y);
+  orderFire(e.g, e.ship, ahead.x, ahead.y);
   tick(e.g, { turn: 0 }, STEP);
   const shells = [...each(e.g, 'cannonball')].filter((s) => s.kind === 'shell').length;
   const fires = e.g.events.filter((ev) => ev.type === 'fire').length;
@@ -1505,7 +1505,7 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
     const secs = i * STEP;
     // Something of everything: sailing, broadsides, someone leaving, a ship lost.
     g.player.sails.notch = 2;
-    if (i % 90 === 0) orderFire(other.ship, foe.pos.x, foe.pos.y);
+    if (i % 90 === 0) orderFire(g, other.ship, foe.pos.x, foe.pos.y);
     if (Math.abs(secs - 10) < STEP / 2) damageShip(g, foe, 500, other);
     if (Math.abs(secs - 25) < STEP / 2) removePlayer(g, other);
     tick(g, { turn: i % 400 < 200 ? 0.5 : -0.5 }, STEP);
@@ -1786,7 +1786,7 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   ship.guns.mounts[rpgAt].gun = 'rpg';
   const off = (far: number) => [ship.pos.x - Math.sin(ship.heading) * far, ship.pos.y + Math.cos(ship.heading) * far] as const;
   const waiting = () => ship.guns.mounts.flatMap((m) => (m.fireIn >= 0 ? [m.gun] : [])).join(' ');
-  orderFire(ship, ...off(200));
+  orderFire(mixed, ship, ...off(200));
   const byGuns = waiting();
   applyCommand(mixed, mixed.local, { c: 'fire', x: off(100)[0], y: off(100)[1], type: 'rpg' });
   const byBoth = waiting();
@@ -1836,6 +1836,20 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('a player who starts at sea is in open water, with NPC ships close around', wet && close.length >= 4 && nearest > 60 && ships(g).length === before + 6, `all afloat: ${wet}; ${close.length} NPC ships within 200 m, the nearest ${nearest.toFixed(0)} m off; ${ships(g).length - before} ships added`);
 }
 
+/** Run a world for some seconds, and give each gun seen to fire in it, with when: seconds after the first tick. */
+function firings(g: ReturnType<typeof soloGame>, seconds: number) {
+  const out: (Extract<GameEvent, { type: 'fire' }> & { at: number })[] = [];
+  for (let n = 0; n < Math.round(seconds / STEP); n++) {
+    const before = g.events.length;
+    tick(g, { turn: 0 }, STEP);
+    for (const e of g.events.slice(before)) if (e.type === 'fire') out.push({ ...e, at: n * STEP });
+  }
+  return out;
+}
+
+/** Does each of these come this long after the one before, but for the tick or so that a moment is rounded to? */
+const even = (times: number[], gap: number) => times.length > 1 && times.every((at, n) => Math.abs(at - n * gap) < STEP * 1.5);
+
 // A battery is four cannons, two over two, that are one gun. A galleon's first to starboard is made one while this is checked, and put back after.
 {
   const mounts = KINDS.galleon.guns.mounts as Mount[];
@@ -1864,27 +1878,77 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
     const out = ship.heading + mount.face;
     const from = muzzle(ship, mount, ship.guns.mounts[i]);
     const aim = { x: from.x + Math.cos(out) * 150, y: from.y + Math.sin(out) * 150 };
-    const before = g.events.length;
-    const fired = orderFire(ship, aim.x, aim.y);
-    tick(g, { turn: 0 }, STEP);
+    const fired = orderFire(g, ship, aim.x, aim.y);
+    const seen = firings(g, RIPPLE + 0.1);
     const balls = [...each(g, 'pos', 'flight', 'cannonball')];
-    const where = balls.map((b) => `${(-(b.pos.x - from.x) * Math.sin(out) + (b.pos.y - from.y) * Math.cos(out)).toFixed(1)}/${b.flight.arc!.from.toFixed(1)}`);
-    const heard = g.events.slice(before).filter((e) => e.type === 'fire').length;
-    const loud = g.events.slice(before).filter((e) => e.type === 'fire' && !e.quiet).length;
+    const loud = seen.filter((e) => !e.quiet).length;
+    const times = seen.map((e) => e.at);
     const high = def(ship, 'hull').height;
-    const across = balls.map((b) => -(b.pos.x - from.x) * Math.sin(out) + (b.pos.y - from.y) * Math.cos(out));
-    const placed = [-1.1, 1.1, -1.1, 1.1].every((want, n) => Math.abs(across[n] - want) < 0.15) && [0, 0, 1.6, 1.6].every((down, n) => Math.abs(balls[n].flight.arc!.from - (high - down)) < 1e-9);
-    check('a battery fires four shots at once, two over two, each from a port of its own and each seen, and one heard for each two', fired && balls.length === 4 && placed && heard === 4 && loud === 2, `metres to the side of the middle, and up: ${where.join(', ')}; ${heard} seen and ${loud} heard`);
-    check('and then it is one gun to load', Math.abs(ship.guns.mounts[i].reload - row.reload) < 0.05 && !canFire(ship, aim.x, aim.y), `${ship.guns.mounts[i].reload.toFixed(2)} s to load`);
+    // Which port each came from: how far forward of the middle of the battery, and how far down from her upper deck.
+    const ports = seen.map((e, n) => `${((e.x - from.x) * Math.cos(ship.heading) + (e.y - from.y) * Math.sin(ship.heading)).toFixed(1)}/${(high - balls[n].flight.arc!.from).toFixed(1)}`);
+    const placed = balls.length === 4 && [...ports].sort().join() === ['1.1/0.0', '1.1/1.6', '-1.1/0.0', '-1.1/1.6'].sort().join();
+    check('a battery fires its four cannons one after another, each from a port of its own and each seen, and one heard for each two', fired && placed && loud === 2 && even(times, RIPPLE / 4), `at ${times.map((s) => s.toFixed(2)).join(', ')} s; metres forward of the middle, and down: ${ports.join(', ')}; ${loud} heard`);
+    check('and then it is one gun to load', row.reload - ship.guns.mounts[i].reload < 0.2 && ship.guns.mounts[i].toGo === undefined && !canFire(ship, aim.x, aim.y), `${ship.guns.mounts[i].reload.toFixed(2)} s to load`);
 
     wreckGun(ship.guns, i);
     ship.guns.mounts[i].reload = 0;
-    check('a battery that is broken fires none of its cannons', !orderFire(ship, aim.x, aim.y), '');
+    check('a battery that is broken fires none of its cannons', !orderFire(g, ship, aim.x, aim.y), '');
+    mendGun(ship.guns, i);
+    orderFire(g, ship, aim.x, aim.y);
+    const some = firings(g, RIPPLE / 2).length;
+    wreckGun(ship.guns, i);
+    const more = firings(g, 1).length;
+    check('and one broken while it is going off fires no more of them', some > 0 && some < 4 && more === 0 && ship.guns.mounts[i].toGo === undefined, `${some} before, ${more} after`);
   } finally {
     row.decks = 2;
     Object.assign(mount, asBuilt);
   }
   check('with the galleon given her cannon back, every kind is well formed', checkKinds().length === 0, checkKinds().join('; ') || 'nothing wrong');
+}
+
+// A broadside goes off one gun after another, evenly spaced and in no set order, by the same rule on every ship.
+{
+  const told: string[] = [];
+  let spaced = true;
+  let whole = true;
+  let mixed = true;
+  for (const [kind, shots] of [['sloop', 2], ['brig', 4], ['galleon', 7], ['galleass', 40]] as const) {
+    // The order they go in, over many broadsides: how far forward each shot comes from, in the order they are fired.
+    const orders = new Set<string>();
+    let firstForward = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const g = soloGame(seed, SPAWN, kind);
+      const ship = g.player;
+      g.ships = [ship];
+      const guns = def(ship, 'guns').mounts.filter((m) => sideOf(m) === 1).length;
+      orderFire(g, ship, ship.pos.x - Math.sin(ship.heading) * 100, ship.pos.y + Math.cos(ship.heading) * 100);
+      const seen = firings(g, 2.2);
+      const along = seen.map((e) => (e.x - ship.pos.x) * Math.cos(ship.heading) + (e.y - ship.pos.y) * Math.sin(ship.heading));
+      if (!even(seen.map((e) => e.at), (guns * RIPPLE) / shots)) spaced = false;
+      if (seen.length !== shots) whole = false;
+      orders.add(along.map((x) => x.toFixed(0)).join());
+      if (along[0] > along[along.length - 1]) firstForward++;
+    }
+    // Neither end is favoured: the first shot is forward of the last about half the time.
+    if (orders.size < 2 || firstForward < 8 || firstForward > 32) mixed = false;
+    told.push(`${kind}: ${orders.size} orders in 40, the first shot forward of the last in ${firstForward}`);
+  }
+  check('the guns of a broadside go off one after another, evenly, every one of them once, on every ship', spaced && whole, '');
+  check('and in an order drawn afresh each time, that favours neither end of her', mixed, told.join('; '));
+
+  // Ordered to fire to starboard, and then to port before the starboard guns are done.
+  const g = soloGame(1, SPAWN, 'galleon');
+  const ship = g.player;
+  g.ships = [ship];
+  const abeam = (side: number) => orderFire(g, ship, ship.pos.x - Math.sin(ship.heading) * 100 * side, ship.pos.y + Math.cos(ship.heading) * 100 * side);
+  abeam(1);
+  const first = firings(g, 0.5).length;
+  abeam(-1);
+  const seen = firings(g, 3);
+  // How squarely each shot goes out to starboard: 1 straight out, -1 straight out to port.
+  const out = seen.map((e) => Math.sin(e.dir - ship.heading));
+  const each7 = out.filter((d) => d > 0.9).length + first === 7 && out.filter((d) => d < -0.9).length === 7;
+  check('a side still going off finishes at its own aim when the other is ordered to fire', first > 0 && first < 7 && each7, `${first} to starboard before the second order, then ${out.filter((d) => d > 0.9).length} to starboard and ${out.filter((d) => d < -0.9).length} to port`);
 }
 
 // The galleass: the longest ship there is, with ten batteries a side.
@@ -1901,10 +1965,9 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   check('nothing passes between the circles of her hull', !gaps.length, `${gaps.length} gaps`);
   const hulk = shipAt(g, ship.pos.x + Math.cos(ship.heading + Math.PI / 2) * 100, ship.pos.y + Math.sin(ship.heading + Math.PI / 2) * 100, 'galleon', 99);
   hulk.heading = ship.heading;
-  const before = g.events.length;
-  orderFire(ship, hulk.pos.x, hulk.pos.y);
-  for (let n = 0; n < 1.5 / STEP; n++) tick(g, { turn: 0 }, STEP);
-  const fires = g.events.slice(before).filter((e) => e.type === 'fire');
+  orderFire(g, ship, hulk.pos.x, hulk.pos.y);
+  const fires = firings(g, 3);
+  check('her forty shot go off evenly over two seconds', even(fires.map((e) => e.at), RIPPLE / 4), `the last ${fires[fires.length - 1].at.toFixed(2)} s after the first`);
   check('her broadside is forty shot, hits what is abeam of her and never herself', fires.length === 40 && hulk.health.hp < KINDS.galleon.health.max && ship.health.hp === KINDS.galleass.health.max, `${fires.length} shot; the galleon has ${hulk.health.hp} of ${KINDS.galleon.health.max} left`);
 
   // Her bow battery, on a fresh ship with nothing ahead of her: five shot in a curve, from high up.
@@ -1912,13 +1975,13 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
   b.ships = [b.player];
   const bow = b.player;
   const [fx, fy] = [Math.cos(bow.heading), Math.sin(bow.heading)];
-  const start = b.events.length;
-  orderFire(bow, bow.pos.x + fx * 180, bow.pos.y + fy * 180);
-  tick(b, { turn: 0 }, STEP);
-  const balls = [...each(b, 'pos', 'flight', 'cannonball')].map((e) => ({ along: (e.pos.x - bow.pos.x) * fx + (e.pos.y - bow.pos.y) * fy, aside: -(e.pos.x - bow.pos.x) * fy + (e.pos.y - bow.pos.y) * fx, from: e.flight.arc!.from }));
+  orderFire(b, bow, bow.pos.x + fx * 180, bow.pos.y + fy * 180);
+  const seen = firings(b, RIPPLE + 0.1);
+  const from = [...each(b, 'pos', 'flight', 'cannonball')].map((e) => e.flight.arc!.from);
+  const balls = seen.map((e, n) => ({ along: (e.x - bow.pos.x) * fx + (e.y - bow.pos.y) * fy, aside: -(e.x - bow.pos.x) * fy + (e.y - bow.pos.y) * fx, from: from[n] }));
+  balls.sort((one, other) => one.aside - other.aside);
   const curved = balls.length === 5 && [-5.2, -2.6, 0, 2.6, 5.2].every((want, n) => Math.abs(balls[n].aside - want) < 0.2) && balls[2].along - balls[0].along > 2 && balls[2].along - balls[4].along > 2;
-  const seen = b.events.slice(start).filter((e) => e.type === 'fire');
-  check('ordered to fire ahead, only her bow battery does: five shot from round her bow, higher than her side', curved && balls.every((s) => Math.abs(s.from - 6.8) < 1e-9) && seen.length === 5 && seen.every((e) => e.type === 'fire' && e.z === 6.8) && bow.guns.mounts.every((m, n) => (n === 20) === m.reload > 0), balls.map((s) => `${s.along.toFixed(1)} m ahead, ${s.aside.toFixed(1)} aside`).join('; '));
+  check('ordered to fire ahead, only her bow battery does: five shot from round her bow, higher than her side', curved && balls.every((s) => Math.abs(s.from - 6.8) < 1e-9) && seen.length === 5 && seen.every((e) => e.z === 6.8) && bow.guns.mounts.every((m, n) => (n === 20) === m.reload > 0), balls.map((s) => `${s.along.toFixed(1)} m ahead, ${s.aside.toFixed(1)} aside`).join('; '));
   const me = b.local;
   for (const id of ['battery', 'bow-battery'] as const) putIn(me.inventory, 'gun', id);
   const swaps = [fitBlock(bow, 20, 'battery', me), fitBlock(bow, 0, 'bow-battery', me)];

@@ -22,7 +22,7 @@ import type { Sails } from '../sim/components/sails.ts';
  * A server turns away a client with another number than its own. Raise it when a message changes, and
  * when a kind, a gun or a part is added or taken away: a server that is older would refuse it without a word.
  */
-export const PROTOCOL_VERSION = 37;
+export const PROTOCOL_VERSION = 38;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -157,7 +157,8 @@ function clocks<K extends Component>(e: Entity, k: K, up: (v: number) => number,
   const redone = (): Partial<Pick<Entity, Component>> => {
     if (k === 'health' && e.health) return { health: { ...e.health, sinceHurt: up(e.health.sinceHurt) } };
     if (k === 'flight' && e.flight) return { flight: { ...e.flight, age: up(e.flight.age) } };
-    if (k === 'guns' && e.guns) return { guns: { ...e.guns, mounts: e.guns.mounts.map((g) => ({ ...g, reload: down(g.reload), fireIn: down(g.fireIn) })) } };
+    // Where a gun is to fire, and the turns of a battery's cannons, are for the server alone.
+    if (k === 'guns' && e.guns) return { guns: { ...e.guns, mounts: e.guns.mounts.map(({ toGo: _, aim: __, ...g }) => ({ ...g, reload: down(g.reload), fireIn: down(g.fireIn) })) } };
     // Afloat, she is not counting.
     if (k === 'hull' && e.hull) return { hull: { ...e.hull, sinking: e.hull.sinking === 0 ? 0 : up(e.hull.sinking) } };
     return e;

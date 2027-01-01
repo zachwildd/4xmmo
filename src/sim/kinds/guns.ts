@@ -61,7 +61,7 @@ export interface GunDef {
   size: GunSize;
   /** How long it is, in metres from the place it turns about on its mount to its muzzle. */
   length: number;
-  /** How many barrels it has, all fired at once, side by side: one shot from each, and one loading for the lot. 1 where left out. */
+  /** How many barrels it has, side by side: one shot from each, and one loading for the lot. They fire all at once, but for a battery's, which go off one after another. 1 where left out. */
   barrels?: number;
   /** How far apart they are, in metres from the middle of one to the middle of the next. Close together where left out, as in a twin turret. */
   gap?: number;
