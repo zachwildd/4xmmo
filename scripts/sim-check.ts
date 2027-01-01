@@ -2038,18 +2038,20 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
 }
 
 {
-  // A start at sea: afloat at her helm in open water, with NPC ships close around.
+  // A start at sea: afloat in open water, commanding, with NPC ships close around.
   const g = createWorld(7);
   const before = ships(g).length;
   const p = addPlayer(g, 'Afloat', 'sloop');
+  const first = p.ship;
   startAtSea(g, p);
+  check('a player who starts at sea is at no helm', p.ship === null, '');
   const npcs = ships(g).filter((s) => s.owner === undefined);
-  const close = npcs.filter((s) => Math.hypot(s.pos.x - p.ship.pos.x, s.pos.y - p.ship.pos.y) < 200);
-  const nearest = Math.min(...close.map((s) => Math.hypot(s.pos.x - p.ship.pos.x, s.pos.y - p.ship.pos.y)));
-  const wet = !onLand(p.ship.pos.x, p.ship.pos.y) && close.every((s) => !onLand(s.pos.x, s.pos.y));
+  const close = npcs.filter((s) => Math.hypot(s.pos.x - first.pos.x, s.pos.y - first.pos.y) < 200);
+  const nearest = Math.min(...close.map((s) => Math.hypot(s.pos.x - first.pos.x, s.pos.y - first.pos.y)));
+  const wet = !onLand(first.pos.x, first.pos.y) && close.every((s) => !onLand(s.pos.x, s.pos.y));
   const mine = fleet(g, p);
   const clear = mine.every((a) => mine.every((b) => a === b || Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y) > 40));
-  check('they have two brigs of their own with them, on either side', mine.length === 3 && mine[0] === p.ship && mine.filter((s) => s.kind === 'brig').length === 2 && clear && mine.every((s) => !onLand(s.pos.x, s.pos.y)), mine.map((s) => `${s.kind} ${Math.hypot(s.pos.x - p.ship.pos.x, s.pos.y - p.ship.pos.y).toFixed(0)} m off`).join(', '));
+  check('they have two brigs of their own with them, on either side', mine.length === 3 && mine[0] === first && mine.filter((s) => s.kind === 'brig').length === 2 && clear && mine.every((s) => !onLand(s.pos.x, s.pos.y)), mine.map((s) => `${s.kind} ${Math.hypot(s.pos.x - first.pos.x, s.pos.y - first.pos.y).toFixed(0)} m off`).join(', '));
   check('a player who starts at sea is in open water, with NPC ships close around', wet && close.length >= 4 && nearest > 60 && ships(g).length === before + 8, `all afloat: ${wet}; ${close.length} NPC ships within 200 m, the nearest ${nearest.toFixed(0)} m off; ${ships(g).length - before} ships added`);
 }
 

@@ -1,5 +1,5 @@
 import { Sound } from './audio/sound.ts';
-import { debugJoin, debugStart } from './debug.ts';
+import { debugJoin, debugRefit, debugStart } from './debug.ts';
 import { listen } from './events.ts';
 import type { Press } from './events.ts';
 import type { Output } from './outputs.ts';
@@ -78,6 +78,7 @@ function frame(now: number): void {
   state ??= debugJoin(defaults(world, connection.you, viewport, now, sound.muted), params);
   const { state: next, outputs } = update(state, input);
   state = next;
+  queue.push(...debugRefit(state, params));
 
   // Out: the only place anything is sent, played or drawn.
   for (const output of outputs) run(output);

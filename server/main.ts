@@ -86,9 +86,9 @@ const PLAYTEST_GOLD = 1_000_000;
 /**
  * `onCrash` is what to do once the rules have failed and the players have been saved:
  * by default, stop the process so that whatever runs the server can start it again.
- * `playtest` is for trying things out: everyone who joins starts afresh in a sloop with
- * `PLAYTEST_GOLD`, at sea with more ships of their own and NPC ships around them (see `startAtSea`), whatever was saved for them, and what was saved is
- * written over as they play.
+ * `playtest` is for trying things out: everyone who joins starts afresh, whatever was saved for
+ * them, and what was saved is written over as they play. They start at sea, commanding a few ships
+ * from above with NPC ships around them (see `startAtSea`), and each ship carries `PLAYTEST_GOLD`.
  */
 export async function startServer(port: number, store: Store, onCrash: () => void = () => process.exit(1), playtest = false): Promise<Server> {
   const wrong = checkKinds();

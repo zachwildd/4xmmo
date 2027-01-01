@@ -207,7 +207,7 @@ export function addShip(game: Game, who: Player, kind: KindId): Ship {
   return ship;
 }
 
-/** The ships a player who starts at sea has with them besides the one they are sailing, and how far off to either side of her each lies, in metres. */
+/** The ships a player who starts at sea has with them besides the one they join in, and how far off to either side of her each lies, in metres. */
 const START_WITH: KindId[] = ['brig', 'brig'];
 const START_ABREAST = 45;
 /** How many NPC ships ring a player who starts at sea, and how far off the nearest and the furthest lie. */
@@ -215,7 +215,7 @@ const START_NPCS = 5;
 const START_RING_MIN = 90;
 const START_RING_SPREAD = 80;
 
-/** A player who has just joined starts in open water instead of at anchor at home, with more ships of their own on either side and a ring of NPC ships close around them. */
+/** A player who has just joined starts in open water instead of at anchor at home, with more ships of their own on either side and a ring of NPC ships close around them. They are at no helm: they start by commanding. */
 export function startAtSea(game: Game, who: Player & { ship: Ship }): void {
   const ship = who.ship;
   const at = openWaterNearHome(game);
@@ -237,6 +237,7 @@ export function startAtSea(game: Game, who: Player & { ship: Ship }): void {
     // One that would lie on land is put in open water instead.
     spawnEnemy(game, undefined, nearLand(x, y, 35) ? undefined : { x, y });
   }
+  takeHelm(who, null);
 }
 
 /** Someone leaves, and all their ships go with them. */
