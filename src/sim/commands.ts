@@ -4,6 +4,8 @@ import { buyBlock } from './components/hull.ts';
 import type { Ship } from './components/hull.ts';
 import { GUNS } from './kinds/guns.ts';
 import type { GunId } from './kinds/guns.ts';
+import { giveOrder, readOrder, unitsOf } from './components/orders.ts';
+import type { Order } from './components/orders.ts';
 import { fitPart, orderSail, partBlock } from './components/sails.ts';
 import { partDef } from './kinds/parts.ts';
 import type { PartSlot } from './kinds/parts.ts';
@@ -24,6 +26,8 @@ export type Command =
   | { c: 'sail'; d: 1 | -1 }
   /** Fire at a point in the world with whatever can bear on it: her guns, or the lot that `type` names. */
   | { c: 'fire'; x: number; y: number; type?: Lot }
+  /** Give units of yours an order, by their ids: after those each has, or in place of them. */
+  | { c: 'order'; units: number[]; order: Order; queue?: boolean }
   /** Buy so many of an item for its price in gold. They go into your inventory. */
   | { c: 'buy'; sort: ItemSort; item: string; n: number }
   /** Stand a gun from your inventory on one of the mounts of a ship of yours. The one there goes back into it, unless it is broken. `mount` is its place in her kind's list of mounts. */
@@ -36,6 +40,9 @@ export type Command =
   | { c: 'teleport'; x: number; y: number };
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** The most units one command may be for. */
+const MAX_UNITS = 200;
 
 /**
  * A command has arrived from a player. It waits here until the next step of the world,
@@ -73,6 +80,12 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
       // Anything but the name of another lot is taken as her guns, as a command with no type is.
       if (afloat && num(cmd.x) && num(cmd.y)) orderFire(game, ship, cmd.x, cmd.y, cmd.type === 'tube' || cmd.type === 'rpg' ? cmd.type : 'gun');
       return;
+    case 'order': {
+      const order = readOrder(cmd.order);
+      if (!order || !Array.isArray(cmd.units) || cmd.units.length > MAX_UNITS) return;
+      giveOrder(game, unitsOf(game, who, cmd.units.filter(num)), order, cmd.queue === true);
+      return;
+    }
     case 'buy': {
       if (buyItemBlock(cmd.sort, cmd.item, cmd.n, who) !== '') return;
       const [sort, item, n] = [cmd.sort as ItemSort, cmd.item as string, cmd.n as number];

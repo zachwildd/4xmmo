@@ -44,6 +44,7 @@ src/sim/        the rules of the world; shared by client and server; no DOM, no 
   inventory.ts  the guns and parts a player owns that are not fitted to a ship
   chunks.ts     putting trees and rocks into the world, a square of it at a time
   components/   one file per component: its numbers, its state, its system, its questions
+  orders/       one file per sort of order: whether it may be given, and how it is carried out
 src/net/        wire format and the client's connection
 server/         the game server and its store
 src/render/     what is on the screen over the world
@@ -99,10 +100,10 @@ An entity component system, written by hand. `docs/ecs-plan.md` has the reasonin
 1. **An entity** is a plain object in `world.entities` with an id, a kind, and whichever components that sort of thing has. Ships, trees, rocks and projectiles are all entities.
 2. **A kind** is a row of data in `src/sim/kinds/`: which components that sort of thing has, and their numbers. A new kind is a new row. It should need no change to a system.
 3. **A component** is one file in `src/sim/components/`. It holds the numbers a kind gives it (`HullDef`), the state an entity holds for it (`Hull`), the system that steps it (`stepSinking`), and the questions asked of it (`pointInHull`).
-4. **A component's state is assigned only in its own file.** Other code calls a function there: `hurt(health, 8)`, `place(pos, x, y)`, `orderSail(sails, 2)`. The one exception is `intent`: whatever decides for an entity (`stepPilots`, `stepPatrols`) writes its fields directly.
+4. **A component's state is assigned only in its own file.** Other code calls a function there: `hurt(health, 8)`, `place(pos, x, y)`, `orderSail(sails, 2)`. The one exception is `intent`: whatever decides for an entity (`stepPilots`, `stepOrders`, `stepPatrols`) writes its fields directly.
 5. **A system** is a function named `step…` that goes through the entities with the components it works on, found with `each(world, 'pos', 'motion')`.
 6. **The tick is one literal list** of systems in `stepGame`. A new system is a new line, and its place in the list says what has already happened when it runs.
-7. **Intent separates deciding from acting.** `stepPilots` and `stepPatrols` write each entity's `intent`; the systems that move and fight read it and do not know who wrote it.
+7. **Intent separates deciding from acting.** `stepPilots`, `stepOrders` and `stepPatrols` write each entity's `intent`; the systems that move and fight read it and do not know who wrote it.
 8. **A player changes the world only through `applyCommand`**, which checks everything it is handed. Commands wait in a queue and are carried out at the start of the next tick.
 
 Supporting conventions:
@@ -111,6 +112,7 @@ Supporting conventions:
 - `World` is what a client may be shown. `Game` is the world and what only the server needs to step it.
 - What a client is told is decided in `src/net/wire.ts`, a component at a time: a new component goes in `PUBLIC` if everyone may be shown it, and otherwise is never sent. Only what has changed is sent (`src/net/changes.ts`), so anything in a component that counts seconds goes in `clocks` as well, or it will be sent every time.
 - A new component also gets a field on `Entity` and on `KindDef`, and a line in `checkKinds` for anything the compiler cannot check.
+- A new sort of order is a file in `src/sim/orders/`, a line in `ORDERS` (`components/orders.ts`), and its name in `orders` in the row of each kind that takes it. An order decides as a patrol does, by writing the unit's `intent` and how much sail she is to carry.
 - A named sort of entity is a type beside its main component: `Ship` in `hull.ts`.
 - `Player` is not an entity. It holds who someone is, their held controls, their gold and which ship is theirs. They are always at the helm of `ship`. Every ship of theirs in the world, that one among them, has their id as its `owner`, and `fleet` finds them; their shot passes through each other. The other ships they own are in `laidUp`, which are not in `world.entities`: nothing steps them, and only their owner is told of them. The guns and parts they own that are not fitted to a ship are in `inventory`: the `buy` command puts them there, and `fit` moves them between it and a ship.
 - A save holds its own plain forms (`server/store.ts`). Only today's form is read: `readPlayer` takes a save in any other form as no save. Only players are saved; the world is made afresh each time the server starts. This is a local build, so a change to the form may lose what was saved.
@@ -137,6 +139,8 @@ These words are used with their usual meaning, and each has exactly one meaning 
 | **Tick** | One advance of the world by the server. | `stepGame` |
 | **Intent** | What an entity is trying to do this tick: where to steer, what to shoot at. | `entity.intent` |
 | **Spot** | Something on a ship that can be broken: a mast, a gun, a funnel, her rudder. A kind has a list of them; a ship holds what has been done to each. | `spotsOf`, `entity.breakage`, `src/sim/components/breakage.ts` |
+| **Unit** | An entity that can be given orders. | `Unit`, `src/sim/components/orders.ts` |
+| **Order** | One thing a player has told a unit to do. It keeps a list of them and works through it. | `entity.orders`, `ORDERS`, `src/sim/orders/` |
 | **Command** | What a client sends the server. | `Command`, `applyCommand` |
 | **Store** | Where the server saves what must outlive a restart. | `server/store.ts` |
 | **World** | What a client may be shown: the entities, the players. | `World` |

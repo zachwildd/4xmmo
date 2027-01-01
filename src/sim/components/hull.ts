@@ -100,6 +100,7 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
     guns: loaded(d.guns!),
     breakage: unbroken(kind),
     intent: idle(),
+    ...(d.orders ? { orders: [] } : {}),
   }) as Ship;
 }
 

@@ -1,3 +1,4 @@
+import type { OrderSort } from '../components/orders.ts';
 import type { KindDef } from '../kinds.ts';
 import { broadside, GUNS } from './guns.ts';
 
@@ -16,11 +17,15 @@ const REAVER_BASTIONS = [
 /** Where the Galleass's batteries are: how far forward of midships the middle of each is, and half her breadth there, which is where its muzzles are. */
 const GALLEASS_BATTERIES = [[21, 6.9], [16.6, 7.24], [12.2, 7.37], [7.8, 7.5], [3.4, 7.5], [-1, 7.49], [-5.4, 7.43], [-9.8, 7.27], [-14.2, 6.98], [-18.6, 6.5]];
 
+/** What any ship can be told to do. */
+const SHIP_ORDERS: OrderSort[] = ['move'];
+
 export const SHIPS = {
   /** Small, quick and nimble, but fragile. Runs when you get close. */
   sloop: {
     name: 'Sloop',
     family: 'ship',
+    orders: SHIP_ORDERS,
     hull: { length: 20, beam: 6, height: 3, price: 300 },
     sails: { speed: 1.25, accel: 1.4, turn: 1.5, masts: [{ x: 1.5, yard: 6 }] },
     health: { max: 50 },
@@ -31,6 +36,7 @@ export const SHIPS = {
   cutter: {
     name: 'Cutter',
     family: 'ship',
+    orders: SHIP_ORDERS,
     hull: { length: 20, beam: 6, height: 3 },
     sails: { speed: 1.25, accel: 1.4, turn: 1.5, masts: [{ x: 1.5, yard: 6 }] },
     health: { max: 50 },
@@ -40,6 +46,7 @@ export const SHIPS = {
   brig: {
     name: 'Brig',
     family: 'ship',
+    orders: SHIP_ORDERS,
     hull: { length: 28, beam: 8, height: 3.6, price: 600 },
     sails: {
       speed: 1,
@@ -58,6 +65,7 @@ export const SHIPS = {
   galleon: {
     name: 'Galleon',
     family: 'ship',
+    orders: SHIP_ORDERS,
     hull: { length: 42, beam: 12, height: 4.6, price: 1500 },
     sails: {
       speed: 0.7,
@@ -77,6 +85,7 @@ export const SHIPS = {
   reaver: {
     name: 'Reaver',
     family: 'ship',
+    orders: SHIP_ORDERS,
     hull: {
       length: 30,
       beam: 7.4,
@@ -119,6 +128,7 @@ export const SHIPS = {
   galleass: {
     name: 'Galleass',
     family: 'ship',
+    orders: SHIP_ORDERS,
     hull: {
       length: 68,
       beam: 15,
@@ -158,6 +168,7 @@ export const SHIPS = {
   destroyer: {
     name: 'Destroyer',
     family: 'ship',
+    orders: SHIP_ORDERS,
     hull: {
       length: 56,
       beam: 7,

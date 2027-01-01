@@ -1513,6 +1513,58 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('all the ships of a player who leaves go with them', had === 2 && fleet(g, g.local).length === 0, `${had} ships, then ${fleet(g, g.local).length}`);
 }
 
+// --- Orders ----------------------------------------------------------------------------
+{
+  const g = soloGame(1, SPAWN);
+  const me = g.local;
+  const mine = [0, 1, 2].map((i) => {
+    const s = addShip(g, me, i ? 'brig' : 'sloop');
+    place(s.pos, SPAWN.x + (i - 1) * 60, SPAWN.y + 150);
+    return s;
+  });
+  const [lead] = mine;
+  g.ships = [g.player, ...mine];
+  const other = addPlayer(g, 'Other');
+  const a = { x: SPAWN.x + 30, y: SPAWN.y - 120 };
+  const b = { x: SPAWN.x + 200, y: SPAWN.y - 120 };
+  const order = (units: unknown, what: unknown, queue = false, who: Player = me) => applyCommand(g, who, { c: 'order', units, order: what, queue });
+  const count = () => mine.reduce((n, s) => n + s.orders!.length, 0) + g.player.orders!.length + other.ship.orders!.length;
+
+  order([lead.id], { do: 'move', ...a }, false, other);
+  order([other.ship.id, g.player.id, 999999], { do: 'move', ...a });
+  const notTheirs = count();
+  order([lead.id], { do: 'move', ...HOME.middle });
+  for (const bad of [null, 7, 'move', {}, { do: 'dance' }, { do: 'toString' }, { do: 'move' }, { do: 'move', x: NaN, y: 0 }]) order([lead.id], bad);
+  for (const bad of [null, 'all', lead.id, [String(lead.id)], Array(5000).fill(lead.id)]) order(bad, { do: 'move', ...a });
+  check('only her owner can order a ship, not while at her helm, and only to open water', notTheirs === 0 && count() === 0, `orders taken of somebody else's, of the one being sailed, or of none: ${notTheirs}; to the middle of the island, or not well formed: ${count() - notTheirs}`);
+
+  order([lead.id, lead.id], { do: 'move', ...a });
+  order([lead.id], { do: 'move', ...b }, true);
+  const given = lead.orders!.length;
+  const off = (s: Ship, p: { x: number; y: number }) => Math.hypot(s.pos.x - p.x, s.pos.y - p.y);
+  let passed = Infinity;
+  for (let i = 0; i < 120 / STEP && lead.orders!.length; i++) { tick(g, { turn: 0 }, STEP); passed = Math.min(passed, off(lead, a)); }
+  for (let i = 0; i < 10 / STEP; i++) tick(g, { turn: 0 }, STEP);
+  check('a ship under orders goes to each point in turn and stops at the last', given === 2 && passed < 26 && off(lead, b) < 40 && speed(lead.motion) < 0.1, `given ${given}; passed ${passed.toFixed(0)} m from the first, stopped ${off(lead, b).toFixed(0)} m from the second`);
+
+  // Three sent to one point line up across the way they go, and none is shoved aside by another.
+  const far = { x: SPAWN.x, y: SPAWN.y - 300 };
+  order(mine.map((s) => s.id), { do: 'move', ...far });
+  const places = mine.map((s) => s.orders![0]);
+  for (let i = 0; i < 180 / STEP && mine.some((s) => s.orders!.length); i++) tick(g, { turn: 0 }, STEP);
+  const there = mine.every((s, i) => off(s, places[i]) < 40);
+  const apart = Math.min(off(mine[0], mine[1].pos), off(mine[1], mine[2].pos), off(mine[0], mine[2].pos));
+  check('several ships sent to one point come to lie side by side there', there && mine.every((s) => !s.orders!.length) && apart > 25, `all at their places: ${there}; the nearest two ${apart.toFixed(0)} m apart`);
+
+  // A new order takes the place of the old, and going down ends them all.
+  order([lead.id], { do: 'move', ...a });
+  order([lead.id], { do: 'move', ...b });
+  const replaced = lead.orders!.length === 1 && lead.orders![0].x === b.x;
+  damageShip(g, lead, 1000, null);
+  tick(g, { turn: 0 }, STEP);
+  check('a new order takes the place of the old one, and a ship going down has none', replaced && lead.orders!.length === 0, `replaced: ${replaced}; sinking: ${lead.orders!.length}`);
+}
+
 // --- Kinds -------------------------------------------------------------------------
 check('every kind is well formed', checkKinds().length === 0, checkKinds().join('; ') || 'nothing wrong');
 

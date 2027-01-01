@@ -3,6 +3,7 @@ import type { FootprintDef } from './components/footprint.ts';
 import type { GunsDef, MountType } from './components/guns.ts';
 import type { HullDef } from './components/hull.ts';
 import type { HealthDef } from './components/health.ts';
+import type { OrderSort } from './components/orders.ts';
 import type { PatrolDef } from './components/patrol.ts';
 import type { SailsDef } from './components/sails.ts';
 import type { BreakageDef } from './components/breakage.ts';
@@ -36,6 +37,8 @@ export interface KindDef {
   guns?: GunsDef;
   health?: HealthDef;
   hull?: HullDef;
+  /** The sorts of order it takes. One with none cannot be told to do anything. */
+  orders?: OrderSort[];
   patrol?: PatrolDef;
   sails?: SailsDef;
   torpedo?: TorpedoDef;
@@ -118,6 +121,7 @@ export function checkKinds(): string[] {
         if (![m.x, m.y, m.face].every(Number.isFinite) || !(m.arc > 0 && m.arc <= Math.PI)) say('every mount needs a place, a way it faces, and an arc of more than 0 and at most half a turn');
       }
     }
+    if (kind.orders?.includes('move') && !kind.sails) say('takes a move order, but has nothing to move it');
     if (kind.patrol) {
       if (!kind.sails || !kind.health) say('a ship that patrols needs sails and health');
       if (!(kind.patrol.weight > 0)) say('patrol.weight must be more than 0');

@@ -12,6 +12,7 @@ import { face } from './components/heading.ts';
 import { mend } from './components/health.ts';
 import { createShip, raise, rebuild, separateShips, ships, SINK_TIME, stepGrounding, stepSinking } from './components/hull.ts';
 import { clearIntents, stepPilots } from './components/intent.ts';
+import { stepOrders } from './components/orders.ts';
 import type { Ship } from './components/hull.ts';
 import { stepChunks } from './chunks.ts';
 import { stepFootprints } from './components/footprint.ts';
@@ -131,6 +132,11 @@ export function ownerOf(world: World, ship: Ship): Player | null {
 /** Every ship of this player's in the world, the one they are sailing among them, oldest first. */
 export function fleet(world: World, who: Player): Ship[] {
   return ships(world).filter((s) => s.owner === who.id);
+}
+
+/** Is whoever owns this at its helm? Then it does as they steer, and takes no orders. */
+export function atHelm(world: World, e: Entity): boolean {
+  return e.owner !== undefined && playerById(world, e.owner)?.ship === e;
 }
 
 /** How far apart ships lie at anchor at home, in metres, and how far out from the middle of a row each place in it is, the nearest first. */
@@ -279,6 +285,7 @@ export function stepGame(game: Game, dt: number): void {
   // Decide: everything that acts is given its intent, by whoever is in charge of it.
   clearIntents(game);
   stepPilots(game);
+  stepOrders(game, dt);
   stepPatrols(game, dt);
 
   // Act.

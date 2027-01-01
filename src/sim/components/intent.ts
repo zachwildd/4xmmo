@@ -2,7 +2,7 @@ import { each } from '../entities.ts';
 import type { Game } from '../game.ts';
 
 // Intent: what a ship is trying to do this tick. Whoever is in charge of her writes it: a
-// player's held controls, or a patrol. The systems that sail her and turn her guns read it, and
+// player's held controls, her orders, or a patrol. The systems that sail her and turn her guns read it, and
 // do not care who wrote it. It is the server's own, and is never sent.
 
 export interface Intent {
