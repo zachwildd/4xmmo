@@ -6,7 +6,7 @@ import { clamp, TAU, wrapAngle } from '../math.ts';
 import { face } from './heading.ts';
 import { createShip, ships } from './hull.ts';
 import type { Ship } from './hull.ts';
-import { fill, orderSail, SAIL_NOTCHES } from './sails.ts';
+import { fill, setSail, SAIL_NOTCHES } from './sails.ts';
 
 // Patrol: how a ship sails when nobody owns her and she sails herself. She holds a course
 // for a while, dodges islands, and never strays far from the players. Her kind picks the
@@ -81,7 +81,7 @@ function patrolTurn(game: Game, ship: Ship, patrol: Patrol, owned: Ship[], dt: n
   }
 
   const fleeing = behaviour === 'flee' && range < FLEE_RANGE && near.hull.sinking === 0;
-  orderSail(ship.sails, fleeing ? SAIL_NOTCHES : SAIL_NOTCHES - 1);
+  setSail(ship.sails, fleeing ? SAIL_NOTCHES : SAIL_NOTCHES - 1);
   if (fleeing) {
     patrol.course = Math.atan2(-dy, -dx);
     patrol.timer = Math.max(patrol.timer, 8);

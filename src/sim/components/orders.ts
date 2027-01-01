@@ -5,7 +5,7 @@ import type { Game, Player, World } from '../game.ts';
 import { def } from '../kinds.ts';
 import { move } from '../orders/move.ts';
 import type { MoveOrder } from '../orders/move.ts';
-import { orderSail } from './sails.ts';
+import { setSail } from './sails.ts';
 
 // Orders: what a player has told a unit to do, the current order first. A unit is any entity
 // that can be told: it works through its orders one at a time, and when there are none it stops
@@ -84,7 +84,7 @@ export function giveOrder(world: World, units: Unit[], order: Order, after: bool
 /** Forget every order it has, and stop. */
 export function standDown(unit: Entity): void {
   if (unit.orders?.length) unit.orders = [];
-  if (unit.sails) orderSail(unit.sails, 0);
+  if (unit.sails) setSail(unit.sails, 0);
 }
 
 /** Every unit under orders works at the first of them, and goes on to the next when that is done. After the last it stops. */

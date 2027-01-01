@@ -42,7 +42,7 @@ const refitLayer: Layer = {
   click: (s) => step(s),
 };
 
-/** Order one notch more sail, or one less. The sails are heard only if there is a notch to go. */
+/** Carry one notch more sail, or one less. The sails are heard only if there is a notch to go. */
 function sail(s: State, d: 1 | -1): Step {
   const { notch } = s.me.ship!.sails;
   const heard: Output[] = (d === 1 ? notch < SAIL_NOTCHES : notch > 0) ? [{ play: 'sail' }] : [];

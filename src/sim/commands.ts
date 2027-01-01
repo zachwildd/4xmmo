@@ -1,4 +1,4 @@
-import { fit, fitBlock, orderFire } from './components/guns.ts';
+import { fit, fitBlock, fireAt } from './components/guns.ts';
 import type { Lot } from './components/guns.ts';
 import { buyBlock } from './components/hull.ts';
 import type { Ship } from './components/hull.ts';
@@ -6,7 +6,7 @@ import { GUNS } from './kinds/guns.ts';
 import type { GunId } from './kinds/guns.ts';
 import { giveOrder, readOrder, unitsOf } from './components/orders.ts';
 import type { Order } from './components/orders.ts';
-import { fitPart, orderSail, partBlock } from './components/sails.ts';
+import { fitPart, setSail, partBlock } from './components/sails.ts';
 import { partDef } from './kinds/parts.ts';
 import type { PartSlot } from './kinds/parts.ts';
 import { byId } from './entities.ts';
@@ -75,12 +75,12 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
   switch (cmd.c) {
     case 'sail':
       if (!afloat) return;
-      if (cmd.d === 1) orderSail(ship.sails, ship.sails.notch + 1);
-      if (cmd.d === -1) orderSail(ship.sails, ship.sails.notch - 1);
+      if (cmd.d === 1) setSail(ship.sails, ship.sails.notch + 1);
+      if (cmd.d === -1) setSail(ship.sails, ship.sails.notch - 1);
       return;
     case 'fire':
       // Anything but the name of another lot is taken as her guns, as a command with no type is.
-      if (afloat && num(cmd.x) && num(cmd.y)) orderFire(game, ship, cmd.x, cmd.y, cmd.type === 'tube' || cmd.type === 'rpg' ? cmd.type : 'gun');
+      if (afloat && num(cmd.x) && num(cmd.y)) fireAt(game, ship, cmd.x, cmd.y, cmd.type === 'tube' || cmd.type === 'rpg' ? cmd.type : 'gun');
       return;
     case 'helm': {
       const to = num(cmd.ship) ? byId(game, cmd.ship) : null;

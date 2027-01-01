@@ -42,7 +42,7 @@
 .strip .hull.low i { background: var(--bad); }
 .strip .sails { display: flex; gap: 4px; }
 .strip .sail { width: 9px; height: 18px; border-radius: 2px; box-sizing: border-box; border: 1.5px solid transparent; background: var(--empty); display: flex; align-items: flex-end; }
-.strip .sail.ordered { border-color: var(--text); }
+.strip .sail.wanted { border-color: var(--text); }
 .strip .sail i { display: block; width: 100%; background: var(--text); }
 .strip .aground { color: var(--bad); }
 

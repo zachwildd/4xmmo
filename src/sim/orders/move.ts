@@ -1,7 +1,7 @@
 import type { OrderRule, Unit } from '../components/orders.ts';
 import type { Ship } from '../components/hull.ts';
 import { avoidLand } from '../components/patrol.ts';
-import { orderSail, SAIL_NOTCHES } from '../components/sails.ts';
+import { setSail, SAIL_NOTCHES } from '../components/sails.ts';
 import { nearLand } from '../islands.ts';
 import { kindDef } from '../kinds.ts';
 import { clamp, wrapAngle } from '../math.ts';
@@ -45,7 +45,7 @@ function sailTo(ship: Unit & Ship, x: number, y: number): boolean {
   const dy = y - ship.pos.y;
   const off = Math.hypot(dx, dy);
   if (off < ARRIVE) return true;
-  orderSail(ship.sails, off < SLOW ? 1 : SAIL_NOTCHES);
+  setSail(ship.sails, off < SLOW ? 1 : SAIL_NOTCHES);
   // Land ahead is only in the way if it is nearer than where she is going.
   ship.intent.turn = avoidLand(ship, off) || clamp(wrapAngle(Math.atan2(dy, dx) - ship.heading) * 2, -1, 1);
   return false;

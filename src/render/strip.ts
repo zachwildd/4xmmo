@@ -31,7 +31,7 @@ export function stripFor(s: State): string {
   const guns = others.length ? slot(s, 'gun', '1 ') + others.map((lot) => slot(s, lot, '2 ')).join('') : slot(s, 'gun', '');
   const left = ship.health.hp / def(ship, 'health').max;
   const sails = Array.from({ length: SAIL_NOTCHES }, (_, i) =>
-    `<span class="sail${i < ship.sails.notch ? ' ordered' : ''}"><i style="height:${percent(ship.sails.set * SAIL_NOTCHES - i)}"></i></span>`);
+    `<span class="sail${i < ship.sails.notch ? ' wanted' : ''}"><i style="height:${percent(ship.sails.set * SAIL_NOTCHES - i)}"></i></span>`);
   return (
     `<div class="guns">${guns}</div>` +
     `<div class="ship">${ship.hull.aground ? '<span class="aground">Aground</span>' : ''}` +

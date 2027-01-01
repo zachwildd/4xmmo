@@ -45,9 +45,9 @@ export interface Fitted {
 export interface Sails {
   /** Where the rudder is, -1 (port) .. 1 (starboard). */
   rudder: number;
-  /** How much sail has been ordered, 0..SAIL_NOTCHES. */
+  /** How much sail she is to carry, 0..SAIL_NOTCHES. */
   notch: number;
-  /** How much sail is set right now, 0..1. It lags behind the order. */
+  /** How much sail is set right now, 0..1. It lags behind `notch`. */
   set: number;
   /** How fast she is turning, in radians a second. */
   turning: number;
@@ -96,7 +96,7 @@ export function topSpeed(ship: Ship, set = 1): number {
   return TOP_SPEED * handling(ship).speed * set;
 }
 
-/** Sails for a ship new to the world: nothing set yet, most of it ordered, and her kind's standard parts. `d` is her kind's sails. */
+/** Sails for a ship new to the world: nothing set yet, most of it about to be, and her kind's standard parts. `d` is her kind's sails. */
 export function furled(d: SailsDef): Sails {
   return { rudder: 0, notch: 2, set: 0, turning: 0, fitted: standard(d) };
 }
@@ -140,17 +140,17 @@ export function restoreParts(sails: Sails, saved: unknown): void {
   if (typeof rudder === 'string') fitPart(sails, 'rudder', rudder);
 }
 
-/** Order this much sail, 0..SAIL_NOTCHES. It is set or taken in over the next second or so. */
-export function orderSail(sails: Sails, notch: number): void {
+/** Have her carry this much sail, 0..SAIL_NOTCHES. It is set or taken in over the next second or so. */
+export function setSail(sails: Sails, notch: number): void {
   sails.notch = Math.max(0, Math.min(SAIL_NOTCHES, notch));
 }
 
-/** Have what was ordered set at once, for a ship that arrives already under way. */
+/** Have all she is to carry set at once, for a ship that arrives already under way. */
 export function fill(sails: Sails): void {
   sails.set = sails.notch / SAIL_NOTCHES;
 }
 
-/** Take in what is set, at this many seconds' worth, whatever has been ordered. */
+/** Take in what is set, at this many seconds' worth, however much she is to carry. */
 export function lower(sails: Sails, dt: number): void {
   sails.set = Math.max(0, sails.set - dt);
 }

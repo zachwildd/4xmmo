@@ -113,7 +113,7 @@ const TURRET_SWING = 1.5;
  *
  * A bow battery is five cannons abreast that look ahead, and goes only on a mount at a bow.
  *
- * An RPG stands on a mount for a cannon, and is fired by an order of its own. It is for crippling a ship and not for sinking her: one
+ * An RPG stands on a mount for a cannon, and is fired on its own. It is for crippling a ship and not for sinking her: one
  * rocket breaks most of what it lands near. It throws less far than any cannon and is long in loading.
  */
 export const GUNS = {

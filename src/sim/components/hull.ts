@@ -11,7 +11,7 @@ import { hurt, mend, unhurt } from './health.ts';
 import { idle } from './intent.ts';
 import { push, slow } from './motion.ts';
 import { shift } from './pos.ts';
-import { furled, lower, orderSail, standardParts } from './sails.ts';
+import { furled, lower, setSail, standardParts } from './sails.ts';
 
 import { unbroken } from './breakage.ts';
 
@@ -224,7 +224,7 @@ export function stepSinking(world: World, dt: number): void {
     if (s.hull.sinking === 0) continue;
     s.hull.sinking += dt;
     slow(s.motion, Math.max(0, 1 - 1.5 * dt));
-    orderSail(s.sails, 0);
+    setSail(s.sails, 0);
     lower(s.sails, dt);
   }
 }

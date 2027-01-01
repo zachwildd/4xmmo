@@ -60,7 +60,7 @@ OpenRA's repository carries a notice that automated agents are not authorised to
 - **A building not yet built is an entity whose `building` is not built.** There is no separate component for a site.
 - **Construction is a queue for each player.** Several players build at once, and one player's jobs are done one at a time, oldest first. Who asked for a job is not saved, because a player's id lasts only while they are connected; after a restart every unfinished job is nobody's.
 - **The cannon is not a row in `WEAPONS`.** That table's columns are a hand weapon's, and the cannon's numbers stay in `guns.ts` until there is a second sort of gun to tell it from.
-- **There is no gunnery in `intent`.** The attack order calls `orderFire` itself, as a player's command does.
+- **There is no gunnery in `intent`.** The attack order calls `fireAt` itself, as a player's command does.
 - **A gather order only takes what floats nearby.** Carrying it to a storehouse and coming back was left out, because nothing in the world yet makes goods to come back for.
 - **A ship's storage is told only to her owner**, and a kind whose storage is `open` (a chest, a storehouse) shows it to everyone.
 - **The systems change the world in place.** Making them pure was never part of this.

@@ -100,7 +100,7 @@ An entity component system, written by hand. `docs/ecs-plan.md` has the reasonin
 1. **An entity** is a plain object in `world.entities` with an id, a kind, and whichever components that sort of thing has. Ships, trees, rocks and projectiles are all entities.
 2. **A kind** is a row of data in `src/sim/kinds/`: which components that sort of thing has, and their numbers. A new kind is a new row. It should need no change to a system.
 3. **A component** is one file in `src/sim/components/`. It holds the numbers a kind gives it (`HullDef`), the state an entity holds for it (`Hull`), the system that steps it (`stepSinking`), and the questions asked of it (`pointInHull`).
-4. **A component's state is assigned only in its own file.** Other code calls a function there: `hurt(health, 8)`, `place(pos, x, y)`, `orderSail(sails, 2)`. The one exception is `intent`: whatever decides for an entity (`stepPilots`, `stepOrders`, `stepPatrols`) writes its fields directly.
+4. **A component's state is assigned only in its own file.** Other code calls a function there: `hurt(health, 8)`, `place(pos, x, y)`, `setSail(sails, 2)`. The one exception is `intent`: whatever decides for an entity (`stepPilots`, `stepOrders`, `stepPatrols`) writes its fields directly.
 5. **A system** is a function named `step…` that goes through the entities with the components it works on, found with `each(world, 'pos', 'motion')`.
 6. **The tick is one literal list** of systems in `stepGame`. A new system is a new line, and its place in the list says what has already happened when it runs.
 7. **Intent separates deciding from acting.** `stepPilots`, `stepOrders` and `stepPatrols` write each entity's `intent`; the systems that move and fight read it and do not know who wrote it.
