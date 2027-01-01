@@ -1607,6 +1607,11 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const at = lookingAt(g, me);
   check('a player at no helm is still shown their ships and what is round them', seen.players[0].ship === null && fleet(seen, seen.players[0]).length === 2 && at.x === first.pos.x, `${fleet(seen, seen.players[0]).length} ships of theirs in the picture`);
 
+  // Her orders are for whoever gave them to know, and nobody else.
+  applyCommand(g, me, { c: 'order', units: [second.id], order: { do: 'move', x: SPAWN.x + 300, y: SPAWN.y } });
+  const [hers, theirs] = [me, other].map((who) => seenOf(g, who).entities.find((e) => e.id === second.id));
+  check('a player is told what their own ships are to do, and nobody else is', hers?.orders?.[0]?.x === SPAWN.x + 300 && theirs !== undefined && theirs.orders === undefined, `they see ${JSON.stringify(hers?.orders)}; another sees ${JSON.stringify(theirs?.orders)}`);
+
   helm(first.id);
   earn(first, 100);
   earn(second, 30);

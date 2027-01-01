@@ -4,6 +4,8 @@ import { fleet } from './sim/game.ts';
 import type { PlayerInput } from './sim/game.ts';
 import { hasFitted, hasTurret } from './sim/components/guns.ts';
 import type { Lot } from './sim/components/guns.ts';
+import { canOrder } from './sim/components/orders.ts';
+import type { Order, Unit } from './sim/components/orders.ts';
 import { pointInHull, ships } from './sim/components/hull.ts';
 import type { Ship } from './sim/components/hull.ts';
 import { def } from './sim/kinds.ts';
@@ -109,6 +111,12 @@ export function underPress(s: State): number[] {
     const { x, y } = toScreen(s.cam, s.viewport, ship.pos.x, ship.pos.y);
     return ship.hull.sinking === 0 && x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
   }).map((ship) => ship.id);
+}
+
+/** What a right click where the mouse is would tell those selected to do: the first of these that any of them can. Null if none can do any. */
+export function orderMeant(s: State): Order | null {
+  const meant: Order[] = [{ do: 'move', ...pointerWorld(s) }];
+  return meant.find((order) => selection(s).some((ship) => canOrder(s.world, ship as Ship & Unit, order))) ?? null;
 }
 
 /** The ship whose helm the player would take: of those selected, or of all of theirs that are afloat if none is, the nearest to where they are looking. */

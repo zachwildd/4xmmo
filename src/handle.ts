@@ -32,6 +32,8 @@ export function handle(s: State, press: Press): Step {
       return click(s, press.shift);
     case 'release':
       return offer(s, (layer) => layer.release?.(s));
+    case 'rightclick':
+      return offer(s, (layer) => layer.rightClick?.(s, press.shift));
     case 'button':
       return pressButton(s, press.press);
     case 'wheel':

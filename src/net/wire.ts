@@ -22,7 +22,7 @@ import type { Sails } from '../sim/components/sails.ts';
  * A server turns away a client with another number than its own. Raise it when a message changes, and
  * when a kind, a gun or a part is added or taken away: a server that is older would refuse it without a word.
  */
-export const PROTOCOL_VERSION = 41;
+export const PROTOCOL_VERSION = 42;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -119,7 +119,7 @@ export interface Snapshot {
   laidUp: Ship[];
   /** Your inventory. */
   inventory: Inventory;
-  /** The entities that move or come and go, each with the components that are sent (see PUBLIC). */
+  /** The entities that move or come and go, each with the components this player may be told of (see PUBLIC and OWNERS). */
   entities: Entity[];
   /** What stands where it is: trees and rocks. It is the same list from one snapshot to the next until one of them changes. */
   standing: Entity[];
@@ -134,13 +134,19 @@ export interface ErrorMessage {
 export type ServerMessage = Welcome | Update | ErrorMessage;
 
 // What a client is told of an entity is decided here and nowhere else, a component at a time.
-// A new kind needs nothing added. A new component is put in this list if everyone may be shown it.
-// One that is not in it is the server's own, and is never sent.
+// A new kind needs nothing added. A new component is put in the first list if everyone may be shown it,
+// and in the second if only the player it belongs to may. One in neither is the server's own, and is never sent.
 
 const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'cannonball', 'torpedo', 'hull', 'sails', 'guns', 'breakage', 'gold'];
+const OWNERS: Component[] = ['orders'];
 
 /** The components that anyone is ever told of, but for where an entity is and how it moves, which is sent as one: see `Movement`. */
-export const FIELDS: Component[] = PUBLIC.filter((k) => k !== 'pos' && k !== 'heading' && k !== 'motion');
+export const FIELDS: Component[] = [...PUBLIC, ...OWNERS].filter((k) => k !== 'pos' && k !== 'heading' && k !== 'motion');
+
+/** May this player be told of this component of an entity? Who owns an entity never changes, so what they may be told of it does not either. */
+export function mayKnow(e: Entity, field: string, who: Player): boolean {
+  return e.owner === who.id || !(OWNERS as string[]).includes(field);
+}
 
 // Some of what an entity holds counts seconds: how long since it was hurt, how long until a gun
 // is loaded. Sent as it is, that would be different every time. So the moment it counts from or

@@ -4,7 +4,7 @@ import type { Game, GameEvent, Player } from '../sim/game.ts';
 import type { Guns } from '../sim/components/guns.ts';
 import type { Ship } from '../sim/components/hull.ts';
 import { lookingAt } from '../sim/game.ts';
-import { counting, FIELDS, playersOf, resting, rounded, stands } from './wire.ts';
+import { counting, FIELDS, mayKnow, playersOf, resting, rounded, stands } from './wire.ts';
 import type { Change, Movement, Snapshot, Update, WirePlayer } from './wire.ts';
 
 // Sending only what has changed. The server keeps one ledger of what every entity last looked
@@ -119,12 +119,12 @@ export class Ledger {
     row.changed = this.now;
   }
 
-  /** What has changed of an entity since this snapshot, or all there is of it if that is undefined. */
-  private since(row: Row, last: number | undefined): string {
+  /** What this player may know that has changed of an entity since this snapshot, or all there is of it if that is undefined. */
+  private since(row: Row, last: number | undefined, who: Player): string {
     const isNew = (p: Piece) => (last === undefined ? p.text !== 'null' : p.changed > last);
     const news = (pieces: Map<string, Piece>) => [...pieces].filter(([, p]) => isNew(p)).map(([k, p]) => `"${k}":${p.text}`).join();
     let text = '';
-    for (const [k, p] of row.fields) if (isNew(p)) text += `,"${k}":${p.text}`;
+    for (const [k, p] of row.fields) if (isNew(p) && mayKnow(row.entity, k, who)) text += `,"${k}":${p.text}`;
     const sails = news(row.sails);
     const mounts = news(row.mounts);
     if (sails) text += `,"sails":{${sails}}`;
@@ -151,7 +151,7 @@ export class Ledger {
         if ((this.now + id) % every !== 0) continue;
         if (row.changed <= last.at && !(every > 1 && underWay(row.entity))) continue;
       }
-      let text = this.since(row, last?.at);
+      let text = this.since(row, last?.at, who);
       // A client that has been carrying it on is always told where it really is.
       if (last && (last.every > 1 || every > 1) && !text.includes(',"move":')) text += `,"move":${row.fields.get('move')?.text ?? 'null'}`;
       if ((last?.every ?? 1) !== every) text += `,"every":${every}`;

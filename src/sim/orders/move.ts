@@ -36,6 +36,7 @@ export const move: OrderRule<MoveOrder> = {
   read: ({ x, y }) => (num(x) && num(y) ? { do: 'move', x, y } : null),
   can: (_world, unit, { x, y }) => unit.sails !== undefined && !nearLand(x, y, CLEAR),
   step: (_game, unit, { x, y }) => sailTo(unit as Unit & Ship, x, y),
+  at: (_world, { x, y }) => ({ x, y }),
   share: lineUp,
 };
 

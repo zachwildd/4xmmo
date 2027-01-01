@@ -1,23 +1,41 @@
 import { toScreen } from '../camera.ts';
 import { groundHeight } from '../ground.ts';
+import { orderedTo } from '../sim/components/orders.ts';
+import type { OrderSort } from '../sim/components/orders.ts';
 import { def } from '../sim/kinds.ts';
 import type { State } from '../state.ts';
 import { dragBox, selection } from '../view.ts';
 
-// Marks for a player who is commanding from above: a ring round each ship that is selected, and
-// the box being dragged. They are lines on the sheet the HUD is drawn on, laid where the camera
+// Marks for a player who is commanding from above: a ring round each ship that is selected, a line
+// through the places she has been told to go, and the box being dragged. They are lines on the sheet the HUD is drawn on, laid where the camera
 // sees them, so nothing in the world hides them and they are as thick from any height.
 
 const SELECTED = '#8fe38a';
 /** How far out the ring round a ship is, as a share of her length. */
 const ROUND = 0.6;
+/** What marks the place of each sort of order: its colour, and how far out the ring there is, in metres. */
+const PLACES: { [S in OrderSort]: { colour: string; r: number } } = {
+  move: { colour: 'rgba(143, 227, 138, 0.85)', r: 4 },
+};
+const LINE = 'rgba(143, 227, 138, 0.5)';
 const BOX = 'rgba(143, 227, 138, 0.9)';
 const WITHIN_BOX = 'rgba(143, 227, 138, 0.12)';
 
 /** Draw the marks over the world. There are none for a player at a helm. */
 export function drawMarks(ctx: CanvasRenderingContext2D, s: State): void {
   if (s.me.ship) return;
-  for (const ship of selection(s)) ring(ctx, s, ship.pos, def(ship, 'hull').length * ROUND, SELECTED);
+  for (const ship of selection(s)) {
+    ring(ctx, s, ship.pos, def(ship, 'hull').length * ROUND, SELECTED);
+    let from = ship.pos;
+    for (const order of ship.orders ?? []) {
+      const to = orderedTo(s.world, order);
+      if (!to) continue;
+      const { colour, r } = PLACES[order.do];
+      trace(ctx, s, [from, to], LINE, 1.5);
+      ring(ctx, s, to, r, colour);
+      from = to;
+    }
+  }
   const box = dragBox(s);
   if (!box) return;
   ctx.fillStyle = WITHIN_BOX;

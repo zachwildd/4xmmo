@@ -14,6 +14,8 @@ export type Press =
   | { on: 'click'; shift: boolean }
   /** The left button came up, wherever the mouse is by then. */
   | { on: 'release' }
+  /** The right button was pressed and let go without being dragged, with shift held or not. */
+  | { on: 'rightclick'; shift: boolean }
   /** A button of the refit screen was pressed. */
   | { on: 'button'; press: ButtonPress }
   | { on: 'wheel'; deltaY: number }
@@ -22,11 +24,14 @@ export type Press =
   /** The window lost the keyboard: keys may never be seen to come back up. */
   | { on: 'blur' };
 
+/** A button let go after the mouse has moved less than this, in pixels, was a click and not a drag. */
+const SLIP = 4;
+
 /**
  * Start listening to the window, adding to `queue` whatever the player does. Two things cannot
  * wait for the frame, because browsers only allow them while the key or button is still going
  * down: waking the sound, and stopping the browser's own answer to a key or click.
- * The right button turns the camera while it is dragged, and does nothing else. `page` is the
+ * The right button turns the camera while it is dragged, and is a click only if it is let go where it went down. `page` is the
  * refit screen: its buttons say what they do, and a drag anywhere else on it turns the ship there.
  * So does one that starts on a gun, which is only pressed if the mouse comes up where it went down.
  */
@@ -44,19 +49,26 @@ export function listen(canvas: HTMLCanvasElement, page: HTMLElement, queue: Pres
   window.addEventListener('keyup', (e) => queue.push({ on: 'keyup', code: e.code }));
   /** A drag is turning the camera, or the ship on the refit screen. */
   let turning = false;
+  /** How far the mouse has moved since the right button went down on the world, or null if it is up. It is a drag from `SLIP` pixels on. */
+  let right: number | null = null;
   /** How far the mouse has moved since a button went down on the refit screen, or null if none did. */
   let dragged: number | null = null;
   /** The gun on the ship there that the button went down on. */
   let held: ButtonPress | null = null;
   window.addEventListener('mousemove', (e) => {
     queue.push(mouse(e));
+    const moved = Math.abs(e.movementX) + Math.abs(e.movementY);
+    if (right !== null) {
+      right += moved;
+      turning = right >= SLIP;
+    }
     if (turning) queue.push({ on: 'turn', dx: e.movementX, dy: e.movementY });
-    if (dragged !== null) dragged += Math.abs(e.movementX) + Math.abs(e.movementY);
+    if (dragged !== null) dragged += moved;
   });
   for (const el of [canvas, page]) el.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('mousedown', (e) => {
     sound.unlock();
-    if (e.button === 2) turning = true;
+    if (e.button === 2) right = 0;
     if (e.button !== 0) return;
     queue.push(mouse(e), { on: 'click', shift: e.shiftKey });
   });
@@ -74,13 +86,18 @@ export function listen(canvas: HTMLCanvasElement, page: HTMLElement, queue: Pres
   });
   window.addEventListener('mouseup', (e) => {
     if (e.button === 2 || dragged !== null) turning = false;
+    if (e.button === 2) {
+      if (right !== null && right < SLIP) queue.push(mouse(e), { on: 'rightclick', shift: e.shiftKey });
+      right = null;
+    }
     // A click on the sea round the ship there, which is not a drag, shuts what is open. One on a gun chooses it.
-    if (e.button === 0 && dragged !== null && dragged < 4) queue.push({ on: 'button', press: held ?? { do: 'back' } });
+    if (e.button === 0 && dragged !== null && dragged < SLIP) queue.push({ on: 'button', press: held ?? { do: 'back' } });
     dragged = null;
     if (e.button === 0) queue.push(mouse(e), { on: 'release' });
   });
   window.addEventListener('blur', () => {
     turning = false;
+    right = null;
     dragged = null;
     queue.push({ on: 'blur' });
   });

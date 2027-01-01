@@ -34,6 +34,8 @@ export interface OrderRule<O extends { do: string }> {
   can(world: World, unit: Unit, order: O): boolean;
   /** Carry it out for one tick, by writing the unit's intent. True when there is no more to do. */
   step(game: Game, unit: Unit, order: O, dt: number): boolean;
+  /** Where it is to be done, for showing whoever gave it. Null if that is nowhere they know of. */
+  at(world: World, order: O): { x: number; y: number } | null;
   /** What each of several units is to do when all are given it at once, in the same order as the units. Left out, each is given it as it is. */
   share?(units: Unit[], order: O): O[];
 }
@@ -59,6 +61,11 @@ function free(world: World, unit: Unit): boolean {
 /** May this unit be given this order now? */
 export function canOrder(world: World, unit: Unit, order: Order): boolean {
   return free(world, unit) && def(unit, 'orders').includes(order.do) && ORDERS[order.do].can(world, unit, order);
+}
+
+/** Where an order is to be done, or null if that is not known. */
+export function orderedTo(world: World, order: Order): { x: number; y: number } | null {
+  return ORDERS[order.do].at(world, order);
 }
 
 /** Of the entities with these ids, the units that are this player's, each once. */

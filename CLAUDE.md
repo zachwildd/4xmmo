@@ -29,7 +29,7 @@ npm run test:input     # what keys and clicks lead to, with no browser
 npm run build
 ```
 
-The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. `?ships=realistic` draws every ship in the realistic style; it is a feature flag, and `src/flags.ts` lists them all. A right-button drag turns the camera. F leaves the helm to command from above, where WASD moves the view, a click or a dragged box selects ships of yours, shift adds to them, and F takes the helm of the one selected, or else of the nearest.
+The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. `?ships=realistic` draws every ship in the realistic style; it is a feature flag, and `src/flags.ts` lists them all. A right-button drag turns the camera. F leaves the helm to command from above, where WASD moves the view, a click or a dragged box selects ships of yours, shift adds to them, a right click sends them there (with shift, after what they have to do already), and F takes the helm of the one selected, or else of the nearest.
 
 ## Layout
 
@@ -61,7 +61,7 @@ src/render3d/   the world, drawn in 3D with three.js
   effects.ts    smoke, splashes and flashes; sea.ts has the wakes
   things.ts     painters of trees, rocks and shot
   aim.ts        the water her guns reach, and the ring at the cursor that shows them loading
-  marks.ts      what a commander sees over the world: rings round what is selected, and the box being dragged
+  marks.ts      what a commander sees over the world: rings round what is selected, where they have been told to go, and the box being dragged
   yard.ts       the ship on the refit screen, and where the labels lie on her
   portraits.ts  pictures of ships, guns and parts, for the refit screen
 src/upgrades.ts the refit screen's labels and slots, and what its button would buy
@@ -111,9 +111,9 @@ Supporting conventions:
 
 - Each word has one meaning. The glossary is under "Terms" below.
 - `World` is what a client may be shown. `Game` is the world and what only the server needs to step it.
-- What a client is told is decided in `src/net/wire.ts`, a component at a time: a new component goes in `PUBLIC` if everyone may be shown it, and otherwise is never sent. Only what has changed is sent (`src/net/changes.ts`), so anything in a component that counts seconds goes in `clocks` as well, or it will be sent every time.
+- What a client is told is decided in `src/net/wire.ts`, a component at a time: a new component goes in `PUBLIC` if everyone may be shown it, in `OWNERS` if only the player it belongs to may, and otherwise is never sent. Only what has changed is sent (`src/net/changes.ts`), so anything in a component that counts seconds goes in `clocks` as well, or it will be sent every time.
 - A new component also gets a field on `Entity` and on `KindDef`, and a line in `checkKinds` for anything the compiler cannot check.
-- A new sort of order is a file in `src/sim/orders/`, a line in `ORDERS` (`components/orders.ts`), and its name in `orders` in the row of each kind that takes it. An order decides as a patrol does, by writing the unit's `intent` and how much sail she is to carry.
+- A new sort of order is a file in `src/sim/orders/`, a line in `ORDERS` (`components/orders.ts`), and its name in `orders` in the row of each kind that takes it, a colour for it in `PLACES` (`render3d/marks.ts`), and a line in `orderMeant` (`view.ts`) if a right click can mean it. An order decides as a patrol does, by writing the unit's `intent` and how much sail she is to carry.
 - A named sort of entity is a type beside its main component: `Ship` in `hull.ts`.
 - `Player` is not an entity. It holds who someone is, their held controls and which ship is theirs. `ship` is the one whose helm they are at, or null while they command from above, and `takeHelm` is the only thing that changes it. Every ship of theirs in the world has their id as its `owner`, and `fleet` finds them; their shot passes through each other. The other ships they own are in `laidUp`, which are not in `world.entities`: nothing steps them, and only their owner is told of them. The guns and parts they own that are not fitted to a ship are in `inventory`: the `buy` command puts them there, and `fit` moves them between it and a ship.
 - A save holds its own plain forms (`server/store.ts`). Only today's form is read: `readPlayer` takes a save in any other form as no save. Only players are saved; the world is made afresh each time the server starts. This is a local build, so a change to the form may lose what was saved.

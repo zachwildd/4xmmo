@@ -470,6 +470,16 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const fired = play(sailing, [over(second.pos.x, second.pos.y), click(), release]);
   check('a box is given up if the window is lost, and at a helm a click still fires and selects nothing', now(lost) === 'none' && lost.pressed === null && sent(fired).length === 1 && sent(fired)[0].c === 'fire' && now(fired.state) === 'none', `after losing the window: ${now(lost)}; at a helm: ${JSON.stringify(sent(fired))}`);
 
+  const right = (x: number, y: number, shift = false): Press[] => [over(x, y), { on: 'rightclick', shift }];
+  const goes = play(added, right(SEA.x + 50, SEA.y - 60));
+  const then = play(added, right(SEA.x + 50, SEA.y - 60, true));
+  const [go] = sent(goes) as Extract<Command, { c: 'order' }>[];
+  const there = go?.order.do === 'move' && Math.hypot(go.order.x - SEA.x - 50, go.order.y - SEA.y + 60) < 1;
+  const idle = [play(above, right(SEA.x + 50, SEA.y - 60)), play(frozen({ ...sailing, selected: [second.id] }), right(SEA.x + 50, SEA.y - 60))];
+  const ashore = play(frozen({ ...added, cam: { ...above.cam, ...HOME.middle }, mouse: { x: 640, y: 400 } }), [{ on: 'rightclick', shift: false }]);
+  check('a right click sends the ships that are selected there, and with shift after what they have to do already', there && go.units.join() === `${second.id},${third.id}` && go.queue === false && (sent(then)[0] as typeof go).queue === true && goes.state.selected.length === 2, JSON.stringify(go));
+  check('a right click does nothing with none selected or at a helm, and is refused on land', idle.every((st) => !st.outputs.length) && !sent(ashore).length && played(ashore).join() === 'error', `sent ${idle.map((st) => sent(st).length).join(' and ')}; on land ${sent(ashore).length}, heard "${played(ashore)}"`);
+
   const helm = (s: State) => { const [c] = sent(play(s, [key('KeyF')])); return c?.c === 'helm' ? names.get(c.ship!) : 'none'; };
   const took = [above, other, added].map(helm).join(', ');
   third.hull.sinking = 1;

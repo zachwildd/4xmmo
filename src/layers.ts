@@ -3,7 +3,7 @@ import { step } from './outputs.ts';
 import type { Output, Step } from './outputs.ts';
 import type { State } from './state.ts';
 import { SAIL_NOTCHES } from './sim/components/sails.ts';
-import { helmInReach, pointerWorld, secondaries, underPress } from './view.ts';
+import { helmInReach, orderMeant, pointerWorld, secondaries, underPress } from './view.ts';
 
 // What is in front of the player, the one on top first. A key or a click goes to the first that takes it.
 
@@ -15,6 +15,8 @@ export interface Layer {
   click?(s: State, shift: boolean): Step | null;
   /** The left button coming up. */
   release?(s: State): Step | null;
+  /** A right click, with shift held or not. */
+  rightClick?(s: State, shift: boolean): Step | null;
 }
 
 /** Offer something to each active layer, the one on top first, until one takes it. If none does, nothing happens. */
@@ -99,8 +101,9 @@ const sailingLayer: Layer = {
 // At no helm the player looks on from above and commands. The keys that sail a ship move the view instead,
 // which is not done here but for as long as they are held (see panning in view.ts). A click selects the ship of
 // theirs that is there, and a drag every one in the box, in place of what was selected, or with shift as well as it. A click on
-// open water selects none. F takes the helm of the ship that is selected, or if none is of the one nearest
-// the middle of the view.
+// open water selects none. A right click gives those that are selected an order, in place of the ones they
+// have, or with shift after them (see orderMeant in view.ts for which). F takes the helm of the ship
+// that is selected, or if none is of the one nearest the middle of the view.
 const commandLayer: Layer = {
   active: (s) => s.me.ship === null,
   key(s, code) {
@@ -113,6 +116,11 @@ const commandLayer: Layer = {
     if (!s.pressed) return null;
     const ids = underPress(s);
     return step(select(s, ids), ...(ids.length ? [{ play: 'click' } as const] : []));
+  },
+  rightClick(s, shift) {
+    if (!s.selected.length) return null;
+    const order = orderMeant(s);
+    return order ? step(s, { play: 'click' }, { send: { c: 'order', units: [...s.selected], order, queue: shift } }) : step(s, { play: 'error' });
   },
 };
 
