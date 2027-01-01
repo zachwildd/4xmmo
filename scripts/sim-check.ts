@@ -166,26 +166,21 @@ if (target) {
   check('running hard aground hurts a ship, and says how hard she struck', hit && hurtFor > 0 && knocks.length === 1 && knocks[0].ship === s.id && knocks[0].speed > 2.5, `took ${hurtFor} off her hull; ${knocks.length} collision at ${knocks[0]?.speed.toFixed(1)} m/s`);
 }
 
-// Two ships that meet hard hurt each other; a gentle touch does not.
+// Two ships that meet push each other apart, and neither is hurt however hard they met.
 {
-  const meet = (closing: number) => {
-    const g = soloGame(1, SPAWN);
-    const a = shipAt(g, SPAWN.x, SPAWN.y, 'brig', 97);
-    const b = shipAt(g, SPAWN.x + 24, SPAWN.y, 'brig', 98);
-    g.ships = [a, b];
-    for (const e of g.entities) if (e !== a && e !== b && e.hull) e.removed = true;
-    a.heading = 0;
-    b.heading = 0;
-    drive(a.motion, closing / 2, 0);
-    drive(b.motion, -closing / 2, 0);
-    separateShips(g);
-    return { a: a.health.hp, b: b.health.hp, knocks: g.events.filter((e) => e.type === 'collision').length };
-  };
+  const g = soloGame(1, SPAWN);
+  const a = shipAt(g, SPAWN.x, SPAWN.y, 'brig', 97);
+  const b = shipAt(g, SPAWN.x + 24, SPAWN.y, 'brig', 98);
+  g.ships = [a, b];
+  a.heading = 0;
+  b.heading = 0;
+  drive(a.motion, 5, 0);
+  drive(b.motion, -5, 0);
+  separateShips(g);
   const max = kindDef('brig').health!.max;
-  const hard = meet(10);
-  check('two ships meeting hard hurt each other alike', hard.a < max && hard.a === hard.b && hard.knocks === 2, `hulls ${hard.a} and ${hard.b} of ${max}; ${hard.knocks} collisions`);
-  const gentle = meet(2);
-  check('a gentle knock between two ships does no harm', gentle.a === max && gentle.b === max && gentle.knocks === 0, `hulls ${gentle.a} and ${gentle.b}; ${gentle.knocks} collisions`);
+  const apart = b.pos.x - a.pos.x;
+  const closing = a.motion.vx - b.motion.vx;
+  check('two ships meeting hard are pushed apart and stopped, and neither is hurt', apart > 24 && closing < 0.01 && a.health.hp === max && b.health.hp === max && !g.events.some((e) => e.type === 'collision'), `${apart.toFixed(1)} m apart from 24, closing at ${closing.toFixed(1)} m/s from 10; hulls ${a.health.hp} and ${b.health.hp} of ${max}`);
 }
 
 // --- Gunnery -------------------------------------------------------------------

@@ -235,21 +235,21 @@ function circlesInWorld(s: Ship): [number, number, number][] {
   return hullShape(def(s, 'hull')).circles.map(([cx, cy, r]) => [s.pos.x + fx * cx - fy * cy, s.pos.y + fy * cx + fx * cy, r]);
 }
 
-/** The least speed into something that hurts a ship, in metres a second. She can rub along a shore or another ship below it. */
+/** The least speed into land that hurts a ship, in metres a second. She can rub along a shore below it. */
 const SAFE_IMPACT = 2.5;
 /** What each metre a second above that takes off her hull. */
 const HURT_PER_IMPACT = 2.5;
 
-/** What driving into something at this speed, straight into it, takes off a ship. None for a gentle knock. */
+/** What driving into land at this speed, straight into it, takes off a ship. None for a gentle knock. */
 function impactDamage(impact: number): number {
   return impact > SAFE_IMPACT ? Math.ceil((impact - SAFE_IMPACT) * HURT_PER_IMPACT) : 0;
 }
 
 /**
- * She has driven into something at `impact` metres a second straight into it, at the point
+ * She has driven into land at `impact` metres a second straight into it, at the point
  * given. If that is hard enough to hurt her, she loses hull and the knock is reported.
  */
-function ram(game: Game, s: Ship, impact: number, x: number, y: number): void {
+function strikeLand(game: Game, s: Ship, impact: number, x: number, y: number): void {
   const damage = impactDamage(impact);
   if (damage === 0 || s.hull.sinking > 0) return;
   game.events.push({ type: 'collision', x, y, ship: s.id, speed: impact });
@@ -257,12 +257,13 @@ function ram(game: Game, s: Ship, impact: number, x: number, y: number): void {
 }
 
 /**
- * Keep ships from sailing through each other. Two that are further apart than their hulls
+ * Keep ships from sailing through each other. They push each other aside and lose the speed they
+ * met at, and neither is hurt by it. Two that are further apart than their hulls
  * reach are passed over at once. For the rest, the two circles that overlap most say which way
  * to part them and by how much.
  */
-export function separateShips(game: Game): void {
-  const all = ships(game);
+export function separateShips(world: World): void {
+  const all = ships(world);
   // Looked up once for each ship, not once for each pair: with 300 ships there are 45,000 pairs.
   const reach = all.map((s) => hullShape(def(s, 'hull')).reach);
   for (let i = 0; i < all.length; i++) {
@@ -274,8 +275,6 @@ export function separateShips(game: Game): void {
       let deepest = 0;
       let nx = 0;
       let ny = 0;
-      let reachX = 0;
-      let reachY = 0;
       const ofB = circlesInWorld(b);
       for (const [ax, ay, ar] of circlesInWorld(a)) {
         for (const [bx, by, br] of ofB) {
@@ -287,8 +286,6 @@ export function separateShips(game: Game): void {
           deepest = overlap;
           nx = dx / d;
           ny = dy / d;
-          reachX = (ax + bx) / 2;
-          reachY = (ay + by) / 2;
         }
       }
       if (deepest <= 0) continue;
@@ -299,8 +296,6 @@ export function separateShips(game: Game): void {
       if (closing > 0) {
         push(a.motion, -nx * closing * 0.5, -ny * closing * 0.5);
         push(b.motion, nx * closing * 0.5, ny * closing * 0.5);
-        ram(game, a, closing, reachX, reachY);
-        ram(game, b, closing, reachX, reachY);
       }
     }
   }
@@ -357,5 +352,5 @@ export function collideShip(s: Ship, game: Game, dt: number): void {
       reachY = py;
     }
   }
-  if (impact > 0) ram(game, s, impact, reachX, reachY);
+  if (impact > 0) strikeLand(game, s, impact, reachX, reachY);
 }
