@@ -18,7 +18,7 @@ const REAVER_BASTIONS = [
 const GALLEASS_BATTERIES = [[21, 6.9], [16.6, 7.24], [12.2, 7.37], [7.8, 7.5], [3.4, 7.5], [-1, 7.49], [-5.4, 7.43], [-9.8, 7.27], [-14.2, 6.98], [-18.6, 6.5]];
 
 /** What any ship can be told to do. */
-const SHIP_ORDERS: OrderSort[] = ['move'];
+const SHIP_ORDERS: OrderSort[] = ['move', 'attack'];
 
 export const SHIPS = {
   /** Small, quick and nimble, but fragile. Runs when you get close. */

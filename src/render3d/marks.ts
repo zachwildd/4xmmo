@@ -16,6 +16,7 @@ const ROUND = 0.6;
 /** What marks the place of each sort of order: its colour, and how far out the ring there is, in metres. */
 const PLACES: { [S in OrderSort]: { colour: string; r: number } } = {
   move: { colour: 'rgba(143, 227, 138, 0.85)', r: 4 },
+  attack: { colour: 'rgba(255, 122, 107, 0.95)', r: 22 },
 };
 const LINE = 'rgba(143, 227, 138, 0.5)';
 const BOX = 'rgba(143, 227, 138, 0.9)';

@@ -3,6 +3,8 @@ import type { Entity, With } from '../entities.ts';
 import { atHelm } from '../game.ts';
 import type { Game, Player, World } from '../game.ts';
 import { def } from '../kinds.ts';
+import { attack } from '../orders/attack.ts';
+import type { AttackOrder } from '../orders/attack.ts';
 import { move } from '../orders/move.ts';
 import type { MoveOrder } from '../orders/move.ts';
 import { setSail } from './sails.ts';
@@ -17,7 +19,7 @@ import { setSail } from './sails.ts';
 // of unit has is a file, a line in `ORDERS`, and its name in that kind's row.
 
 /** One thing a unit can be told to do. */
-export type Order = MoveOrder;
+export type Order = MoveOrder | AttackOrder;
 /** The name of a sort of order. */
 export type OrderSort = Order['do'];
 
@@ -41,7 +43,10 @@ export interface OrderRule<O extends { do: string }> {
 }
 
 /** Every sort of order there is. */
-export const ORDERS: { [S in OrderSort]: OrderRule<Extract<Order, { do: S }>> } = { move };
+export const ORDERS: { [S in OrderSort]: OrderRule<Extract<Order, { do: S }>> } = { move, attack };
+
+/** What the file for this order's sort has to say of it. */
+const ruleOf = (order: Order) => ORDERS[order.do] as OrderRule<Order>;
 
 /** The most a unit will remember at once. */
 export const MAX_ORDERS = 8;
@@ -60,12 +65,12 @@ function free(world: World, unit: Unit): boolean {
 
 /** May this unit be given this order now? */
 export function canOrder(world: World, unit: Unit, order: Order): boolean {
-  return free(world, unit) && def(unit, 'orders').includes(order.do) && ORDERS[order.do].can(world, unit, order);
+  return free(world, unit) && def(unit, 'orders').includes(order.do) && ruleOf(order).can(world, unit, order);
 }
 
 /** Where an order is to be done, or null if that is not known. */
 export function orderedTo(world: World, order: Order): { x: number; y: number } | null {
-  return ORDERS[order.do].at(world, order);
+  return ruleOf(order).at(world, order);
 }
 
 /** Of the entities with these ids, the units that are this player's, each once. */
@@ -79,7 +84,7 @@ export function unitsOf(world: World, who: Player, ids: number[]): Unit[] {
 /** Give units an order: after those each already has, or in place of them. One that cannot do its share of it is given the order as it was, and one that cannot do that is left as it is. */
 export function giveOrder(world: World, units: Unit[], order: Order, after: boolean): void {
   const able = units.filter((unit) => free(world, unit) && def(unit, 'orders').includes(order.do));
-  const shares = (able.length > 1 && ORDERS[order.do].share?.(able, order)) || able.map(() => order);
+  const shares = (able.length > 1 && ruleOf(order).share?.(able, order)) || able.map(() => order);
   able.forEach((unit, i) => {
     const mine = [shares[i], order].find((o) => canOrder(world, unit, o));
     if (!mine) return;
@@ -103,7 +108,7 @@ export function stepOrders(game: Game, dt: number): void {
       continue;
     }
     const [order] = unit.orders;
-    if (canOrder(game, unit, order) && !ORDERS[order.do].step(game, unit, order, dt)) continue;
+    if (canOrder(game, unit, order) && !ruleOf(order).step(game, unit, order, dt)) continue;
     unit.orders.shift();
     if (!unit.orders.length) standDown(unit);
   }

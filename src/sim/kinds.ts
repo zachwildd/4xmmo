@@ -122,6 +122,7 @@ export function checkKinds(): string[] {
       }
     }
     if (kind.orders?.includes('move') && !kind.sails) say('takes a move order, but has nothing to move it');
+    if (kind.orders?.includes('attack') && !(kind.sails && kind.guns)) say('takes an attack order, but has nothing to move it or no guns');
     if (kind.patrol) {
       if (!kind.sails || !kind.health) say('a ship that patrols needs sails and health');
       if (!(kind.patrol.weight > 0)) say('patrol.weight must be more than 0');

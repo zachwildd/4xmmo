@@ -29,7 +29,7 @@ npm run test:input     # what keys and clicks lead to, with no browser
 npm run build
 ```
 
-The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. `?ships=realistic` draws every ship in the realistic style; it is a feature flag, and `src/flags.ts` lists them all. A right-button drag turns the camera. F leaves the helm to command from above, where WASD moves the view, a click or a dragged box selects ships of yours, shift adds to them, a right click sends them there (with shift, after what they have to do already), and F takes the helm of the one selected, or else of the nearest.
+The client always plays on a server. It connects to `ws://<this host>:8080` unless `?server=ws://host:port` names another. `&as=name` keeps a separate account in the same browser. `?hour=19` sets the time of day. `?ships=realistic` draws every ship in the realistic style; it is a feature flag, and `src/flags.ts` lists them all. A right-button drag turns the camera. F leaves the helm to command from above, where WASD moves the view, a click or a dragged box selects ships of yours, shift adds to them, a right click sends them there or, on somebody else's ship, has them attack her (with shift, after what they have to do already), and F takes the helm of the one selected, or else of the nearest.
 
 ## Layout
 

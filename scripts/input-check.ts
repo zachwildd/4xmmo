@@ -478,6 +478,10 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const idle = [play(above, right(SEA.x + 50, SEA.y - 60)), play(frozen({ ...sailing, selected: [second.id] }), right(SEA.x + 50, SEA.y - 60))];
   const ashore = play(frozen({ ...added, cam: { ...above.cam, ...HOME.middle }, mouse: { x: 640, y: 400 } }), [{ on: 'rightclick', shift: false }]);
   check('a right click sends the ships that are selected there, and with shift after what they have to do already', there && go.units.join() === `${second.id},${third.id}` && go.queue === false && (sent(then)[0] as typeof go).queue === true && goes.state.selected.length === 2, JSON.stringify(go));
+  const against = play(added, right(foe.pos.x, foe.pos.y));
+  const past = play(added, right(first.pos.x, first.pos.y));
+  const meant = [against, past].map((st) => JSON.stringify((sent(st)[0] as typeof go).order)).join(' ');
+  check('a right click on somebody else\'s ship is an order to attack her, and on one of their own only to go there', meant.startsWith(`{"do":"attack","target":${foe.id}} {"do":"move"`), meant);
   check('a right click does nothing with none selected or at a helm, and is refused on land', idle.every((st) => !st.outputs.length) && !sent(ashore).length && played(ashore).join() === 'error', `sent ${idle.map((st) => sent(st).length).join(' and ')}; on land ${sent(ashore).length}, heard "${played(ashore)}"`);
 
   const helm = (s: State) => { const [c] = sent(play(s, [key('KeyF')])); return c?.c === 'helm' ? names.get(c.ship!) : 'none'; };

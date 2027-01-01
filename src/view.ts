@@ -115,7 +115,8 @@ export function underPress(s: State): number[] {
 
 /** What a right click where the mouse is would tell those selected to do: the first of these that any of them can. Null if none can do any. */
 export function orderMeant(s: State): Order | null {
-  const meant: Order[] = [{ do: 'move', ...pointerWorld(s) }];
+  const foe = shipInSight(s, (ship) => ship.owner !== s.me.id, NEAR_ENOUGH / s.cam.zoom);
+  const meant: Order[] = [...(foe ? [{ do: 'attack', target: foe.ship.id } as const] : []), { do: 'move', ...pointerWorld(s) }];
   return meant.find((order) => selection(s).some((ship) => canOrder(s.world, ship as Ship & Unit, order))) ?? null;
 }
 

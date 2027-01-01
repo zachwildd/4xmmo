@@ -1,6 +1,6 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
 import { BOUNTY, earn, spend } from '../src/sim/components/gold.ts';
-import { addPlayer, addShip, fleet, lookingAt, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
+import { addPlayer, addShip, fleet, lookingAt, removePlayer, startAtSea, stepGame, takeHelm } from '../src/sim/game.ts';
 import { createWorld } from '../src/sim/game.ts';
 import { wrapAngle } from '../src/sim/math.ts';
 import { CHUNK } from '../src/sim/chunks.ts';
@@ -1569,6 +1569,45 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   damageShip(g, lead, 1000, null);
   tick(g, { turn: 0 }, STEP);
   check('a new order takes the place of the old one, and a ship going down has none', replaced && lead.orders!.length === 0, `replaced: ${replaced}; sinking: ${lead.orders!.length}`);
+}
+
+// Ships told to attack another.
+{
+  const g = soloGame(1, SPAWN);
+  const me = g.local;
+  const mine = [g.player, addShip(g, me, 'brig'), addShip(g, me, 'sloop')];
+  mine.forEach((s, i) => place(s.pos, SPAWN.x, SPAWN.y + i * 50));
+  takeHelm(me, null);
+  const foes = [spawnEnemy(g, 'brig', { x: SPAWN.x + 320, y: SPAWN.y }), spawnEnemy(g, 'brig', { x: SPAWN.x + 380, y: SPAWN.y + 200 })];
+  g.maxEnemies = 0;
+  g.ships = [...mine, ...foes];
+  const order = (ids: number[], what: unknown, queue = false) => applyCommand(g, me, { c: 'order', units: ids, order: what, queue });
+  const ids = mine.map((s) => s.id);
+  const count = () => mine.reduce((n, s) => n + s.orders!.length, 0);
+
+  order([ids[0]], { do: 'attack', target: ids[1] });
+  order([ids[0]], { do: 'attack', target: ids[0] });
+  for (const target of [99999, 'x', null, undefined, 1.5]) order(ids, { do: 'attack', target });
+  const wrong = count();
+  const unarmed = mine[2].guns.mounts.map((gun) => gun.gun);
+  mine[2].guns.mounts.forEach((gun) => { gun.gun = null; });
+  order(ids, { do: 'attack', target: foes[0].id });
+  const armed = mine.map((s) => s.orders!.length).join(' ');
+  mine[2].guns.mounts.forEach((gun, i) => { gun.gun = unarmed[i]; });
+  check('a ship is not told to attack itself, one of its own side, or nothing, and one with no guns is not told to attack at all', wrong === 0 && armed === '1 1 0', `${wrong} orders taken that should not be; of three, the last with no guns: ${armed}`);
+
+  order(ids, { do: 'attack', target: foes[0].id });
+  order(ids, { do: 'attack', target: foes[1].id }, true);
+  const sunkAt = [0, 0];
+  let t = 0;
+  for (; t < 400 && count(); t += STEP) {
+    tick(g, { turn: 0 }, STEP);
+    foes.forEach((foe, i) => { if (!sunkAt[i] && foe.hull.sinking > 0) sunkAt[i] = t; });
+  }
+  const whole = mine.every((s) => s.health.hp === def(s, 'health').max);
+  const gold = mine.reduce((n, s) => n + s.gold, 0);
+  check('ships told to attack two others, one after the other, sink both and stop, and do each other no harm', sunkAt[0] > 0 && sunkAt[1] > sunkAt[0] && whole && mine.every((s) => s.sails.notch === 0), `sunk after ${sunkAt.map((at) => at.toFixed(0)).join(' and ')} s; theirs unhurt: ${whole}`);
+  check('what ships sink under orders pays them, and is credited to their owner', me.kills === 2 && gold === 2 * BOUNTY, `${me.kills} kills; they carry ${mine.map((s) => s.gold).join(', ')} gold`);
 }
 
 // Taking the helm of a ship, and leaving it.
