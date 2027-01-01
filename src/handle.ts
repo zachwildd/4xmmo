@@ -4,6 +4,7 @@ import type { Press } from './events.ts';
 import { offer } from './layers.ts';
 import { step } from './outputs.ts';
 import type { Step } from './outputs.ts';
+import { purse } from './sim/components/gold.ts';
 import type { State } from './state.ts';
 import { offered } from './upgrades.ts';
 import { pointerWorld } from './view.ts';
@@ -68,7 +69,7 @@ function pressButton(s: State, press: ButtonPress): Step {
     case 'buy': {
       if (isBuying(s)) return step(s);
       const card = offered(s);
-      if (!card || card.price > s.me.gold) return step(s, { play: 'error' });
+      if (!card || card.price > purse(s.me)) return step(s, { play: 'error' });
       // One that is owned already is only fitted. It is not shown as something new.
       return step(card.price ? awaitPrize(s, card) : s, { play: 'click' }, ...card.commands.map((send) => ({ send })));
     }

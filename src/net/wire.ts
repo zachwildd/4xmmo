@@ -22,7 +22,7 @@ import type { Sails } from '../sim/components/sails.ts';
  * A server turns away a client with another number than its own. Raise it when a message changes, and
  * when a kind, a gun or a part is added or taken away: a server that is older would refuse it without a word.
  */
-export const PROTOCOL_VERSION = 40;
+export const PROTOCOL_VERSION = 41;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;
@@ -65,7 +65,6 @@ export interface WirePlayer {
   /** The ship whose helm they are at, or null. */
   ship: number | null;
   kills: number;
-  gold: number;
   admin: boolean;
 }
 
@@ -138,7 +137,7 @@ export type ServerMessage = Welcome | Update | ErrorMessage;
 // A new kind needs nothing added. A new component is put in this list if everyone may be shown it.
 // One that is not in it is the server's own, and is never sent.
 
-const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'cannonball', 'torpedo', 'hull', 'sails', 'guns', 'breakage'];
+const PUBLIC: Component[] = ['pos', 'heading', 'motion', 'health', 'flight', 'cannonball', 'torpedo', 'hull', 'sails', 'guns', 'breakage', 'gold'];
 
 /** The components that anyone is ever told of, but for where an entity is and how it moves, which is sent as one: see `Movement`. */
 export const FIELDS: Component[] = PUBLIC.filter((k) => k !== 'pos' && k !== 'heading' && k !== 'motion');
@@ -193,7 +192,7 @@ export function stands(e: Entity): boolean {
 
 /** Everyone in the world, as everyone may see them. */
 export function playersOf(game: Game): WirePlayer[] {
-  return game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship?.id ?? null, kills: p.kills, gold: p.gold, admin: p.admin }));
+  return game.players.map((p) => ({ id: p.id, name: p.name, ship: p.ship?.id ?? null, kills: p.kills, admin: p.admin }));
 }
 
 /** Numbers to the millimetre: plenty for drawing, and a good deal shorter. */
@@ -207,7 +206,7 @@ export function rounded(value: unknown): string {
  */
 export function decode(snap: Snapshot): World {
   const byId = new Map(snap.entities.map((e) => [e.id, e]));
-  const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, gold: p.gold, ship: ((p.ship !== null && byId.get(p.ship)) || null) as Ship | null, laidUp: p.id === snap.you ? snap.laidUp : [], inventory: p.id === snap.you ? snap.inventory : emptyInventory(), input: { turn: 0 }, admin: p.admin }));
+  const players: Player[] = snap.players.map((p) => ({ id: p.id, name: p.name, kills: p.kills, ship: ((p.ship !== null && byId.get(p.ship)) || null) as Ship | null, laidUp: p.id === snap.you ? snap.laidUp : [], inventory: p.id === snap.you ? snap.inventory : emptyInventory(), input: { turn: 0 }, admin: p.admin }));
   return {
     time: snap.time,
     players,

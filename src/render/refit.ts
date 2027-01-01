@@ -1,6 +1,7 @@
 import type { ButtonPress } from '../buttons.ts';
 import type { Choice, Figure } from '../choices.ts';
 import type { Picture } from '../render3d/portraits.ts';
+import { purse } from '../sim/components/gold.ts';
 import type { MountType } from '../sim/components/guns.ts';
 import { def, kindDef } from '../sim/kinds.ts';
 import { GUNS } from '../sim/kinds/guns.ts';
@@ -8,7 +9,7 @@ import type { State } from '../state.ts';
 import { brokenOn, choiceShown, choicesShown, fleetOf, isForSale, offered, ownShip, shipShown, topicOpen, topicsOf, topicsShown } from '../upgrades.ts';
 import type { Bar, Card, Slot, Topic } from '../upgrades.ts';
 
-// The refit screen, where a player's gold is spent: a menu of every ship, and a whole page for each,
+// The refit screen, where the gold a ship carries is spent: a menu of every ship, and a whole page for each,
 // whether she is theirs or one they might buy. This writes everything on it but the ship: the menu,
 // the labels, the tray at the foot, and the list of what could go in a slot with the card of one of them. render3d/yard.ts draws the ship and puts the labels
 // where they belong on her. How it looks is in src/refit.css.
@@ -53,7 +54,7 @@ function shipsFor(s: State, pictureOf: PictureOf): string {
     const own = ownShip(s, kind);
     const sailing = own === s.me.ship;
     const price = kindDef(kind).hull!.price!;
-    const foot = own ? `<span class="do">Upgrade${Math.min(...topicsOf(own, s.me).map((t) => t.upgrade)) <= s.me.gold ? '<i class="coin"></i>' : ''}</span>` : `<span class="do${price > s.me.gold ? ' dear' : ''}">${gold(price)}</span>`;
+    const foot = own ? `<span class="do">Upgrade${Math.min(...topicsOf(own, s.me).map((t) => t.upgrade)) <= purse(s.me) ? '<i class="coin"></i>' : ''}</span>` : `<span class="do${price > purse(s.me) ? ' dear' : ''}">${gold(price)}</span>`;
     return `<button class="${own ? 'owned' : 'unowned'}" ${does({ do: 'look', kind: sailing ? null : kind })}>${sailing ? '<span class="flag">Sailing</span>' : ''}<img src="${pictureOf(kind as Picture)}" alt="" draggable="false" /><span class="name">${kindDef(kind).name}</span>${foot}</button>`;
   });
   return `<div class="menu"><h2>Your ships <small>${fleet.filter((k) => ownShip(s, k)).length} of ${fleet.length}</small></h2><div class="fleet">${cards.join('')}</div></div>`;
@@ -62,7 +63,7 @@ function shipsFor(s: State, pictureOf: PictureOf): string {
 /** The labels. One has a coin on it if there is something under it that the player can pay for. */
 function labelsFor(s: State, pictureOf: PictureOf): string {
   return topicsShown(s).map((t) => {
-    return `<div class="label ${t.key}"><div class="line"></div><button ${does({ do: 'open', topic: t.key })}><img src="${pictureOf(t.picture)}" alt="" draggable="false" />${t.title}${!isForSale(s) && t.upgrade <= s.me.gold ? '<i class="coin"></i>' : ''}</button></div>`;
+    return `<div class="label ${t.key}"><div class="line"></div><button ${does({ do: 'open', topic: t.key })}><img src="${pictureOf(t.picture)}" alt="" draggable="false" />${t.title}${!isForSale(s) && t.upgrade <= purse(s.me) ? '<i class="coin"></i>' : ''}</button></div>`;
   }).join('');
 }
 
@@ -106,7 +107,7 @@ function footFor(s: State, pictureOf: PictureOf): string {
   // Its cross shuts everything that is open, so it goes to her page afresh.
   if (t) return trayFor(t, gun, { do: 'look', kind: looking }, pictureOf);
   const card = offered(s);
-  if (card) return `<div class="board"><h3>${card.name}</h3><div class="bars">${card.bars!.map(bar).join('')}</div><button class="offer" ${does({ do: 'buy' })}${me.gold < card.price ? ' disabled' : ''}><small>You keep your ${kindDef(me.ship!.kind).name}</small>${priceTag(card.price, me.gold)}</button></div>`;
+  if (card) return `<div class="board"><h3>${card.name}</h3><div class="bars">${card.bars!.map(bar).join('')}</div><button class="offer" ${does({ do: 'buy' })}${purse(me) < card.price ? ' disabled' : ''}><small>You keep your ${kindDef(me.ship!.kind).name}</small>${priceTag(card.price, purse(me))}</button></div>`;
   const left = ship.health.hp / def(ship, 'health').max;
   return `<div class="name-plate">${kindDef(ship.kind).name}${looking ? '<small>Laid up</small>' : ''}<div class="hull-left${left < 0.35 ? ' low' : ''}"><i style="width:${left * 100}%"></i></div></div>`;
 }
@@ -144,7 +145,7 @@ function optionsFor(s: State, pictureOf: PictureOf): string {
   const title = gun === 'all' ? `All ${t.slots.length} ${{ gun: 'guns', turret: 'turrets', tube: 'tubes', battery: 'batteries', bow: 'bow guns' }[t.key as MountType]}` : (t.slots.find((slot) => slot.mount === gun)?.name ?? t.title);
   const status = (c: Choice) => ({ locked: 'Too big', fitted: 'Fitted', owned: 'Owned', dear: gold(c.price), buying: gold(c.price) })[c.look];
   const lines = all.map((c) => `<button class="option ${c.look}${c === shown ? ' on' : ''}" ${does({ do: 'pick', id: c.id })}><img src="${pictureOf(c.picture)}" alt="" draggable="false" /><b>${c.name}</b><span>${status(c)}</span></button>`);
-  return `<div class="panel choices"><h3>${title}</h3>${lines.join('') || '<p>Nothing is fitted here.</p>'}</div>${shown ? cardFor(shown, s.me.gold, pictureOf) : ''}<button class="close" ${does({ do: 'back' })}>✕</button>`;
+  return `<div class="panel choices"><h3>${title}</h3>${lines.join('') || '<p>Nothing is fitted here.</p>'}</div>${shown ? cardFor(shown, purse(s.me), pictureOf) : ''}<button class="close" ${does({ do: 'back' })}>✕</button>`;
 }
 
 /** Does the list open on the left of the page? It is on the side away from what is chosen, as she lies now. */
@@ -170,7 +171,7 @@ export function writeRefit(page: HTMLElement, s: State, pictureOf: PictureOf): v
   page.classList.toggle('looking-in', topic !== null);
   page.classList.toggle('choosing', s.refit!.menu);
   write(page, '.ships', shipsFor(s, pictureOf));
-  write(page, '.purse', `${gold(s.me.gold)}<button ${does({ do: 'shut' })}>Set sail</button>`);
+  write(page, '.purse', `${gold(purse(s.me))}<button ${does({ do: 'shut' })}>Set sail</button>`);
   write(page, '.labels', labelsFor(s, pictureOf));
   write(page, '.marks', marksFor(s));
   write(page, '.foot', footFor(s, pictureOf));

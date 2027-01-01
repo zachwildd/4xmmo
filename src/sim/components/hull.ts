@@ -1,11 +1,12 @@
 import { create, each } from '../entities.ts';
 import type { With } from '../entities.ts';
-import { BOUNTY, earn } from '../game.ts';
+import { ownerOf } from '../game.ts';
 import type { Game, Player, World } from '../game.ts';
 import { directionAwayFromNearestLand, distanceToNearestShoreline } from '../islands.ts';
 import { clamp } from '../math.ts';
 import { def, kindDef } from '../kinds.ts';
 import type { KindId } from '../kinds.ts';
+import { BOUNTY, earn, purse } from './gold.ts';
 import { loaded } from './guns.ts';
 import { hurt, mend, unhurt } from './health.ts';
 import { idle } from './intent.ts';
@@ -71,14 +72,14 @@ export interface Hull {
 }
 
 /** A ship: an entity with a hull, and everything every ship has along with one. */
-export type Ship = With<'pos' | 'heading' | 'motion' | 'health' | 'hull' | 'sails' | 'guns' | 'breakage'>;
+export type Ship = With<'pos' | 'heading' | 'motion' | 'health' | 'hull' | 'sails' | 'guns' | 'breakage' | 'gold'>;
 
 /** Seconds a ship takes to go down. After that she is gone. */
 export const SINK_TIME = 5;
 
 /** Every ship in the world, whoever's she is, oldest first. */
 export function ships(world: World): Ship[] {
-  return [...each(world, 'pos', 'heading', 'motion', 'health', 'hull', 'sails', 'guns', 'breakage')];
+  return [...each(world, 'pos', 'heading', 'motion', 'health', 'hull', 'sails', 'guns', 'breakage', 'gold')];
 }
 
 /** Do two ships belong to the same player? Their shot passes through each other. */
@@ -86,7 +87,7 @@ export function sameOwner(a: Ship, b: Ship): boolean {
   return a.owner !== undefined && a.owner === b.owner;
 }
 
-/** Put a new ship of a kind into the world: heading north, stopped, whole and empty. `owner` is the player she belongs to, if anyone. */
+/** Put a new ship of a kind into the world: heading north, stopped, whole and with no gold. `owner` is the player she belongs to, if anyone. */
 export function createShip(game: World & { nextId: number }, kind: KindId, x: number, y: number, owner?: number): Ship {
   const d = kindDef(kind);
   return create(game, kind, {
@@ -99,6 +100,7 @@ export function createShip(game: World & { nextId: number }, kind: KindId, x: nu
     sails: furled(d.sails!),
     guns: loaded(d.guns!),
     breakage: unbroken(kind),
+    gold: 0,
     intent: idle(),
     ...(d.orders ? { orders: [] } : {}),
   }) as Ship;
@@ -116,13 +118,14 @@ export function buyBlock(kind: KindId, by: Player): string {
   if (!by.ship) return 'You are not at the helm of a ship';
   if ([by.ship, ...by.laidUp].some((s) => s.kind === kind)) return 'You have one already';
   if (by.ship.hull.sinking > 0) return 'Your ship is sinking';
-  if (by.gold < price) return 'Not enough gold';
+  if (purse(by) < price) return 'Not enough gold';
   return '';
 }
 
 /**
  * Change a ship for one of another kind, where she lies. She is the same entity: she keeps her
- * id, her owner, her place, her heading, her way and the sail she has set.
+ * id, her owner, her place, her heading, her way, the sail she has set
+ * and the gold she carries.
  * Everything her kind decides is the new kind's: she is unhurt,
  * she carries its standard guns, loaded, its standard sailcloth and rudder, and nothing fitted to
  * her before. `buyShip` calls this, once she has been laid up as she was.
@@ -206,15 +209,16 @@ export function hullMetBetween(s: Ship, x0: number, y0: number, x1: number, y1: 
 }
 
 /**
- * A ship takes damage. If that is the end of her she starts to sink, and `by`, the player whose doing it was, if anyone's, is credited with her and paid the bounty.
+ * A ship takes damage. If that is the end of her she starts to sink, and `by`, the ship whose doing it was, if any's, is paid the bounty. Her owner, if she has one, is credited with the kill.
  */
-export function damageShip(game: Game, s: Ship, damage: number, by: Player | null): void {
+export function damageShip(game: Game, s: Ship, damage: number, by: Ship | null): void {
   if (!hurt(s.health, damage)) return;
   s.hull.sinking = 1e-6;
   game.events.push({ type: 'sunk', x: s.pos.x, y: s.pos.y });
   if (by) {
-    by.kills++;
     earn(by, BOUNTY);
+    const owner = ownerOf(game, by);
+    if (owner) owner.kills++;
   }
 }
 

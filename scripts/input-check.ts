@@ -11,6 +11,7 @@ import { handle } from '../src/handle.ts';
 import type { Output, Step } from '../src/outputs.ts';
 import type { Command } from '../src/sim/commands.ts';
 import { rebuild, shipApart } from '../src/sim/components/hull.ts';
+import type { Ship } from '../src/sim/components/hull.ts';
 import { restoreGuns } from '../src/sim/components/guns.ts';
 import type { Mount } from '../src/sim/components/guns.ts';
 import { def, KINDS } from '../src/sim/kinds.ts';
@@ -74,6 +75,11 @@ const sent = (st: Step): Command[] => st.outputs.flatMap((o) => ('send' in o ? [
 const played = (st: Step): string[] => st.outputs.flatMap((o) => ('play' in o ? [o.play] : []));
 /** The same state with the mouse over a world point. */
 const at = (s: State, x: number, y: number): State => frozen({ ...s, mouse: toScreen(s.cam, VIEW, x, y) });
+/** The same world with ships of these kinds carrying so much gold, as a server would next send it. */
+const withGold = (s: State, gold: { [kind: string]: number }): World => {
+  const entities = s.world.entities.map((e) => (e.owner === s.me.id && e.kind in gold ? { ...e, gold: gold[e.kind] } : e));
+  return { ...s.world, entities, players: s.world.players.map((p) => ({ ...p, ship: (entities.find((e) => e.id === p.ship?.id) ?? null) as Ship | null })) };
+};
 /** One whole frame with nothing happening in the world. */
 const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEvent[] = [], world: World = s.world): Step =>
   update(frozen(s), { now, world, you: s.me.id, events, keyPresses, viewport: VIEW });
@@ -148,10 +154,12 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   }
 
   {
-    const paid = atSea();
-    const now = takeWorld(paid, { ...paid.world, players: paid.world.players.map((p) => ({ ...p, gold: p.gold + 50 })) }, paid.me.id);
+    const g = soloGame(1, SEA);
+    addShip(g, g.local, 'cutter');
+    const before = client(g);
+    const now = takeWorld(before, withGold(before, { brig: 50, cutter: 100 }), before.me.id);
     const same = takeWorld(now, now.world, now.me.id);
-    check('a change in gold is said once, with what there is now', now.toasts.length === 1 && now.toasts[0].text.startsWith('+50 gold') && same.toasts.length === 1, now.toasts.map((t) => t.text).join('; '));
+    check('a change in what any ship of theirs carries is said once, with what she has now', now.toasts.map((t) => t.text).join('; ') === '+50 gold: your brig carries 50; +100 gold: your cutter carries 100' && same.toasts.length === 2, now.toasts.map((t) => t.text).join('; '));
   }
 
   const off = play(atHome(), [key('KeyM')]);
@@ -240,7 +248,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
 {
   const opened = (kind: KindId, gold = 0): State => {
     const s = client(soloGame(1, SEA, kind));
-    s.me.gold = gold;
+    s.me.ship.gold = gold;
     return play(s, [key('KeyR'), { on: 'button', press: { do: 'look', kind: null } }]).state;
   };
   const press = (button: ButtonPress): Press => ({ on: 'button', press: button });
@@ -334,20 +342,20 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   check('nothing is sent for what cannot be paid for, or with nothing offered', sent(poor).length === 0 && played(poor).includes('error') && sent(nothing).length === 0, `10 gold: ${sent(poor).length} sent, heard ${played(poor).join(', ')}; nothing offered: ${sent(nothing).length} sent`);
 
   // The server takes the gold and changes her. What was bought is then shown, and she is looked at as the player's own.
-  const paid = (s: State, gold: number): World => ({ ...s.world, players: s.world.players.map((p) => ({ ...p, gold })) });
-  const waiting = takeWorld(ship.state, paid(ship.state, 9000), ship.state.me.id);
-  rebuild(rich.me.ship, 'galleon');
-  const bought = closeStale(takeWorld(waiting, paid(waiting, 7500), waiting.me.id));
+  const waiting = takeWorld(ship.state, withGold(ship.state, { brig: 9000 }), ship.state.me.id);
+  const changed = withGold(waiting, { brig: 7500 });
+  rebuild(changed.players[0].ship!, 'galleon');
+  const bought = closeStale(takeWorld(waiting, changed, waiting.me.id));
   check('what was bought is shown once the gold for it has gone, and not before', waiting.refit?.prize === null && bought.refit?.prize?.card.name === 'Galleon' && bought.refit.buying === null && open(bought) === 'own/null/null' && bought.toasts.length === 0, `before: ${JSON.stringify(waiting.refit?.prize)}; after: ${bought.refit?.prize?.card.name}, on ${open(bought)}, ${bought.toasts.length} messages`);
 
   // The brig is now laid up. Her page is one of the player's own, where she can be bettered, and it stays open when she is.
   const brig = shipApart('brig', 77, bought.me.id);
-  const both = frozen({ ...bought, me: { ...bought.me, laidUp: [brig], gold: 9000 } });
+  const both = frozen({ ...bought, me: { ...bought.me, laidUp: [brig] } });
   const page = play(both, [press({ do: 'look', kind: 'brig' })]).state;
   const cloth2 = play(page, having('cloth', 'fine'));
   const [, mend] = sent(cloth2);
   const had = play(page, [press({ do: 'buy' })]);
-  const stays = closeStale(takeWorld(cloth2.state, { ...cloth2.state.world, players: [{ ...cloth2.state.me, gold: 8850 }] }, cloth2.state.me.id));
+  const stays = closeStale(takeWorld(cloth2.state, withGold({ ...cloth2.state, world: { ...cloth2.state.world, players: [cloth2.state.me] } }, { galleon: 7350 }), cloth2.state.me.id));
   check('a ship that is laid up is bettered from her own page, which stays open, and is not offered for sale', mend?.c === 'fit-part' && mend.ship === 77 && sent(cloth2).length === 2 && sent(had).length === 0 && open(stays) === 'brig/cloth/null' && stays.refit?.prize !== null, `sent ${JSON.stringify(mend)}; then on ${open(stays)}; buying her again: ${sent(had).length} sent`);
 
   // A cutter's sixth gun is chosen and she becomes a sloop, which has four. A galleon's guns are open and she becomes a destroyer, which has turrets.
@@ -385,7 +393,7 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   first.hull.sinking = 1;
   const goingDown = play(sailing, [key('KeyF')]);
   first.hull.sinking = 0;
-  check('F leaves the helm, but not with the refit screen up or while she is going down', JSON.stringify(sent(left)) === '[{"c":"helm","ship":null}]' && !sent(inRefit).length && inRefit.state.refit !== null && !sent(goingDown).length && played(goingDown).join() === 'error', `sent ${JSON.stringify(sent(left))}; in the refit screen ${JSON.stringify(sent(inRefit))}; going down ${JSON.stringify(sent(goingDown))}`);
+  check('F leaves the helm, even as she goes down, but not with the refit screen up', JSON.stringify(sent(left)) === '[{"c":"helm","ship":null}]' && !sent(inRefit).length && inRefit.state.refit !== null && JSON.stringify(sent(goingDown)) === JSON.stringify(sent(left)), `sent ${JSON.stringify(sent(left))}; in the refit screen ${JSON.stringify(sent(inRefit))}; going down ${JSON.stringify(sent(goingDown))}`);
 
   const open = play(sailing, [key('KeyR')]).state;
   g.local.ship = null;

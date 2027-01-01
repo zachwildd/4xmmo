@@ -2,10 +2,11 @@ import { eyeOf, TILT_MAX, TILT_MIN } from './camera.ts';
 import type { Flags } from './flags.ts';
 import { groundHeight } from './ground.ts';
 import type { Viewport } from './render/frame.ts';
-import { playerById } from './sim/game.ts';
+import { byId } from './sim/entities.ts';
+import { fleet, playerById } from './sim/game.ts';
 import type { GameEvent, World } from './sim/game.ts';
 import { clamp, wrapAngle } from './sim/math.ts';
-import { def } from './sim/kinds.ts';
+import { def, kindDef } from './sim/kinds.ts';
 import type { KindId } from './sim/kinds.ts';
 import type { Lot } from './sim/components/guns.ts';
 import type { Refit, State } from './state.ts';
@@ -28,20 +29,19 @@ export function tick(s: State, now: number, viewport: Viewport): State {
 
 /**
  * Take the server's picture of the world for this moment, and find this client's player in it. If
- * their gold has changed, a message says so, unless the refit screen is up, which shows it.
+ * the gold one of their ships carries has changed, a message says so, unless she is on the refit screen, which shows it.
  * Gold gone while something is being bought means it is theirs: what was bought is shown.
  */
 export function takeWorld(s: State, world: World, you: number): State {
   const me = playerById(world, you)!;
-  const more = me.gold - s.me.gold;
-  const next = { ...s, world, me };
-  if (!me.ship) next.refit = null;
-  if (next.refit) {
-    const { buying } = next.refit;
-    if (more >= 0 || !buying) return next;
-    return refit(next, { buying: null, prize: { card: buying.card, at: s.now } });
+  let next: State = { ...s, world, me, refit: me.ship ? s.refit : null };
+  for (const ship of fleet(world, me)) {
+    const more = ship.gold - (byId(s.world, ship.id)?.gold ?? ship.gold);
+    if (!more) continue;
+    if (!next.refit || ship !== me.ship) next = say(next, `${more > 0 ? '+' : '−'}${Math.abs(more)} gold: your ${kindDef(ship.kind).name.toLowerCase()} carries ${ship.gold}`);
+    else if (more < 0 && next.refit.buying) next = refit(next, { buying: null, prize: { card: next.refit.buying.card, at: s.now } });
   }
-  return more ? say(next, `${more > 0 ? '+' : '−'}${Math.abs(more)} gold: you have ${me.gold}`) : next;
+  return next;
 }
 
 /**

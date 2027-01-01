@@ -6,7 +6,8 @@ import { decode, MAX_PLAYERS, PROTOCOL_VERSION } from '../src/net/wire.ts';
 import type { ServerMessage, Snapshot, Welcome } from '../src/net/wire.ts';
 import type { Command } from '../src/sim/commands.ts';
 import type { World } from '../src/sim/game.ts';
-import { earn, playerById, stepGame } from '../src/sim/game.ts';
+import { playerById, stepGame } from '../src/sim/game.ts';
+import { earn } from '../src/sim/components/gold.ts';
 import { restoreGuns } from '../src/sim/components/guns.ts';
 import { def } from '../src/sim/kinds.ts';
 import { putIn } from '../src/sim/inventory.ts';
@@ -92,7 +93,7 @@ const b = await connect('Bart');
   const hers = a.game().player.id;
   // A gun is paid for in gold, and a player joins with none: Anne is given the price of a light cannon and no more.
   const anne = server.game.players.find((p) => p.name === 'Anne')!;
-  earn(anne, 50);
+  earn(anne.ship, 50);
   // Bart asks for a gun on Anne's ship, and Anne for one too big, one that is not a gun, and one where she has no mount.
   b.cmd({ c: 'fit', ship: hers, mount: 1, gun: 'light-cannon' });
   a.cmd({ c: 'fit', ship: hers, mount: 2, gun: 'heavy-cannon' });
@@ -103,7 +104,7 @@ const b = await connect('Bart');
   await sleep(300);
   const mine = a.game().player.guns.mounts.map((gun) => gun.gun).join(' ');
   const his = b.game().ships.find((ship) => ship.id === hers)?.guns.mounts.map((gun) => gun.gun).join(' ');
-  check('a player fits a gun to their own ship and pays for it in gold, the other sees it, and nothing else asked for is done', mine === 'light-cannon cannon cannon cannon cannon cannon cannon cannon' && his === mine && anne.gold === 0, `Anne's guns: ${mine}; as Bart sees them: ${his}; ${anne.gold} gold left of 50`);
+  check('a player fits a gun to their own ship and pays for it in gold, the other sees it, and nothing else asked for is done', mine === 'light-cannon cannon cannon cannon cannon cannon cannon cannon' && his === mine && anne.ship.gold === 0, `Anne's guns: ${mine}; as Bart sees them: ${his}; ${anne.ship.gold} gold left of 50`);
 }
 
 // --- Fitting a part: a command, checked by the server, and seen by everyone ---------------
@@ -111,7 +112,7 @@ const b = await connect('Bart');
   const hers = a.game().player.id;
   // Anne is given the price of one part and no more.
   const anne = server.game.players.find((p) => p.name === 'Anne')!;
-  earn(anne, 150);
+  earn(anne.ship, 150);
   // Bart asks for a part on Anne's ship, and Anne for a rudder as her sails, for a part in a slot there is not, and then for a rudder. The sails she asks for last she can no longer pay for.
   b.cmd({ c: 'fit-part', ship: hers, slot: 'cloth', part: 'fine' });
   a.cmd({ c: 'fit-part', ship: hers, slot: 'cloth', part: 'balanced' });
@@ -123,17 +124,17 @@ const b = await connect('Bart');
   await sleep(300);
   const mine = JSON.stringify(a.game().player.sails.fitted);
   const his = JSON.stringify(b.game().ships.find((ship) => ship.id === hers)?.sails.fitted);
-  check('a player fits a part to their own ship and pays for it in gold, the other sees it, and nothing else asked for is done', mine === '{"cloth":"canvas","rudder":"balanced"}' && his === mine && anne.gold === 0 && a.game().local.gold === 0, `Anne's parts: ${mine}; as Bart sees them: ${his}; ${anne.gold} gold left of 150`);
+  check('a player fits a part to their own ship and pays for it in gold, the other sees it, and nothing else asked for is done', mine === '{"cloth":"canvas","rudder":"balanced"}' && his === mine && anne.ship.gold === 0 && a.game().local.ship.gold === 0, `Anne's parts: ${mine}; as Bart sees them: ${his}; ${anne.ship.gold} gold left of 150`);
 }
 
 // --- The dearest ship there is: bought over a real connection ---
 {
   const d = await connect('Dora');
-  earn(server.game.players.find((p) => p.name === 'Dora')!, 5000);
+  earn(server.game.players.find((p) => p.name === 'Dora')!.ship, 5000);
   d.cmd({ c: 'buy-ship', kind: 'galleass' });
   await sleep(300);
   const { kind, guns } = d.game().player;
-  const left = d.game().local.gold;
+  const left = d.game().local.ship.gold;
   check('a player with 5000 gold buys the galleass and is in her, with all her batteries', kind === 'galleass' && guns.mounts.length === 21 && guns.mounts.every((m) => m.gun) && left === 0, `Dora's ship: ${kind}, ${guns.mounts.length} guns; ${left} gold left`);
   d.ws.close();
   await sleep(100);
@@ -145,21 +146,21 @@ const b = await connect('Bart');
   const c = await connect('Cass');
   const hers = c.game().player.id;
   const cass = server.game.players.find((p) => p.name === 'Cass')!;
-  earn(cass, 1000);
+  earn(cass.ship, 1000);
   // Cass asks for a kind she cannot pay for, the kind she has, and what is not a kind.
   c.cmd({ c: 'buy-ship', kind: 'galleon' });
   c.cmd({ c: 'buy-ship', kind: 'brig' });
   c.cmd({ c: 'buy-ship', kind: 'constructor' });
   await sleep(300);
-  const refused = c.game().player.kind === 'brig' && cass.gold === 1000;
+  const refused = c.game().player.kind === 'brig' && cass.ship.gold === 1000;
   c.cmd({ c: 'buy-ship', kind: 'reaver' });
   await sleep(300);
   const mine = c.game().player;
   const his = b.game().ships.find((ship) => ship.id === hers);
-  check('a player buys a ship and pays for it in gold, the other sees her and her guns, and nothing else asked for is done', refused && mine.id === hers && mine.kind === 'reaver' && mine.guns.mounts.length === 10 && his?.kind === 'reaver' && his.guns.mounts.length === 10 && c.game().local.gold === 0 && cass.gold === 0, `Cass's ship: a ${mine.kind} with ${mine.guns.mounts.length} guns; as Bart sees her: a ${his?.kind} with ${his?.guns.mounts.length}; ${cass.gold} gold left of 1000`);
+  check('a player buys a ship and pays for it in gold, the other sees her and her guns, and nothing else asked for is done', refused && mine.id === hers && mine.kind === 'reaver' && mine.guns.mounts.length === 10 && his?.kind === 'reaver' && his.guns.mounts.length === 10 && c.game().local.ship.gold === 0 && cass.ship.gold === 0, `Cass's ship: a ${mine.kind} with ${mine.guns.mounts.length} guns; as Bart sees her: a ${his?.kind} with ${his?.guns.mounts.length}; ${cass.ship.gold} gold left of 1000`);
   // The brig is laid up: Cass is told of her, can have her bettered, and has her still after signing in again. Bart is told nothing.
   const laidUp = () => c.game().local.laidUp;
-  earn(cass, 150);
+  earn(cass.ship, 150);
   c.cmd({ c: 'buy', sort: 'cloth', item: 'fine', n: 1 });
   c.cmd({ c: 'fit-part', ship: laidUp()[0]?.id ?? 0, slot: 'cloth', part: 'fine' });
   await sleep(300);
@@ -251,10 +252,10 @@ const b = await connect('Bart');
   const where = { x: g.player.pos.x, y: g.player.pos.y };
   const anne = server.game.players.find((p) => p.name === 'Anne')!;
   // She comes by some gold, which she and everyone else are told of.
-  earn(anne, 150);
+  earn(anne.ship, 150);
   await sleep(200);
-  const hisView = b.game().players.find((p) => p.name === 'Anne')?.gold;
-  check('a player\'s gold arrives in their snapshot, and in everyone else\'s', a.game().local.gold === 150 && hisView === 150, `Anne sees ${a.game().local.gold} gold; Bart sees her with ${hisView}`);
+  const hisView = b.game().players.find((p) => p.name === 'Anne')?.ship?.gold;
+  check('what gold a ship carries is told to her owner, and to everyone else', a.game().local.ship.gold === 150 && hisView === 150, `Anne sees ${a.game().local.ship.gold} gold; Bart sees her with ${hisView}`);
   // She has an RPG in her inventory, which she is told of and nobody else is.
   putIn(anne.inventory, 'gun', 'rpg');
   await sleep(200);
@@ -279,7 +280,7 @@ const b = await connect('Bart');
   const g2 = a2.game();
   const drift = Math.hypot(g2.player.pos.x - where.x, g2.player.pos.y - where.y);
   check('after a server restart she is where she left off, in the same ship, as hurt as she was', drift < 15 && g2.player.kind === 'brig' && g2.player.health.hp === 63 && g2.ships.filter((s) => s.owner === g2.local.id).length === 1, `${drift.toFixed(1)} m from where she was seen last; a ${g2.player.kind} with ${g2.player.health.hp} health`);
-  check('but her gold is not saved: a restart is a new match', g2.local.gold === 0 && server.game.players[0].gold === 0, `${g2.local.gold} gold after the restart`);
+  check('but her gold is not saved: a restart is a new match', g2.local.ship.gold === 0 && server.game.players[0].ship.gold === 0, `${g2.local.ship.gold} gold after the restart`);
   const guns = g2.player.guns.mounts.map((gun) => gun.gun ?? 'empty').join(' ');
   check('and her guns are on their mounts, and an empty mount is still empty', guns === 'light-cannon empty bronze-light-cannon cannon cannon cannon cannon cannon', guns);
   check('and her inventory is as it was', g2.local.inventory.gun.rpg === 1 && server.game.players[0].inventory.gun.rpg === 1, JSON.stringify(g2.local.inventory));

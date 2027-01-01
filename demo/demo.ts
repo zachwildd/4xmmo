@@ -53,7 +53,7 @@ const find = (id: string) => document.getElementById(id)!;
   hurt.me.ship!.sails.notch = 0;
   show('Brig, nearly sunk and aground, with messages', {
     ...hurt,
-    toasts: [toastFor({ type: 'broke', what: 'rudder' } as never, 0)!, { ...textToast('+50 gold: you have 450', 0), tone: 'good' }, textToast('Sound off', 0)],
+    toasts: [toastFor({ type: 'broke', what: 'rudder' } as never, 0)!, { ...textToast('+50 gold: your brig carries 450', 0), tone: 'good' }, textToast('Sound off', 0)],
   });
 }
 

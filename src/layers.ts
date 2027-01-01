@@ -79,8 +79,7 @@ const sailingLayer: Layer = {
         return step(s, { send: { c: 'fire', x, y, type: others.includes(s.firing) ? s.firing : others[0] } });
       }
       case 'KeyF':
-        // The helm of a ship that is going down cannot be left.
-        return s.me.ship!.hull.sinking > 0 ? step(s, { play: 'error' }) : step(s, { play: 'click' }, { send: { c: 'helm', ship: null } });
+        return step(s, { play: 'click' }, { send: { c: 'helm', ship: null } });
       case 'KeyR': {
         const opened = showRefit(s, true);
         // A ship that is sinking cannot be refitted, and the sound says so.

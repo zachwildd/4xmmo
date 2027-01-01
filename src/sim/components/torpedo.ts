@@ -1,6 +1,5 @@
 import { breakAt } from './breakage.ts';
 import { create, each, remove } from '../entities.ts';
-import { ownerOf } from '../game.ts';
 import type { Game } from '../game.ts';
 import { distanceToNearestShoreline } from '../islands.ts';
 import { def, kindDef } from '../kinds.ts';
@@ -75,7 +74,7 @@ export function stepTorpedoes(game: Game, dt: number): void {
     if (struck) {
       game.events.push({ type: 'impact', x: at.x, y: at.y, shot: e.kind, surface: 'hull', dir, ship: struck.id });
       breakAt(game, struck, at.x, at.y, 0.2, e.torpedo.damage, def(e, 'torpedo').hole);
-      damageShip(game, struck, e.torpedo.damage, from ? ownerOf(game, from) : null);
+      damageShip(game, struck, e.torpedo.damage, from ?? null);
     } else if (distanceToNearestShoreline(x1, y1) <= 0) {
       // It has run onto the shore, and goes no further: it does not cross land.
       game.events.push({ type: 'impact', x: x1, y: y1, shot: e.kind, surface: 'land', dir });

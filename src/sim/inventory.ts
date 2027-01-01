@@ -1,3 +1,4 @@
+import { purse } from './components/gold.ts';
 import { GUNS } from './kinds/guns.ts';
 import type { GunId } from './kinds/guns.ts';
 import { partDef } from './kinds/parts.ts';
@@ -40,7 +41,7 @@ export function buyItemBlock(sort: unknown, id: unknown, n: unknown, by: Player)
   const price = priceOf(sort, id);
   if (price === undefined || !Number.isInteger(n) || (n as number) < 1) return 'There is no such item';
   if (price === 0) return 'That is not for sale';
-  return by.gold < price * (n as number) ? 'Not enough gold' : '';
+  return purse(by) < price * (n as number) ? 'Not enough gold' : '';
 }
 
 /** The inventory a player had when they were saved. Anything in the save that is not a count of some item there is, is left out. */

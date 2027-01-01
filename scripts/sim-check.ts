@@ -1,5 +1,6 @@
 // Headless sanity check of the sailing model: node scripts/sim-check.ts
-import { addPlayer, addShip, BOUNTY, earn, fleet, lookingAt, spend, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
+import { BOUNTY, earn, spend } from '../src/sim/components/gold.ts';
+import { addPlayer, addShip, fleet, lookingAt, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
 import { createWorld } from '../src/sim/game.ts';
 import { wrapAngle } from '../src/sim/math.ts';
 import { CHUNK } from '../src/sim/chunks.ts';
@@ -300,14 +301,14 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 // Keep firing until it goes down, then check a replacement arrives.
 {
   const { g, hulk } = gunnery(60, 1);
-  const goldAtFirst = g.local.gold;
+  const goldAtFirst = g.local.ship.gold;
   let t = 0;
   while (hulk.health.hp > 0 && t < 120) { fireAt(g, g.player, hulk.pos.x, hulk.pos.y); tick(g, { turn: 0 }, STEP); t += STEP; }
   const sunkAt = t;
   for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
   const fresh = g.ships.find((s) => s !== g.player);
   check('sustained fire sinks the target', hulk.health.hp === 0 && g.local.kills === 1, `after ${sunkAt.toFixed(0)} s`);
-  check('a new player has no gold, and sinking a ship pays the bounty', goldAtFirst === 0 && g.local.gold === BOUNTY, `${goldAtFirst} gold at first, ${g.local.gold} after sinking one ship`);
+  check('a new player has no gold, and sinking a ship pays the bounty', goldAtFirst === 0 && g.local.ship.gold === BOUNTY, `${goldAtFirst} gold at first, ${g.local.ship.gold} after sinking one ship`);
   check('a new enemy spawns afterwards', !!fresh && fresh.id !== 99 && fresh.health.hp === def(fresh, 'health').max, `ships ${g.ships.length}`);
 }
 
@@ -476,7 +477,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const small = dock.player;
   const yard = soloGame(1, 'home', 'galleon');
   const big = yard.player;
-  for (const rich of [me, dock.local, yard.local]) earn(rich, 1000);
+  for (const rich of [me, dock.local, yard.local]) earn(rich.ship, 1000);
   buy(home, me, 'gun', 'light-cannon');
   for (const id of ['light-cannon', 'cannon']) putIn(yard.local.inventory, 'gun', id);
   const blocks = [fitBlock(moored, 0, 'light-cannon', me), fitBlock(moored, 0, 'heavy-cannon', me), fitBlock(moored, 0, 'cannon', me), fitBlock(moored, 8, 'light-cannon', me), fitBlock(small, 0, 'cannon', dock.local), fitBlock(big, 0, 'light-cannon', yard.local), fitBlock(big, 0, 'cannon', yard.local)];
@@ -496,25 +497,25 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     { c: 'fit', ship: stranger.id, mount: 0, gun: 'light-cannon' },
   ]) applyCommand(home, me, bad);
   const notHers = fitBlock(stranger, 0, 'light-cannon', me);
-  const refused = gunsOf(moored) === asBuilt && gunsOf(stranger) === asBuilt && me.gold === 950 && notHers === 'Not your ship';
+  const refused = gunsOf(moored) === asBuilt && gunsOf(stranger) === asBuilt && me.ship.gold === 950 && notHers === 'Not your ship';
   applyCommand(home, me, { c: 'fit', ship: moored.id, mount: 3, gun: 'light-cannon' });
   const fitted = gunsOf(moored);
-  check('the fit command changes one gun of a ship of yours, and nothing else it is asked', refused && fitted === 'cannon cannon cannon light-cannon cannon cannon cannon cannon' && moored.guns.mounts[3].reload === 4, `${fitted}; another's: ${notHers}; ${me.gold} gold left of 1000`);
+  check('the fit command changes one gun of a ship of yours, and nothing else it is asked', refused && fitted === 'cannon cannon cannon light-cannon cannon cannon cannon cannon' && moored.guns.mounts[3].reload === 4, `${fitted}; another's: ${notHers}; ${me.ship.gold} gold left of 1000`);
   // A light cannon is 50 gold. With 49 gold there is no having another.
-  const goldLeft = me.gold;
-  spend(me, me.gold - 49);
+  const goldLeft = me.ship.gold;
+  spend(me.ship, me.ship.gold - 49);
   const whyNot = buyItemBlock('gun', 'light-cannon', 1, me);
   buy(home, me, 'gun', 'light-cannon');
   const broke = fitBlock(moored, 4, 'light-cannon', me);
   applyCommand(home, me, { c: 'fit', ship: moored.id, mount: 4, gun: 'light-cannon' });
-  check('a gun is bought with the gold of the player, and one they have not got is not fitted', goldLeft === 950 && whyNot === 'Not enough gold' && broke === 'You have none to fit' && gunsOf(moored) === fitted && me.gold === 49, `gold 1000 → ${goldLeft} for a light cannon, the hold as it was; with 49 gold: ${whyNot}, ${broke}`);
+  check('a gun is bought with the gold of the player, and one they have not got is not fitted', goldLeft === 950 && whyNot === 'Not enough gold' && broke === 'You have none to fit' && gunsOf(moored) === fitted && me.ship.gold === 49, `gold 1000 → ${goldLeft} for a light cannon, the hold as it was; with 49 gold: ${whyNot}, ${broke}`);
   {
     // What is bought goes into the player's inventory. Fitting moves things between it and a ship, and costs nothing. A broken gun does not go back in.
     const g = soloGame(1, SPAWN);
     const { local: who, player: ship } = g;
-    earn(who, 1300);
+    earn(who.ship, 1300);
     const put = (mount: number, gun: string) => applyCommand(g, who, { c: 'fit', ship: ship.id, mount, gun });
-    const has = () => `${who.gold} gold, ${JSON.stringify(who.inventory.gun)}`;
+    const has = () => `${who.ship.gold} gold, ${JSON.stringify(who.inventory.gun)}`;
     put(0, 'rpg');
     const before = `${ship.guns.mounts[0].gun}, ${has()}`;
     buy(g, who, 'gun', 'rpg', 2);
@@ -536,10 +537,10 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     buy(g, who, 'cloth', 'fine');
     sails('fine');
     sails('canvas');
-    earn(who, 150);
+    earn(who.ship, 150);
     applyCommand(g, who, { c: 'buy-ship', kind: 'sloop' });
     sails('fine');
-    check('sails go through the inventory too, and from one ship of the player\'s to another', ship.kind === 'sloop' && ship.sails.fitted.cloth === 'fine' && who.gold === 0 && JSON.stringify(who.inventory.cloth) === '{"canvas":1}', `${ship.sails.fitted.cloth} sails on the ${ship.kind}, ${who.gold} gold, ${JSON.stringify(who.inventory.cloth)}`);
+    check('sails go through the inventory too, and from one ship of the player\'s to another', ship.kind === 'sloop' && ship.sails.fitted.cloth === 'fine' && who.ship.gold === 0 && JSON.stringify(who.inventory.cloth) === '{"canvas":1}', `${ship.sails.fitted.cloth} sails on the ${ship.kind}, ${who.ship.gold} gold, ${JSON.stringify(who.inventory.cloth)}`);
     const rubbish = [undefined, null, 7, 'rpg', [], { gun: 'rpg' }, { gun: { rpg: -1, cannon: 1.5, toString: 2, canvas: 1 }, cloth: { fine: '2' } }].map((saved) => JSON.stringify(restoreInventory(saved)));
     const good = JSON.stringify(restoreInventory({ gun: { rpg: 2 }, rudder: { balanced: 1 } }));
     check('a save puts the inventory back, and anything in it that is not a count of some item is passed over', rubbish.every((r) => r === '{"gun":{},"cloth":{},"rudder":{}}') && good === '{"gun":{"rpg":2},"cloth":{},"rudder":{"balanced":1}}', `${good}; rubbish: ${new Set(rubbish).size} result`);
@@ -547,25 +548,25 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   // A ship of the player's that is under way, not at anchor: her guns are changed there as well as anywhere. The light cannon takes the place of
   // a cannon, which cost twice as much, and nothing is paid back for the gun taken off.
   const sea = soloGame(1, SPAWN);
-  earn(sea.local, 50);
+  earn(sea.local.ship, 50);
   buy(sea, sea.local, 'gun', 'light-cannon');
   const atSea = fitBlock(sea.player, 1, 'light-cannon', sea.local);
   applyCommand(sea, sea.local, { c: 'fit', ship: sea.player.id, mount: 1, gun: 'light-cannon' });
-  check('a gun is fitted at sea as it is at home, and nothing is paid back for the gun it takes the place of', atSea === '' && sea.player.guns.mounts[1].gun === 'light-cannon' && sea.local.gold === 0, `unmoored: ${atSea || 'fits'}; ${sea.local.gold} gold left of 50`);
+  check('a gun is fitted at sea as it is at home, and nothing is paid back for the gun it takes the place of', atSea === '' && sea.player.guns.mounts[1].gun === 'light-cannon' && sea.local.ship.gold === 0, `unmoored: ${atSea || 'fits'}; ${sea.local.ship.gold} gold left of 50`);
   // A ship that is going down is past refitting, whatever her player has.
   const lost = soloGame(1, SPAWN);
-  earn(lost.local, 1000);
+  earn(lost.local.ship, 1000);
   lost.player.hull.sinking = 1e-6;
   const sinking = fitBlock(lost.player, 1, 'light-cannon', lost.local);
   applyCommand(lost, lost.local, { c: 'fit', ship: lost.player.id, mount: 1, gun: 'light-cannon' });
-  check('no gun is fitted to a ship that is sinking', sinking === 'She is sinking' && lost.player.guns.mounts[1].gun === 'cannon' && lost.local.gold === 1000, `${sinking}; ${lost.local.gold} gold left of 1000`);
+  check('no gun is fitted to a ship that is sinking', sinking === 'She is sinking' && lost.player.guns.mounts[1].gun === 'cannon' && lost.local.ship.gold === 1000, `${sinking}; ${lost.local.ship.gold} gold left of 1000`);
   // A bronze gun is the better gun of its size. It costs twice the gold of the iron one, and makes more of the same shot.
   const noGold = buyItemBlock('gun', 'bronze-cannon', 1, me);
-  earn(me, 151);
+  earn(me.ship, 151);
   buy(home, me, 'gun', 'bronze-cannon');
   applyCommand(home, me, { c: 'fit', ship: moored.id, mount: 5, gun: 'bronze-cannon' });
-  const bronzed = moored.guns.mounts[5].gun === 'bronze-cannon' && me.gold === 0;
-  earn(me, 1000);
+  const bronzed = moored.guns.mounts[5].gun === 'bronze-cannon' && me.ship.gold === 0;
+  earn(me.ship, 1000);
   const tooBig = fitBlock(moored, 6, 'bronze-heavy-cannon', me);
   const paths = (['light-cannon', 'cannon', 'heavy-cannon'] as const).map((id) => `${GUNS[id].name} ${GUNS[id].price} → ${GUNS[GUNS[id].upgradeTo].name} ${GUNS[GUNS[id].upgradeTo].price}`);
   const dearer = (['light-cannon', 'cannon', 'heavy-cannon'] as const).every((id) => GUNS[GUNS[id].upgradeTo].price === 2 * GUNS[id].price);
@@ -590,7 +591,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     fireAt(g, ship, ship.pos.x + 80 * Math.cos(ship.heading + Math.PI / 2), ship.pos.y + 80 * Math.sin(ship.heading + Math.PI / 2));
     for (let i = 0; i < 1 / STEP; i++) tick(g, { turn: 0 }, STEP);
     ship.health.hp = 40;
-    earn(me, 1200);
+    earn(me.ship, 1200);
     const before = { id: ship.id, owner: ship.owner, x: ship.pos.x, y: ship.pos.y, heading: ship.heading, vx: ship.motion.vx, vy: ship.motion.vy, notch: ship.sails.notch, set: ship.sails.set, reloading: ship.guns.mounts.filter((gun) => gun.reload > 0).length };
     const allowed = buyBlock('reaver', me);
     applyCommand(g, me, { c: 'buy-ship', kind: 'reaver' });
@@ -601,7 +602,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const standard = def(ship, 'guns').mounts;
     const armed = ship.guns.mounts.length === standard.length && ship.guns.mounts.every((gun, i) => gun.gun === (standard[i].standard ?? null) && gun.reload === 0 && gun.fireIn === -1);
     check('she is unhurt, carries the new kind\'s standard guns, loaded', ship.health.hp === KINDS.reaver.health.max && before.reloading > 0 && armed && standard.length === 10, `hull 40 → ${ship.health.hp}; ${ship.guns.mounts.length} guns, ${ship.guns.mounts.filter((gun) => gun.reload > 0).length} loading where ${before.reloading} were`);
-    check('the price of the new kind is paid in gold', me.gold === 200 && KINDS.reaver.hull.price === 1000, `1200 gold → ${me.gold}`);
+    check('the price of the new kind is paid in gold', me.ship.gold === 200 && KINDS.reaver.hull.price === 1000, `1200 gold → ${me.ship.gold}`);
     // She still sails and fights as any ship of her new kind: under full sail, and firing to starboard.
     for (let i = 0; i < 6 / STEP; i++) tick(g, { turn: 0.3 }, STEP);
     const fired = fireAt(g, ship, ship.pos.x + 80 * Math.cos(ship.heading + Math.PI / 2), ship.pos.y + 80 * Math.sin(ship.heading + Math.PI / 2));
@@ -614,19 +615,19 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const g = soloGame(1, SPAWN);
     const ship = g.player;
     const me = g.local;
-    earn(me, 1000);
+    earn(me.ship, 1000);
     const whys = [buyBlock('reaver', me), buyBlock('galleon', me), buyBlock('brig', me), buyBlock('cutter', me), buyBlock('tree', me)];
     for (const kind of ['galleon', 'brig', 'cutter', 'tree', 'toString', 7, undefined]) applyCommand(g, me, { c: 'buy-ship', kind });
     ship.hull.sinking = 1e-6;
     const sinking = buyBlock('reaver', me);
     applyCommand(g, me, { c: 'buy-ship', kind: 'reaver' });
-    check('a ship is not bought with too little gold, if they have one, if it is not for sale, or while theirs is sinking, and none of it costs anything', whys.join('|') === '|Not enough gold|You have one already|Not for sale|Not for sale' && sinking === 'Your ship is sinking' && ship.kind === 'brig' && me.laidUp.length === 0 && me.gold === 1000, `with 1000 gold: reaver ${whys[0] || 'allowed'}, galleon ${whys[1]}, brig ${whys[2]}, cutter ${whys[3]}, tree ${whys[4]}; going down: ${sinking}; ${me.gold} gold, still a ${ship.kind}`);
+    check('a ship is not bought with too little gold, if they have one, if it is not for sale, or while theirs is sinking, and none of it costs anything', whys.join('|') === '|Not enough gold|You have one already|Not for sale|Not for sale' && sinking === 'Your ship is sinking' && ship.kind === 'brig' && me.laidUp.length === 0 && me.ship.gold === 1000, `with 1000 gold: reaver ${whys[0] || 'allowed'}, galleon ${whys[1]}, brig ${whys[2]}, cutter ${whys[3]}, tree ${whys[4]}; going down: ${sinking}; ${me.ship.gold} gold, still a ${ship.kind}`);
   }
   {
     // A ship that is laid up can still be bettered, stays out of the world, and is not lost with the one that is sailed.
     const g = soloGame(1, SPAWN);
     const me = g.local;
-    earn(me, 1600 + 200 + 150);
+    earn(me.ship, 1600 + 200 + 150);
     applyCommand(g, me, { c: 'buy-ship', kind: 'galleon' });
     const old = me.laidUp[0];
     buy(g, me, 'gun', 'bronze-cannon');
@@ -634,15 +635,15 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     applyCommand(g, me, { c: 'fit', ship: old.id, mount: 0, gun: 'bronze-cannon' });
     applyCommand(g, me, { c: 'fit-part', ship: old.id, slot: 'cloth', part: 'fine' });
     applyCommand(g, me, { c: 'buy-ship', kind: 'brig' });
-    const bettered = old.guns.mounts[0].gun === 'bronze-cannon' && old.sails.fitted.cloth === 'fine' && g.player.guns.mounts[0].gun !== 'bronze-cannon' && me.gold === 100;
+    const bettered = old.guns.mounts[0].gun === 'bronze-cannon' && old.sails.fitted.cloth === 'fine' && g.player.guns.mounts[0].gun !== 'bronze-cannon' && me.ship.gold === 100 && old.gold === 0;
     const thief = addPlayer(g, 'Thief');
-    earn(thief, 1000);
+    earn(thief.ship, 1000);
     putIn(thief.inventory, 'gun', 'bronze-cannon');
     applyCommand(g, thief, { c: 'fit', ship: old.id, mount: 1, gun: 'bronze-cannon' });
-    const safe = old.guns.mounts[1].gun === 'cannon' && thief.gold === 1000;
+    const safe = old.guns.mounts[1].gun === 'cannon' && thief.ship.gold === 1000;
     g.player.hull.sinking = 1e-6;
     for (let i = 0; i < 12 / STEP; i++) tick(g, { turn: 0 }, STEP);
-    check('a ship that is laid up can be bettered by her owner and nobody else, and is kept when the one they sail goes down', bettered && safe && g.player.hull.sinking === 0 && me.gold === 0 && me.laidUp.length === 1 && me.laidUp[0] === old && !g.entities.includes(old), `her first gun a ${old.guns.mounts[0].gun}, ${old.sails.fitted.cloth} sails; after sinking: ${me.gold} gold, a ${g.player.kind} afloat and ${me.laidUp.map((one) => one.kind).join(', ')} laid up`);
+    check('a ship that is laid up can be bettered by her owner and nobody else, and is kept when the one they sail goes down', bettered && safe && g.player.hull.sinking === 0 && me.ship.gold === 0 && me.laidUp.length === 1 && me.laidUp[0] === old && !g.entities.includes(old), `her first gun a ${old.guns.mounts[0].gun}, ${old.sails.fitted.cloth} sails; after sinking: ${me.ship.gold} gold, a ${g.player.kind} afloat and ${me.laidUp.map((one) => one.kind).join(', ')} laid up`);
     // Every ship but the cutter is for sale.
     const lines = (Object.keys(KINDS) as KindId[]).filter((id) => kindDef(id).hull).map((id) => `${id} ${kindDef(id).hull!.price ?? 'not for sale'}`);
     check('every kind of ship has a price, but for the one nobody buys', lines.join('; ') === 'sloop 300; cutter not for sale; brig 600; galleon 1500; reaver 1000; galleass 5000; destroyer 3000' && checkKinds().length === 0, lines.join('; '));
@@ -653,12 +654,12 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const better = soloGame(1, SPAWN);
     check('a new ship carries canvas sails and a plain rudder', JSON.stringify(plain.player.sails.fitted) === '{"cloth":"canvas","rudder":"plain"}' && JSON.stringify(shipAt(plain, SPAWN.x + 200, SPAWN.y, 'galleon').sails.fitted) === '{"cloth":"canvas","rudder":"plain"}', JSON.stringify(plain.player.sails.fitted));
     // One brig is left as she is, and the other has both parts bought for her. Each then sails the same course: three seconds from rest, on to her top speed, and round with the wheel hard over.
-    earn(better.local, 300);
+    earn(better.local.ship, 300);
     buy(better, better.local, 'cloth', 'fine');
     buy(better, better.local, 'rudder', 'balanced');
     applyCommand(better, better.local, { c: 'fit-part', ship: better.player.id, slot: 'cloth', part: 'fine' });
     applyCommand(better, better.local, { c: 'fit-part', ship: better.player.id, slot: 'rudder', part: 'balanced' });
-    check('a part is bought and fitted, each by a command', JSON.stringify(better.player.sails.fitted) === '{"cloth":"fine","rudder":"balanced"}' && better.local.gold === 0, `${JSON.stringify(better.player.sails.fitted)}, ${better.local.gold} gold left of 300`);
+    check('a part is bought and fitted, each by a command', JSON.stringify(better.player.sails.fitted) === '{"cloth":"fine","rudder":"balanced"}' && better.local.ship.gold === 0, `${JSON.stringify(better.player.sails.fitted)}, ${better.local.ship.gold} gold left of 300`);
     const course = (g: typeof plain) => {
       setSail(g.player.sails, 3);
       for (let i = 0; i < 3 / STEP; i++) tick(g, { turn: 0 }, STEP);
@@ -675,7 +676,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     check('a balanced rudder turns her 15% faster', was.turning > 0.3 && near(is.turning / was.turning, 1.15), `${was.turning.toFixed(3)} → ${is.turning.toFixed(3)} rad/s with the wheel hard over`);
 
     // Changing her for another kind gives her that kind's standard parts: nothing fitted is carried over.
-    earn(better.local, 1000);
+    earn(better.local.ship, 1000);
     applyCommand(better, better.local, { c: 'buy-ship', kind: 'reaver' });
     check('a ship changed for another kind has that kind\'s standard sails and rudder', better.player.kind === 'reaver' && JSON.stringify(better.player.sails.fitted) === '{"cloth":"canvas","rudder":"plain"}', `a ${kindDef(better.player.kind).name} with ${JSON.stringify(better.player.sails.fitted)}`);
   }
@@ -684,7 +685,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     const g = soloGame(1, SPAWN);
     const ship = g.player;
     const me = g.local;
-    earn(me, 149);
+    earn(me.ship, 149);
     const stranger = shipAt(g, SPAWN.x + 200, SPAWN.y, 'brig');
     const whys = [partBlock(ship, 'cloth', 'fine', me), partBlock(ship, 'cloth', 'balanced', me), partBlock(ship, 'rudder', 'plain', me), partBlock(ship, 'cloth', 'toString', me), partBlock(stranger, 'cloth', 'canvas', me)];
     for (const bad of [
@@ -709,13 +710,13 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
       { c: 'buy', sort: 'gun', item: 'toString', n: 1 },
       { c: 'buy', sort: 'constructor', item: 'fine', n: 1 },
     ]) applyCommand(g, me, bad);
-    const untouched = JSON.stringify([ship.sails.fitted, stranger.sails.fitted]) === '[{"cloth":"canvas","rudder":"plain"},{"cloth":"canvas","rudder":"plain"}]' && me.gold === 149 && JSON.stringify(me.inventory) === '{"gun":{},"cloth":{},"rudder":{}}';
-    earn(me, 1);
+    const untouched = JSON.stringify([ship.sails.fitted, stranger.sails.fitted]) === '[{"cloth":"canvas","rudder":"plain"},{"cloth":"canvas","rudder":"plain"}]' && me.ship.gold === 149 && JSON.stringify(me.inventory) === '{"gun":{},"cloth":{},"rudder":{}}';
+    earn(me.ship, 1);
     putIn(me.inventory, 'cloth', 'fine');
     ship.hull.sinking = 1e-6;
     const sinking = partBlock(ship, 'cloth', 'fine', me);
     applyCommand(g, me, { c: 'fit-part', ship: ship.id, slot: 'cloth', part: 'fine' });
-    check('nothing is bought with too little gold, or that is not for sale, and a part is not fitted if the player has none, if there is no such part or slot, if she has it already, while she is sinking, or to another\'s ship, and none of it costs anything', whys.join('|') === 'You have none to fit|There is no such part|That is fitted already|There is no such part|Not your ship' && sinking === 'She is sinking' && untouched && ship.sails.fitted.cloth === 'canvas' && me.gold === 150, `${whys.join(' | ')} | ${sinking}; ${JSON.stringify(ship.sails.fitted)}, ${me.gold} gold of 150`);
+    check('nothing is bought with too little gold, or that is not for sale, and a part is not fitted if the player has none, if there is no such part or slot, if she has it already, while she is sinking, or to another\'s ship, and none of it costs anything', whys.join('|') === 'You have none to fit|There is no such part|That is fitted already|There is no such part|Not your ship' && sinking === 'She is sinking' && untouched && ship.sails.fitted.cloth === 'canvas' && me.ship.gold === 150, `${whys.join(' | ')} | ${sinking}; ${JSON.stringify(ship.sails.fitted)}, ${me.ship.gold} gold of 150`);
 
     // A save puts her parts back, and anything in it that is not a part is passed over.
     const saved = shipAt(g, SPAWN.x + 400, SPAWN.y, 'sloop');
@@ -730,18 +731,18 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     // A cutter with a gun bought for an empty mount becomes a sloop: four light cannon, as any sloop, and the gun bought is gone with the mount it stood on.
     const g = soloGame(1, SPAWN, 'cutter');
     const ship = g.player;
-    earn(g.local, 400);
+    earn(g.local.ship, 400);
     buy(g, g.local, 'gun', 'bronze-light-cannon');
     applyCommand(g, g.local, { c: 'fit', ship: ship.id, mount: 5, gun: 'bronze-light-cannon' });
     const asCutter = ship.guns.mounts.map((gun) => gun.gun ?? 'none').join(' ');
     applyCommand(g, g.local, { c: 'buy-ship', kind: 'sloop' });
     const asSloop = ship.guns.mounts.map((gun) => gun.gun ?? 'none').join(' ');
-    check('nothing fitted is carried over: a cutter with a gun bought for her becomes a sloop with a sloop\'s guns', asCutter === 'light-cannon light-cannon none none none bronze-light-cannon' && ship.kind === 'sloop' && asSloop === 'light-cannon light-cannon light-cannon light-cannon' && g.local.gold === 0, `${asCutter} → ${asSloop}; ${g.local.gold} gold left of 400`);
+    check('nothing fitted is carried over: a cutter with a gun bought for her becomes a sloop with a sloop\'s guns', asCutter === 'light-cannon light-cannon none none none bronze-light-cannon' && ship.kind === 'sloop' && asSloop === 'light-cannon light-cannon light-cannon light-cannon' && g.local.ship.gold === 0, `${asCutter} → ${asSloop}; ${g.local.ship.gold} gold left of 400`);
   }
   {
     // A hulk lying close alongside a brig at sea is parted from the galleon she becomes.
     const sea = soloGame(1, SPAWN);
-    earn(sea.local, 1500);
+    earn(sea.local.ship, 1500);
     const hulk = shipAt(sea, SPAWN.x + 9, SPAWN.y, 'brig', 99);
     stow(sea.player.sails);
     applyCommand(sea, sea.local, { c: 'buy-ship', kind: 'galleon' });
@@ -798,12 +799,12 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   // The same through the command a player sends, at sea: an empty mount of a cutter is filled, and the gold is taken when the command is carried out.
   {
     const g = soloGame(1, SPAWN, 'cutter');
-    earn(g.local, 60);
+    earn(g.local.ship, 60);
     queueCommand(g, g.local, { c: 'buy', sort: 'gun', item: 'light-cannon', n: 1 });
     queueCommand(g, g.local, { c: 'fit', ship: g.player.id, mount: 2, gun: 'light-cannon' });
-    const waiting = gunsOf(g.player) === 'light-cannon light-cannon empty empty empty empty' && g.local.gold === 60;
+    const waiting = gunsOf(g.player) === 'light-cannon light-cannon empty empty empty empty' && g.local.ship.gold === 60;
     tick(g, { turn: 0 }, STEP);
-    check('a gun is bought and fitted to an empty mount of a cutter under way, both in one step', waiting && gunsOf(g.player) === 'light-cannon light-cannon light-cannon empty empty empty' && g.local.gold === 10, `${gunsOf(g.player)}; ${g.local.gold} gold left of 60`);
+    check('a gun is bought and fitted to an empty mount of a cutter under way, both in one step', waiting && gunsOf(g.player) === 'light-cannon light-cannon light-cannon empty empty empty' && g.local.ship.gold === 10, `${gunsOf(g.player)}; ${g.local.ship.gold} gold left of 60`);
   }
 
   // What a save says of an empty mount is put back as one, on a ship whose kind has a gun there too.
@@ -880,18 +881,18 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   const g = soloGame(1, 'home', 'galleon');
   const ship = g.player;
   const me = g.local;
-  earn(me, 1000);
+  earn(me.ship, 1000);
   const mount = def(ship, 'guns').mounts[0] as Mount;
   const gunsOf = () => ship.guns.mounts.map((gun) => gun.gun).join(' ');
   mount.type = 'tube';
   try {
-    const gold = me.gold;
+    const gold = me.ship.gold;
     const asBuilt = gunsOf();
     putIn(me.inventory, 'gun', 'light-cannon');
     const why = fitBlock(ship, 0, 'light-cannon', me);
     const next = fitBlock(ship, 1, 'light-cannon', me);
     applyCommand(g, me, { c: 'fit', ship: ship.id, mount: 0, gun: 'light-cannon' });
-    check('a gun does not go on a mount of another sort, and nothing is paid for asking', why === 'Wrong sort of mount' && next === '' && gunsOf() === asBuilt && me.gold === gold, `a light cannon on a tube mount with room for it: ${why}; on the mount beside it: ${next || 'fits'}; gold ${gold} → ${me.gold}`);
+    check('a gun does not go on a mount of another sort, and nothing is paid for asking', why === 'Wrong sort of mount' && next === '' && gunsOf() === asBuilt && me.ship.gold === gold, `a light cannon on a tube mount with room for it: ${why}; on the mount beside it: ${next || 'fits'}; gold ${gold} → ${me.ship.gold}`);
     restoreGuns(ship.guns, def(ship, 'guns'), ['light-cannon', 'light-cannon']);
     const [first, second] = ship.guns.mounts;
     check('a save that names a gun of the wrong sort for a mount leaves the mount as it was', first.gun === 'heavy-cannon' && second.gun === 'light-cannon', `the tube mount: ${first.gun}; the mount beside it: ${second.gun}`);
@@ -1181,7 +1182,8 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     check('a torpedo holes the first ship in its path for 120, and is gone', whole - hulk.health.hp === hit && hit === 120 && onHulk.length === 1 && torpedoes(fight.g).length === 0 && met(fight.g).length === 1, `the hulk lost ${whole - hulk.health.hp} of ${whole}; ${onHulk.length} torpedo struck her hull; ${torpedoes(fight.g).length} still running`);
 
     // One launched from the far side of the ship that fired it, straight through her: it passes through her and holes the hulk beyond. This one is made to sink her.
-    const { kills, gold } = fight.g.local;
+    const { kills } = fight.g.local;
+    const { gold } = fight.ship;
     const mine = fight.ship.health.hp;
     const behind = { x: fight.ship.pos.x - Math.cos(fight.out) * 30, y: fight.ship.pos.y - Math.sin(fight.out) * 30 };
     const through = !!hullMetBetween(fight.ship, behind.x, behind.y, hulk.pos.x, hulk.pos.y);
@@ -1189,7 +1191,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
     for (let n = 0; n < 6 / STEP; n++) tick(fight.g, { turn: 0 }, STEP);
     const onMe = met(fight.g).filter((e) => e.ship === fight.ship.id).length;
     check('a torpedo does not hit the ship that fired it, though it runs through her', through && onMe === 0 && fight.ship.health.hp === mine && hulk.health.hp === 0, `its path crosses her hull: ${through}; ${onMe} struck her, and she has ${fight.ship.health.hp} of ${mine}; the hulk beyond has ${hulk.health.hp}`);
-    check('whoever owns the ship that fired a torpedo is credited with what it sinks', hulk.hull.sinking > 0 && fight.g.local.kills === kills + 1 && fight.g.local.gold === gold + BOUNTY, `kills ${kills} → ${fight.g.local.kills}; gold ${gold} → ${fight.g.local.gold}`);
+    check('whoever owns the ship that fired a torpedo is credited with what it sinks', hulk.hull.sinking > 0 && fight.g.local.kills === kills + 1 && fight.g.local.ship.gold === gold + BOUNTY, `kills ${kills} → ${fight.g.local.kills}; gold ${gold} → ${fight.g.local.ship.gold}`);
     {
       const { g, hulk: other } = gunnery(60, 0);
       const before = other.health.hp;
@@ -1362,13 +1364,13 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
   // A twin gun on the forward turret fires two shells at a point ahead, where the after turret does not bear.
   const e = steel();
-  e.g.local.gold = 5000;
+  e.g.local.ship.gold = 5000;
   const wrongOnTurret = fitBlock(e.ship, fore, 'cannon', e.g.local);
   const tubeOnTurret = fitBlock(e.ship, fore, 'torpedo-tube', e.g.local);
   const gunOnTube = fitBlock(e.ship, tubes[0], 'deck-gun', e.g.local);
   buy(e.g, e.g.local, 'gun', 'twin-deck-gun');
   applyCommand(e.g, e.g.local, { c: 'fit', ship: e.ship.id, mount: fore, gun: 'twin-deck-gun' });
-  const paid = 5000 - e.g.local.gold;
+  const paid = 5000 - e.g.local.ship.gold;
   for (let n = 0; n < (GUNS['twin-deck-gun'].reload + 0.1) / STEP; n++) tick(e.g, { turn: 0 }, STEP);
   const ahead = off(e.ship, 0, 200);
   fireAt(e.g, e.ship, ahead.x, ahead.y);
@@ -1379,19 +1381,19 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 
   // Each sort of gun goes only on its own sort of mount.
   const g = soloGame(1, SPAWN, 'galleon');
-  g.local.gold = 5000;
+  g.local.ship.gold = 5000;
   const turretOnGalleon = fitBlock(g.player, 0, 'deck-gun', g.local);
   applyCommand(g, g.local, { c: 'fit', ship: g.player.id, mount: 0, gun: 'deck-gun' });
-  check('a cannon is refused on a turret mount, and a deck gun on a galleon\'s mount or a tube\'s, as the wrong sort', wrongOnTurret === 'Wrong sort of mount' && tubeOnTurret === 'Wrong sort of mount' && gunOnTube === 'Wrong sort of mount' && turretOnGalleon === 'Wrong sort of mount' && g.player.guns.mounts[0].gun === 'heavy-cannon' && g.local.gold === 5000, `a cannon on her turret: ${wrongOnTurret}; a tube on her turret: ${tubeOnTurret}; a deck gun on her tube mount: ${gunOnTube}; a deck gun on a galleon: ${turretOnGalleon}`);
+  check('a cannon is refused on a turret mount, and a deck gun on a galleon\'s mount or a tube\'s, as the wrong sort', wrongOnTurret === 'Wrong sort of mount' && tubeOnTurret === 'Wrong sort of mount' && gunOnTube === 'Wrong sort of mount' && turretOnGalleon === 'Wrong sort of mount' && g.player.guns.mounts[0].gun === 'heavy-cannon' && g.local.ship.gold === 5000, `a cannon on her turret: ${wrongOnTurret}; a tube on her turret: ${tubeOnTurret}; a deck gun on her tube mount: ${gunOnTube}; a deck gun on a galleon: ${turretOnGalleon}`);
 
   // A galleon and a reaver are each changed for a destroyer for 3000 gold, and she then steams, turns and fires both sorts of gun without anything going wrong.
   for (const from of ['galleon', 'reaver'] as const) {
     const w = soloGame(1, SPAWN, from);
     w.ships = [w.player];
     w.maxEnemies = 0;
-    w.local.gold = 3500;
+    w.local.ship.gold = 3500;
     const ship = w.player;
-    const short = (() => { w.local.gold = 2999; const why = buyBlock('destroyer', w.local); w.local.gold = 3500; return why; })();
+    const short = (() => { w.local.ship.gold = 2999; const why = buyBlock('destroyer', w.local); w.local.ship.gold = 3500; return why; })();
     applyCommand(w, w.local, { c: 'buy-ship', kind: 'destroyer' });
     setSail(ship.sails, 4);
     let wrong = '';
@@ -1415,7 +1417,7 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
       wrong = String(err);
     }
     fired = w.events.slice(before).filter((ev) => ev.type === 'fire').length;
-    check(`a ${from} is changed for a destroyer for 3000 gold, and she then steams, turns and fires her turrets and her tubes`, short === 'Not enough gold' && ship.kind === 'destroyer' && w.local.gold === 500 && wrong === '' && fastest > topSpeed(ship, 1) * 0.9 && turned > 0.5 && fired >= 10 && launched > 0, `with 2999 gold: ${short}; now a ${ship.kind} with ${w.local.gold} gold left; ${wrong || 'nothing thrown'}; fastest ${fastest.toFixed(1)} of ${topSpeed(ship, 1).toFixed(1)} m/s; turned ${turned.toFixed(2)} rad; guns fired ${fired} times; torpedoes in the water at once: ${launched}`);
+    check(`a ${from} is changed for a destroyer for 3000 gold, and she then steams, turns and fires her turrets and her tubes`, short === 'Not enough gold' && ship.kind === 'destroyer' && w.local.ship.gold === 500 && wrong === '' && fastest > topSpeed(ship, 1) * 0.9 && turned > 0.5 && fired >= 10 && launched > 0, `with 2999 gold: ${short}; now a ${ship.kind} with ${w.local.ship.gold} gold left; ${wrong || 'nothing thrown'}; fastest ${fastest.toFixed(1)} of ${topSpeed(ship, 1).toFixed(1)} m/s; turned ${turned.toFixed(2)} rad; guns fired ${fired} times; torpedoes in the water at once: ${launched}`);
   }
 }
 
@@ -1469,16 +1471,16 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
 {
   const g = soloGame(1, SPAWN);
   const ship = g.player;
-  earn(g.local, 250);
+  earn(g.local.ship, 250);
   damageShip(g, ship, 1000, null);
   tick(g, { turn: 1 }, STEP);
-  const helpless = ship.sails.notch === 0 && g.local.gold === 250;
+  const helpless = ship.sails.notch === 0 && g.local.ship.gold === 250;
   applyCommand(g, g.local, { c: 'sail', d: 1 });
   const ignored = ship.sails.notch === 0;
   for (let i = 0; i < (SINK_TIME + 1) / STEP; i++) tick(g, { turn: 0 }, STEP);
   const home = Math.hypot(ship.pos.x - HOME.anchorage.x, ship.pos.y - HOME.anchorage.y);
   applyCommand(g, g.local, { c: 'sail', d: 1 });
-  check('a player whose ship goes down is back at anchor at home in the same ship, whole, without their gold, and can sail her', helpless && ignored && g.player === ship && ship.hull.sinking === 0 && ship.health.hp === def(ship, 'health').max && home < 400 && g.local.gold === 0 && ship.sails.notch === 1, `${home.toFixed(0)} m from the anchorage with ${ship.health.hp} health and ${g.local.gold} gold`);
+  check('a player whose ship goes down is back at anchor at home in the same ship, whole, without their gold, and can sail her', helpless && ignored && g.player === ship && ship.hull.sinking === 0 && ship.health.hp === def(ship, 'health').max && home < 400 && g.local.ship.gold === 0 && ship.sails.notch === 1, `${home.toFixed(0)} m from the anchorage with ${ship.health.hp} health and ${g.local.ship.gold} gold`);
 }
 
 // --- Several ships of one player's ------------------------------------------------------
@@ -1498,14 +1500,18 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   for (let i = 0; i < 7 / STEP; i++) tick(g, { turn: 0 }, STEP);
   check('shot and torpedoes pass through the other ships of whoever fired them, and hit what is beyond', mine.health.hp === def(mine, 'health').max && hitFoe && foe.health.hp < before, `hers has ${mine.health.hp} left; the other ${foe.health.hp}, and ${before} before the torpedo`);
 
-  // One she is not sailing goes down: she comes back at home, and the gold is kept.
-  earn(g.local, 250);
-  const gold = g.local.gold;
+  // One they are not sailing earns gold of her own, and goes down with it. The one they are sailing keeps hers.
+  const third = shipAt(g, mine.pos.x, mine.pos.y + 60, 'cutter');
+  earn(g.player, 250);
+  const kills = g.local.kills;
+  damageShip(g, third, 1000, mine);
+  const earned = `${mine.gold} and ${g.player.gold}`;
+  check('a ship is paid for what she sinks though nobody is at her helm, and her owner is credited with it', earned === `${BOUNTY} and 250` && g.local.kills === kills + 1, `she and the one they are sailing carry ${earned}`);
   damageShip(g, mine, 1000, null);
   for (let i = 0; i < (SINK_TIME + 1) / STEP; i++) tick(g, { turn: 0 }, STEP);
   const home = Math.hypot(mine.pos.x - HOME.anchorage.x, mine.pos.y - HOME.anchorage.y);
   const stayed = Math.hypot(g.player.pos.x - SPAWN.x, g.player.pos.y - SPAWN.y);
-  check('a ship of theirs that they are not sailing comes back at home when she sinks, and costs them no gold', home < 400 && mine.health.hp === def(mine, 'health').max && g.local.gold === gold && stayed < 50, `${home.toFixed(0)} m from the anchorage; gold ${gold} → ${g.local.gold}; the one they are sailing moved ${stayed.toFixed(0)} m`);
+  check('a ship of theirs that they are not sailing comes back at home when she sinks, without the gold she carried', home < 400 && mine.health.hp === def(mine, 'health').max && mine.gold === 0 && g.player.gold === 250 && stayed < 50, `${home.toFixed(0)} m from the anchorage with ${mine.gold} gold; the one they are sailing carries ${g.player.gold} and moved ${stayed.toFixed(0)} m`);
 
   // And when they leave, every ship of theirs does.
   const had = fleet(g, g.local).length;
@@ -1602,13 +1608,15 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('a player at no helm is still shown their ships and what is round them', seen.players[0].ship === null && fleet(seen, seen.players[0]).length === 2 && at.x === first.pos.x, `${fleet(seen, seen.players[0]).length} ships of theirs in the picture`);
 
   helm(first.id);
+  earn(first, 100);
+  earn(second, 30);
   damageShip(g, first, 1000, null);
-  helm(null);
   helm(second.id);
-  const held = me.ship === first;
-  earn(me, 100);
+  const away = me.ship === second;
+  helm(first.id);
+  const refused = me.ship === second;
   run(SINK_TIME + 1);
-  check('a ship that is going down cannot be left, and the gold goes with her', held && me.gold === 0, `still at her helm: ${held}; gold ${me.gold}`);
+  check('a ship that is going down can be left and not taken, and her gold goes with her all the same', away && refused && first.gold === 0 && second.gold === 30, `left: ${away}; could not be taken again: ${refused}; she carries ${first.gold}, the other ${second.gold}`);
 }
 
 // --- Kinds -------------------------------------------------------------------------
@@ -1632,7 +1640,7 @@ check('every kind is well formed', checkKinds().length === 0, checkKinds().join(
     // Something of everything: sailing, broadsides, someone leaving, a ship lost.
     g.player.sails.notch = 2;
     if (i % 90 === 0) fireAt(g, other.ship, foe.pos.x, foe.pos.y);
-    if (Math.abs(secs - 10) < STEP / 2) damageShip(g, foe, 500, other);
+    if (Math.abs(secs - 10) < STEP / 2) damageShip(g, foe, 500, other.ship);
     if (Math.abs(secs - 25) < STEP / 2) removePlayer(g, other);
     tick(g, { turn: i % 400 < 200 ? 0.5 : -0.5 }, STEP);
     if (i % 3) continue;
@@ -2033,7 +2041,7 @@ const even = (times: number[], gap: number) => times.length > 1 && times.every((
     const g = soloGame(1, SPAWN, 'galleon');
     const { player: ship, local: me } = g;
     g.ships = [ship];
-    me.gold = 5000;
+    me.ship.gold = 5000;
     for (const id of ['cannon', 'rpg', 'battery'] as const) putIn(me.inventory, 'gun', id);
     const refused = [fitBlock(ship, i, 'cannon', me), fitBlock(ship, i, 'rpg', me), fitBlock(ship, i + 2, 'battery', me)];
     check('only a battery goes on a mount for one, and it goes on no other', ship.guns.mounts[i].gun === 'battery' && refused.every((why) => why === 'Wrong sort of mount'), refused.join('; '));

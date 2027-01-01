@@ -1,6 +1,7 @@
 import type { Breakage } from './components/breakage.ts';
 import type { Cannonball } from './components/cannonball.ts';
 import type { Flight } from './components/flight.ts';
+import type { Gold } from './components/gold.ts';
 import type { Guns } from './components/guns.ts';
 import type { Heading } from './components/heading.ts';
 import type { Health } from './components/health.ts';
@@ -37,6 +38,7 @@ export interface Entity {
   breakage?: Breakage;
   cannonball?: Cannonball;
   flight?: Flight;
+  gold?: Gold;
   guns?: Guns;
   heading?: Heading;
   health?: Health;

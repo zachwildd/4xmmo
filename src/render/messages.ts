@@ -1,7 +1,7 @@
 import type { State } from '../state.ts';
 import { TOAST_MS } from '../toasts.ts';
 
-// The messages over the strip, as "+50 gold: you have 450": plain text, the newest at the bottom.
+// The messages over the strip, as "+50 gold: your brig carries 450": plain text, the newest at the bottom.
 // How they look is in hud.css.
 
 /** The messages that are up now, as HTML. Each fades over the last third of its time. */

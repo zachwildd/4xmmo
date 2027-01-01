@@ -1,3 +1,4 @@
+import { spend } from './components/gold.ts';
 import { fit, fitBlock, fireAt } from './components/guns.ts';
 import type { Lot } from './components/guns.ts';
 import { buyBlock } from './components/hull.ts';
@@ -11,7 +12,7 @@ import { partDef } from './kinds/parts.ts';
 import type { PartSlot } from './kinds/parts.ts';
 import { byId } from './entities.ts';
 import type { Entity } from './entities.ts';
-import { buyShip, spend, takeHelm, teleport } from './game.ts';
+import { buyShip, takeHelm, teleport } from './game.ts';
 import type { Game, Player } from './game.ts';
 import { KINDS } from './kinds.ts';
 import type { KindId } from './kinds.ts';
@@ -96,7 +97,8 @@ export function applyCommand(game: Game, who: Player, raw: unknown): void {
     case 'buy': {
       if (buyItemBlock(cmd.sort, cmd.item, cmd.n, who) !== '') return;
       const [sort, item, n] = [cmd.sort as ItemSort, cmd.item as string, cmd.n as number];
-      spend(who, priceOf(sort, item)! * n);
+      // It is paid for by the ship they are sailing, and with none they have nothing to pay with.
+      spend(ship!, priceOf(sort, item)! * n);
       putIn(who.inventory, sort, item, n);
       return;
     }

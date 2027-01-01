@@ -7,6 +7,7 @@ import { remove, sweep } from './entities.ts';
 import type { Entity } from './entities.ts';
 import { def, kindDef } from './kinds.ts';
 import type { KindId } from './kinds.ts';
+import { loseGold, spend } from './components/gold.ts';
 import { stepGuns, makeReady } from './components/guns.ts';
 import { face } from './components/heading.ts';
 import { mend } from './components/health.ts';
@@ -57,8 +58,6 @@ export interface Player {
   inventory: Inventory;
   input: PlayerInput;
   kills: number;
-  /** What they have to spend. It is earned by sinking ships and lost when their ship goes down. */
-  gold: number;
   /** May they do what only someone running the game may, such as putting their ship anywhere (see `teleport`)? */
   admin: boolean;
 }
@@ -151,12 +150,12 @@ export function atHelm(world: World, e: Entity): boolean {
 /**
  * A player takes the helm of a ship of theirs, leaving any other, or with null leaves the helm.
  * She forgets her orders and sails on as she was; the one they leave stops. The helm
- * of a ship that is going down can be neither taken nor left: the gold goes down with her.
+ * of a ship that is going down can be left and not taken.
  */
 export function takeHelm(who: Player, ship: Ship | null): void {
   const left = who.ship;
-  if (left === ship || [left, ship].some((s) => s && s.hull.sinking > 0)) return;
-  if (ship && ship.owner !== who.id) return;
+  if (left === ship) return;
+  if (ship && (ship.owner !== who.id || ship.hull.sinking > 0)) return;
   if (left) standDown(left);
   who.ship = ship;
 }
@@ -196,7 +195,7 @@ export function addPlayer(game: Game, name: string, kind: KindId = 'brig'): Play
   const id = game.nextId++;
   const ship = createShip(game, kind, 0, 0, id);
   bringHome(game, ship);
-  const player = { id, name, ship, laidUp: [], inventory: emptyInventory(), input: { turn: 0 }, kills: 0, gold: 0, admin: false } satisfies Player;
+  const player = { id, name, ship, laidUp: [], inventory: emptyInventory(), input: { turn: 0 }, kills: 0, admin: false } satisfies Player;
   game.players.push(player);
   return player;
 }
@@ -246,51 +245,33 @@ export function removePlayer(game: Game, who: Player): void {
   for (const s of fleet(game, who)) remove(s);
 }
 
-/** Gold a player is paid for sinking a ship. */
-export const BOUNTY = 100;
-
-/** A player is paid this much gold. */
-export function earn(who: Player, n: number): void {
-  who.gold += n;
-}
-
-/** A player pays this much gold. Whoever calls this has checked that they have it. */
-export function spend(who: Player, n: number): void {
-  who.gold -= n;
-}
-
-/** A player at a helm buys a ship. She takes the place of the one they are sailing, which is laid up as she is, with everything fitted to her. */
+/** A player at a helm buys a ship, with the gold the one they are sailing carries. She takes the place of that one, which is laid up as she is, with everything fitted to her. What gold is left stays at sea, with the new ship. */
 export function buyShip(game: Game, who: Player, kind: KindId): void {
   const ship = who.ship!;
-  spend(who, kindDef(kind).hull!.price!);
+  spend(ship, kindDef(kind).hull!.price!);
   const old = { ...structuredClone(ship), id: game.nextId++ };
   drive(old.motion, 0, 0);
   stow(old.sails);
   makeReady(old.guns);
+  loseGold(old);
   who.laidUp.push(old);
   rebuild(ship, kind);
 }
 
-/** A player's ship has gone down, and all their gold with her. */
-export function loseGold(who: Player): void {
-  who.gold = 0;
-}
-
-/** A player's sunk ship comes back at home, whole and at anchor. If it is the one they were sailing, they have lost their gold. */
-function refloat(game: Game, who: Player, ship: Ship): void {
+/** A player's sunk ship comes back at home, whole and at anchor. The gold she carried is lost. */
+function refloat(game: Game, ship: Ship): void {
   mend(ship.health, def(ship, 'health'));
   makeReady(ship.guns);
   makeWhole(ship);
+  loseGold(ship);
   bringHome(game, ship);
-  if (ship === who.ship) loseGold(who);
 }
 
 /** Ships that have finished sinking leave the world. A player's comes back at home; an enemy is gone. */
 function removeSunk(game: Game): void {
   for (const s of ships(game)) {
     if (s.hull.sinking <= SINK_TIME) continue;
-    const owner = ownerOf(game, s);
-    if (owner) refloat(game, owner, s);
+    if (ownerOf(game, s)) refloat(game, s);
     else remove(s);
   }
 }

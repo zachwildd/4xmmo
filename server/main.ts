@@ -5,7 +5,8 @@ import type { Told } from '../src/net/changes.ts';
 import { MAX_PLAYERS, PROTOCOL_VERSION, SNAPSHOT_HZ, TICK_HZ } from '../src/net/wire.ts';
 import type { ClientMessage, ServerMessage } from '../src/net/wire.ts';
 import { queueCommand } from '../src/sim/commands.ts';
-import { addPlayer, createWorld, earn, fleet, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
+import { earn } from '../src/sim/components/gold.ts';
+import { addPlayer, createWorld, fleet, removePlayer, startAtSea, stepGame } from '../src/sim/game.ts';
 import type { Game, GameEvent, Player } from '../src/sim/game.ts';
 import { face } from '../src/sim/components/heading.ts';
 import { restoreGuns } from '../src/sim/components/guns.ts';
@@ -125,7 +126,6 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
     }
     if (game.players.length >= MAX_PLAYERS) return void send(ws, { t: 'error', reason: 'server full' });
     const player = addPlayer(game, account.name, playtest ? 'sloop' : shipNamed(saved?.ship.cls));
-    if (playtest) earn(player, PLAYTEST_GOLD);
     player.admin = ADMINS.includes(account.name.toLowerCase());
     if (saved) {
       player.kills = saved.kills;
@@ -138,7 +138,10 @@ export async function startServer(port: number, store: Store, onCrash: () => voi
         restoreShip(ship, one);
         player.laidUp.push(ship);
       }
-    } else if (playtest) startAtSea(game, player);
+    } else if (playtest) {
+      startAtSea(game, player);
+      for (const ship of fleet(game, player)) earn(ship, PLAYTEST_GOLD);
+    }
     const session: Session = { ws, account: account.id, player, ack: 0, events: [], told: toldNothing() };
     sessions.set(ws, session);
     byAccount.set(account.id, session);

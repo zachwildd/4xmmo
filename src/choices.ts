@@ -1,4 +1,5 @@
 import type { Command } from './sim/commands.ts';
+import { purse } from './sim/components/gold.ts';
 import { isBattery } from './sim/components/guns.ts';
 import type { Ship } from './sim/components/hull.ts';
 import type { Player } from './sim/game.ts';
@@ -34,7 +35,7 @@ export interface Choice {
   id: string;
   name: string;
   picture: Picture;
-  /** How it stands with the player: it is on her now, in their inventory, theirs for gold they have or have not got, or too big for her. */
+  /** How it stands with the player: it is on her now, in their inventory, theirs for gold the ship they are sailing has or has not got, or too big for her. */
   look: 'fitted' | 'owned' | 'buying' | 'dear' | 'locked';
   /** What has to be paid to have it on her, in gold. */
   price: number;
@@ -168,7 +169,7 @@ export function hullChoices(ship: Ship): Choice[] {
 // --- What it takes to have one -------------------------------------------------------------------
 
 function terms(missing: number, price: number, fitted: boolean, locked: boolean, who: Player): Pick<Choice, 'look' | 'price'> {
-  return { price, look: locked ? 'locked' : fitted ? 'fitted' : !missing ? 'owned' : price > who.gold ? 'dear' : 'buying' };
+  return { price, look: locked ? 'locked' : fitted ? 'fitted' : !missing ? 'owned' : price > purse(who) ? 'dear' : 'buying' };
 }
 
 const buying = (sort: ItemSort, item: string, n: number): Command[] => (n ? [{ c: 'buy', sort, item, n }] : []);

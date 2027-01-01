@@ -1,6 +1,5 @@
 import { ALOFT, breakAt, rigMet } from './breakage.ts';
 import { byId, create, each, remove } from '../entities.ts';
-import { ownerOf } from '../game.ts';
 import type { Game } from '../game.ts';
 import { distanceToNearestShoreline } from '../islands.ts';
 import { def, kindDef } from '../kinds.ts';
@@ -95,7 +94,7 @@ export function stepCannonballs(game: Game, dt: number): void {
       game.events.push({ type: 'impact', x: at.x, y: at.y, shot: e.kind, surface: 'hull', dir, ship: struck.id, z: at.z });
       const { damage } = e.cannonball;
       breakAt(game, struck, at.x, at.y, at.z, damage, def(e, 'cannonball').hole);
-      damageShip(game, struck, at.z > def(struck, 'hull').height ? damage * ALOFT : damage, from ? ownerOf(game, from) : null);
+      damageShip(game, struck, at.z > def(struck, 'hull').height ? damage * ALOFT : damage, from ?? null);
     } else if (spent(e.flight)) {
       // It comes down where it was aimed, on the land or in the sea; that is the one time the shoreline is asked.
       game.events.push({ type: 'impact', x: x1, y: y1, shot: e.kind, surface: distanceToNearestShoreline(x1, y1) < 0 ? 'land' : 'water', dir });

@@ -9,6 +9,7 @@ import { applyCommand } from '../src/sim/commands.ts';
 import { breakAt, isBroken, spotsOf } from '../src/sim/components/breakage.ts';
 import { addPlayer, createWorld } from '../src/sim/game.ts';
 import type { Game } from '../src/sim/game.ts';
+import type { Ship } from '../src/sim/components/hull.ts';
 import { def } from '../src/sim/kinds.ts';
 import type { KindId } from '../src/sim/kinds.ts';
 import { SHIPS } from '../src/sim/kinds/ships.ts';
@@ -31,13 +32,16 @@ listen(document.createElement('canvas'), find('refit'), queue, sound);
 let game: Game;
 let state: State;
 const viewport = () => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio });
-/** The world as a server would send it: with players of its own, so that a change in their gold can be seen. */
-const sent = () => ({ ...game, players: game.players.map((p) => ({ ...p })) });
+/** The world as a server would send it: with ships and players of its own, so that a change in her gold can be seen. */
+const sent = () => {
+  const entities = game.entities.map((e) => ({ ...e }));
+  return { ...game, entities, players: game.players.map((p) => ({ ...p, ship: entities.find((e) => e.id === p.ship?.id) as Ship })) };
+};
 const me = () => game.players[0];
 
 function start(kind: KindId): void {
   game = createWorld(1);
-  addPlayer(game, 'You', kind).gold = Number(gold.value);
+  addPlayer(game, 'You', kind).ship.gold = Number(gold.value);
   state = setFlags(defaults(sent(), me().id, viewport(), performance.now(), false), readFlags(new URLSearchParams(location.search)).flags);
 }
 
@@ -52,7 +56,7 @@ function frame(now: number): void {
     else if ('play' in output) sound.play(output.play);
     else sound.toggleMute();
   }
-  if (document.activeElement !== gold) gold.value = String(me().gold);
+  if (document.activeElement !== gold) gold.value = String(me().ship!.gold);
   kind.value = me().ship!.kind;
   yard.show(state);
   showMessages(messages, state);
@@ -60,7 +64,7 @@ function frame(now: number): void {
 
 for (const [id, ship] of Object.entries(SHIPS)) kind.add(new Option(ship.name, id));
 kind.onchange = () => { start(kind.value as KindId); kind.blur(); };
-gold.oninput = () => { me().gold = Number(gold.value); };
+gold.oninput = () => { me().ship!.gold = Number(gold.value); };
 find('hit').onclick = () => {
   // A heavy shot at one of her spots, by the game's own rules of what breaks.
   const ship = me().ship!;
