@@ -110,7 +110,7 @@ const DEFS: Record<SoundId, Def> = {
 };
 
 /** Which sound an event makes, and whether it happens at a place in the world. */
-const EVENT_SOUND: Record<Exclude<GameEvent['type'], 'impact' | 'fire'>, SoundId> = {
+const EVENT_SOUND: Record<Exclude<GameEvent['type'], 'impact' | 'fire' | 'gave-up'>, SoundId> = {
   sunk: 'sunk',
   broke: 'demolished', collision: 'hit',
 };
@@ -124,7 +124,7 @@ const TORPEDO_SOUND: Record<Surface, SoundId> = { hull: 'torpedoBlast', structur
 const ROCKET_SOUND: Record<Surface, SoundId> = { hull: 'rocketBlast', structure: 'rocketBlast', land: 'rocketBlast', water: 'rocketBlast' };
 
 /** The sound a thing that happened makes. */
-function soundOf(e: GameEvent): SoundId {
+function soundOf(e: Exclude<GameEvent, { type: 'gave-up' }>): SoundId {
   if (e.type === 'fire') return e.shot === 'rocket' ? 'rocket' : 'cannon';
   if (e.type === 'impact') return (e.shot === 'torpedo' ? TORPEDO_SOUND : e.shot === 'rocket' ? ROCKET_SOUND : IMPACT_SOUND)[e.surface];
   return EVENT_SOUND[e.type];
@@ -254,7 +254,8 @@ export class Sound {
 
   /** The sound of something that happened in the world. */
   event(e: GameEvent, ears: { x: number; y: number }): void {
-    if (e.type === 'fire' && e.quiet) return;
+    // A chase given up is only told in a message.
+    if (e.type === 'gave-up' || (e.type === 'fire' && e.quiet)) return;
     this.play(soundOf(e), 'x' in e ? e : undefined, ears);
   }
 

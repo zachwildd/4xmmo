@@ -88,8 +88,9 @@ export function giveOrder(world: World, units: Unit[], order: Order, after: bool
   able.forEach((unit, i) => {
     const mine = [shares[i], order].find((o) => canOrder(world, unit, o));
     if (!mine) return;
-    if (!after) unit.orders = [mine];
-    else if (unit.orders.length < MAX_ORDERS) unit.orders.push(mine);
+    // Each has one of its own, since an order may keep count of how it is going.
+    if (!after) unit.orders = [{ ...mine }];
+    else if (unit.orders.length < MAX_ORDERS) unit.orders.push({ ...mine });
   });
 }
 

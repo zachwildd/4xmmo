@@ -22,7 +22,7 @@ import type { Sails } from '../sim/components/sails.ts';
  * A server turns away a client with another number than its own. Raise it when a message changes, and
  * when a kind, a gun or a part is added or taken away: a server that is older would refuse it without a word.
  */
-export const PROTOCOL_VERSION = 43;
+export const PROTOCOL_VERSION = 44;
 export const TICK_HZ = 60;
 export const SNAPSHOT_HZ = 20;
 export const MAX_PLAYERS = 20;

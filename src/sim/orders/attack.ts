@@ -15,15 +15,17 @@ import { clamp, wrapAngle } from '../math.ts';
 // She chases under full sail, and as she comes into range turns to put the other ship on her beam
 // and shortens sail. Her guns fire whenever the other ship is in range and they can be swung to
 // bear on it. It is done when the other ship goes down or is gone. It is fought with her guns
-// alone: torpedoes and RPGs are for whoever is at her helm.
+// alone: torpedoes and RPGs are for whoever is at her helm. A chase she is not winning is given up
+// after a while, and whoever gave the order is told.
 //
-// She does not keep clear of other ships, does not give up a chase she is losing, and like the
-// move order does not find her way round an island.
+// She does not keep clear of other ships, and like the move order does not find her way round an island.
 
 export interface AttackOrder {
   do: 'attack';
   /** The ship to sink, by id. */
   target: number;
+  /** The moment in the world's time since which she has been out of range and not gaining. Left out while she is not. */
+  losing?: number;
 }
 
 // These are parts of the reach of her guns, which is that of whichever of them throws least far.
@@ -35,6 +37,10 @@ const ABEAM = 0.5;
 const FIRE = 0.9;
 /** In range she carries sail for this much more than the other ship is making, in metres a second. */
 const KEEP_UP = 0.5;
+/** A chase is being lost if the other ship is making off at no less than this much under her own best speed, in metres a second. */
+const GAINING = 0.5;
+/** She gives a chase up after losing it for this many seconds on end. */
+const GIVE_UP = 30;
 
 export const attack: OrderRule<AttackOrder> = {
   read: ({ target }) => (Number.isInteger(target) ? { do: 'attack', target: target as number } : null),
@@ -44,7 +50,13 @@ export const attack: OrderRule<AttackOrder> = {
     return target !== null && target !== unit && !!unit.hull && !!unit.sails && !!unit.guns && !sameOwner(unit as Unit & Ship, target) && gunReach(unit as Unit & Ship) > 0;
   },
   step(game, unit, order) {
-    fight(game, unit as Unit & Ship, targetOf(game, order)!);
+    const [ship, target] = [unit as Unit & Ship, targetOf(game, order)!];
+    if (!isLosing(ship, target)) delete order.losing;
+    else if (game.time - (order.losing ??= game.time) > GIVE_UP) {
+      game.events.push({ type: 'gave-up', x: ship.pos.x, y: ship.pos.y, ship: ship.kind, chased: target.kind, to: ship.owner });
+      return true;
+    }
+    fight(game, ship, target);
     return false;
   },
   at: (world, order) => targetOf(world, order)?.pos ?? null,
@@ -54,6 +66,14 @@ export const attack: OrderRule<AttackOrder> = {
 function targetOf(world: World, { target }: AttackOrder): Ship | null {
   const ship = byId(world, target);
   return ship?.hull?.sinking === 0 ? (ship as Ship) : null;
+}
+
+/** Is the other ship out of range, and making off as fast as this one can follow? */
+function isLosing(ship: Ship, target: Ship): boolean {
+  const [dx, dy] = [target.pos.x - ship.pos.x, target.pos.y - ship.pos.y];
+  const gap = Math.hypot(dx, dy);
+  const away = (target.motion.vx * dx + target.motion.vy * dy) / (gap || 1);
+  return gap > gunReach(ship) * FIRE && away > topSpeed(ship) - GAINING;
 }
 
 /** A ship fights another for one tick. */

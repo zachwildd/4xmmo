@@ -1610,6 +1610,40 @@ check('out of range falls short', far.hulk.health.hp === def(far.hulk, 'health')
   check('what ships sink under orders pays them, and is credited to their owner', me.kills === 2 && gold === 2 * BOUNTY, `${me.kills} kills; they carry ${mine.map((s) => s.gold).join(', ')} gold`);
 }
 
+// A chase that is being lost is given up, and one that is being won is not.
+{
+  /** Have ships of one kind chase one of another that sails straight away from them, and say when each gave up and what it did next. */
+  const chase = (hunter: KindId, prey: KindId, ahead: number) => {
+    const g = soloGame(1, SPAWN, hunter);
+    const second = addShip(g, g.local, hunter);
+    place(second.pos, SPAWN.x + 50, SPAWN.y);
+    // Every ship is made heading north, where there is open water for as long as this lasts.
+    const foe = shipAt(g, SPAWN.x, SPAWN.y - ahead, prey);
+    g.maxEnemies = 0;
+    g.ships = [g.player, second, foe];
+    const mine = [g.player, second];
+    takeHelm(g.local, null);
+    const told: { at: number; to?: number }[] = [];
+    applyCommand(g, g.local, { c: 'order', units: mine.map((s) => s.id), order: { do: 'attack', target: foe.id } });
+    const after = { x: SPAWN.x, y: SPAWN.y - 200 };
+    applyCommand(g, g.local, { c: 'order', units: [second.id], order: { do: 'move', ...after }, queue: true });
+    let next = '';
+    for (let t = 0; t < 60; t += STEP) {
+      setSail(foe.sails, 3);
+      g.events = [];
+      tick(g, { turn: 0 }, STEP);
+      for (const e of g.events) if (e.type === 'gave-up') { told.push({ at: t, to: e.to }); next = second.orders!.map((o) => o.do).join(); }
+    }
+    return { g, told, next, foe, stopped: mine[0].sails.notch === 0 && !mine[0].orders!.length };
+  };
+  const lost = chase('brig', 'sloop', 250);
+  const level = chase('sloop', 'sloop', 250);
+  const won = chase('sloop', 'brig', 140);
+  const ok = (c: typeof lost) => c.told.length === 2 && c.told.every((e) => e.at > 25 && e.at < 50 && e.to === c.g.local.id) && c.next === 'move' && c.stopped;
+  check('a ship that cannot catch another gives up the chase after half a minute, says so to her owner, and goes on to what she is to do next or stops', ok(lost) && ok(level), `brigs after a sloop: ${lost.told.map((e) => e.at.toFixed(0)).join(', ')} s, then ${lost.next}; sloops after a sloop: ${level.told.map((e) => e.at.toFixed(0)).join(', ')} s`);
+  check('and one that is gaining does not', won.told.length === 0 && won.foe.health.hp < def(won.foe, 'health').max, `sloops after a brig gave up ${won.told.length} times, and she has ${won.foe.health.hp} health`);
+}
+
 // Taking the helm of a ship, and leaving it.
 {
   const g = soloGame(1, SPAWN);

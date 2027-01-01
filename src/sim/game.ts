@@ -41,7 +41,9 @@ type Happening =
   | { type: 'broke'; x: number; y: number; what: SpotSort }
   /** A ship ran into land hard enough to be hurt. `speed` is how fast she drove into it, in metres a second. */
   | { type: 'collision'; x: number; y: number; ship: number; speed: number }
-  | { type: 'sunk'; x: number; y: number };
+  | { type: 'sunk'; x: number; y: number }
+  /** A ship under orders has given up a chase, and goes on to whatever she is to do next: told to whoever she belongs to. Both ships by their kinds. */
+  | { type: 'gave-up'; x: number; y: number; ship: KindId; chased: KindId };
 
 /** `to` names the one player an event concerns; without it, everyone in sight hears of it. */
 export type GameEvent = Happening & { to?: number };

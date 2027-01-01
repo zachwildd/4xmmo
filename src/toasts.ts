@@ -1,4 +1,6 @@
 import type { GameEvent } from './sim/game.ts';
+import { kindDef } from './sim/kinds.ts';
+import type { KindId } from './sim/kinds.ts';
 import type { SpotSort } from './sim/components/breakage.ts';
 
 // Toasts: short messages that float up from the bottom of the screen, e.g. "A gun is knocked out".
@@ -35,5 +37,8 @@ export function textToast(text: string, now: number): Toast {
 /** The toast for something that happened in the world, if it is worth one. */
 export function toastFor(e: GameEvent, now: number): Toast | null {
   if (e.type === 'broke') return { key: `broke:${e.what}`, text: LOST[e.what], tone: 'bad', at: now };
+  if (e.type === 'gave-up') return { key: 'gave-up', text: `Your ${nameOf(e.ship)} gave up the chase: the ${nameOf(e.chased)} is too fast`, tone: 'warn', at: now };
   return null;
 }
+
+const nameOf = (kind: KindId) => kindDef(kind).name.toLowerCase();

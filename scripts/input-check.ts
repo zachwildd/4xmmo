@@ -225,6 +225,9 @@ const frame = (s: State, now: number, keyPresses: Press[] = [], events: GameEven
   const later = frame(more.state, 1500 + TOAST_MS + 100);
   check('what happens in the world goes up as a message, and comes down in time', got.state.toasts.length === 1 && got.state.toasts[0].text === 'A gun is knocked out' && more.state.toasts.length === 2 && later.state.toasts.length === 0, `"${got.state.toasts[0]?.text}", then ${more.state.toasts.length} up, then ${later.state.toasts.length} left`);
 
+  const chase = frame(atHome(), 1016, [], [{ type: 'gave-up', x: 0, y: 0, ship: 'brig', chased: 'sloop' }]).state.toasts;
+  check('a player is told of a chase that is given up', chase.length === 1 && chase[0].text === 'Your brig gave up the chase: the sloop is too fast', chase.map((t) => t.text).join('; '));
+
   // A ship of somebody else's is pointed at where her side meets the line of sight. One of the player's own is looked past, since their shot goes through her.
   const sea = soloGame(1, SEA);
   const beyond = { x: SEA.x + 40, y: SEA.y - 40 };
